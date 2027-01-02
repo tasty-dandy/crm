@@ -4,4 +4,4 @@
  * The screens have something to do for each one: theirs is not complete until they
  * have it for a new one too.
  */
-export type ModuleAction = "add_module" | "update_module" | "update" | "see_records" | "add_table" | "add_linked_table" | "add_specialization" | "add_duplicate_rule" | "add_list" | "add_field" | "add_values" | "add_reference" | "add_page" | "add_widget" | "add_form" | "withdraw" | "put_back" | "archive" | "restore" | "delete";
+export type ModuleAction = "add_module" | "update_module" | "update" | "see_records" | "add_table" | "add_linked_table" | "add_specialization" | "add_duplicate_rule" | "add_list" | "add_field" | "add_values" | "add_reference" | "add_page" | "add_widget" | "add_form" | "withdraw" | "put_back" | "archive" | "restore" | "bring_back" | "delete" | "erase";
