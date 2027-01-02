@@ -86,6 +86,9 @@ pub struct Field {
     /// [`Personal`](crate::Personal). In the record of a person, it is emptied once they
     /// are anonymised.
     pub personal: bool,
+    /// The search of the whole CRM looks in its values: see [`crate::searchable`].
+    #[serde(default)]
+    pub searchable: bool,
     /// Its value is only told in part: see [`crate::whole`].
     #[serde(default)]
     pub masked: bool,
@@ -234,6 +237,9 @@ pub struct FieldInput {
     /// See [`Field`]. By default, it is for a contact and for an event, and only there.
     #[ts(optional = nullable)]
     pub personal: Option<bool>,
+    /// The search of the whole CRM looks in its values.
+    #[ts(optional = nullable)]
+    pub searchable: Option<bool>,
     /// See [`Field`].
     #[ts(optional = nullable)]
     pub masked: Option<bool>,
@@ -522,6 +528,9 @@ pub struct FieldUpdate {
     /// As it is by default.
     #[ts(optional = nullable)]
     pub personal: Option<bool>,
+    /// The search of the whole CRM looks in its values.
+    #[ts(optional = nullable)]
+    pub searchable: Option<bool>,
     /// As they are by default, as the two below.
     #[ts(optional = nullable)]
     pub masked: Option<bool>,

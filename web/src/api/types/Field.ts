@@ -33,6 +33,10 @@ format: FieldFormat | null,
  */
 personal: boolean, 
 /**
+ * The search of the whole CRM looks in its values: see [`crate::searchable`].
+ */
+searchable: boolean, 
+/**
  * Its value is only told in part: see [`crate::whole`].
  */
 masked: boolean, 

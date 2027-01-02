@@ -115,6 +115,7 @@ mod row_specializations;
 mod schemas;
 mod script_records;
 mod scripts;
+mod search;
 mod servers;
 mod service_base;
 mod service_copies;

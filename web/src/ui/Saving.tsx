@@ -38,13 +38,15 @@ function onPhone(listener: () => void) {
   query.addEventListener("change", listener);
   return () => query.removeEventListener("change", listener);
 }
+/** Whether the screen is as narrow as that of a phone. */
+export const usePhone = () => useSyncExternalStore(onPhone, isPhone);
 
 /**
  * Takes the button that saves, wherever it is inside, to the top right of the screen. On a phone
  * it stays at the bottom, near the thumb.
  */
 export function SavesOnTop({ bar, children }: { bar: boolean; children: ReactNode }) {
-  const phone = useSyncExternalStore(onPhone, isPhone);
+  const phone = usePhone();
   const band = useContext(Band).place;
   const [own, setOwn] = useState<HTMLElement | null>(null);
   useSaveKeys();

@@ -140,6 +140,8 @@ pub struct Asked {
     pub off_rule: Option<Uuid>,
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
+    /// This one alone, if the others keep it.
+    pub only: Option<Uuid>,
     /// One of the sorts, the usual one otherwise.
     pub sort: Option<String>,
     pub page: Page,
