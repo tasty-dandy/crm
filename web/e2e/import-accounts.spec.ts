@@ -99,7 +99,7 @@ test.describe("a file fills the accounts, then the contacts", () => {
     await button(page, "Enregistrer et essayer").click();
     await expect(page.getByRole("alert")).toContainText("Adresse · Type");
     await forAll.getByLabel("Adresse · Type").selectOption({ label: "Facturation" });
-    await forAll.getByLabel("Responsable").selectOption({ label: "Claire" });
+    await forAll.getByLabel("Responsable").selectOption({ label: "Claire Morvan" });
     await forAll.getByLabel("Remplir un autre champ").selectOption({ label: "Statut" });
     await forAll.getByLabel("Statut").selectOption({ label: "Client" });
     await shot(page, "01-reglage-comptes");
