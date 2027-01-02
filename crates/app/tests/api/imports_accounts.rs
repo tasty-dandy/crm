@@ -305,7 +305,7 @@ async fn contacts_enter_with_their_emails_phones_and_account(pool: PgPool) {
     }
     let import = claire.ok("POST", IMPORTS, people()).await;
     let first = [
-        "Ada;Byron;Ada@Example.com;;06 12 34 56 78;lumen;Directrice",
+        "Ada;Byron;Ada@Example.com;;06 12 34 56 78;Lumen;Directrice",
         "Paul;Petit;paul@example.com;paul@home.test;;;",
         // Found by nothing, or by too much.
         "Zoé;Martin;;;;Inconnu;",
@@ -314,13 +314,16 @@ async fn contacts_enter_with_their_emails_phones_and_account(pool: PgPool) {
         "Eva;Blanc;;;;;Acheteuse",
     ];
     let run = shop.send(&import, false, file(CONTACTS, &first)).await;
-    assert_eq!(counts(&run), [2, 0, 0, 4], "{run}");
     let refused = shop.refused(&run).await;
+    assert_eq!(counts(&run), [2, 0, 0, 4], "{refused:?}");
     assert_eq!(refused[2].0, 6);
     assert!(refused[0].1[0].starts_with("Société : "), "{refused:?}");
     assert!(refused[1].1[0].starts_with("Société : "), "{refused:?}");
-    assert!(refused[2].1[0].starts_with("Email : "), "{refused:?}");
-    assert_eq!(refused[3], row(7, &["Société : valeur obligatoire"]));
+    assert_eq!(
+        refused[2].1[0],
+        "Email : ce n'est pas une adresse e-mail valide"
+    );
+    assert_eq!(refused[3], row(7, &["Société : à remplir"]));
     let ada = contact(claire, "Byron").await;
     let reach = ["kind", "value"];
     assert_eq!(told(&ada["emails"], &reach), [["work", "ada@example.com"]]);
@@ -449,7 +452,7 @@ async fn someone_is_recognised_by_an_email_but_never_once_anonymised(pool: PgPoo
 async fn what_the_import_says_for_all_has_to_be_there(pool: PgPool) {
     let shop = shop(&pool).await;
     let claire = &shop.claire;
-    let members = get(claire, "/members").await;
+    let members = get(claire, "/users").await;
     let mut members = members.as_array().unwrap().iter();
     let me = members.find(|one| one["name"] == "Claire").unwrap()["id"].clone();
     let refused = async |settings: Value| why(&claire.send("POST", IMPORTS, settings).await);
@@ -460,8 +463,12 @@ async fn what_the_import_says_for_all_has_to_be_there(pool: PgPool) {
         refusal(409, "fixed", "fixed_gone")
     );
     settings["fixed"]["addresses.kind"] = json!("billing");
-    settings["fixed"]["name"] = json!("Toujours");
-    assert_eq!(refused(settings.clone()).await.0, 409);
+    // Only who is in charge and the values of a list are the same for all.
+    settings["fixed"]["vat_number"] = json!("FR40303265045");
+    assert_eq!(
+        refused(settings.clone()).await,
+        refusal(409, "fixed", "fixed_gone")
+    );
     settings["fixed"] = json!({});
     // An address has a type.
     assert_eq!(

@@ -254,8 +254,14 @@ async fn reaches(tx: &mut TenantTx, of: Base) -> Result<Vec<Slot>> {
 
 /// Of the account of a contact, and what they do there.
 async fn account(tx: &mut TenantTx, records: &[RecordType]) -> Result<Vec<Slot>> {
+    // The screens show the account as a link, and not among the fields of its row.
+    let leads = fields::Field {
+        object: Some(crm_accounts::object().name.to_owned()),
+        ..fields::Field::new("account_id", ACCOUNT_NAMES, Kind::Record)
+    };
+    let others = crm_schemas::row_fields(tx, Base::Link.table()).await?;
     let mut all = Vec::new();
-    for field in crm_schemas::row_fields(tx, Base::Link.table()).await? {
+    for field in std::iter::once(leads).chain(others) {
         let key = field.key.clone();
         if !Base::Link.is_own(&key) {
             continue;
@@ -263,10 +269,6 @@ async fn account(tx: &mut TenantTx, records: &[RecordType]) -> Result<Vec<Slot>>
         let name = format!("accounts.{key}");
         if let Some(slot) = Slot::of_program(records, &name, field) {
             all.push(Slot {
-                labels: match name.as_str() {
-                    ACCOUNT => ACCOUNT_NAMES.into(),
-                    _ => slot.labels.clone(),
-                },
                 clears: name == JOB_TITLE,
                 part: Some((Base::Link, key)),
                 ..slot

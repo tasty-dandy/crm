@@ -600,7 +600,28 @@ fn sentence(refusal: &Map<String, Value>, language: Language) -> String {
             "dieser Wert wurde aus der Liste entfernt",
             "questo valore è stato tolto dall'elenco",
         ],
-        "unknown_record" => [
+        "invalid_email" => [
+            "ce n'est pas une adresse e-mail valide",
+            "this is not a valid email address",
+            "no es una dirección de correo válida",
+            "das ist keine gültige E-Mail-Adresse",
+            "non è un indirizzo e-mail valido",
+        ],
+        "unknown_country" => [
+            "pays inconnu",
+            "unknown country",
+            "país desconocido",
+            "unbekanntes Land",
+            "paese sconosciuto",
+        ],
+        "group_in_itself" => [
+            "un compte ne peut pas être rattaché à lui-même, ni à un compte qui lui est déjà rattaché",
+            "an account cannot be under itself, nor under an account that is already under it",
+            "una cuenta no puede depender de sí misma, ni de una cuenta que ya depende de ella",
+            "eine Firma kann weder sich selbst noch einer ihr bereits untergeordneten Firma untergeordnet sein",
+            "un'azienda non può dipendere da sé stessa, né da un'azienda che già dipende da lei",
+        ],
+        "unknown_record" | "unknown_account" => [
             "aucune fiche trouvée",
             "no record found",
             "ninguna ficha encontrada",
