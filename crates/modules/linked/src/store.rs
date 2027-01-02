@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::records::{self, EXTENDED, SPECIALIZATIONS, Values};
-use crm_kernel::{Assignment, Error, Result, TenantTx, acts, events, seen};
+use crm_kernel::{Assignment, Error, Permission, Result, TenantTx, acts, events, seen};
 use crm_schemas::{
     Heirs, LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Specialization, Specializations,
     Table,
@@ -243,13 +243,17 @@ async fn insert(
     table.read(tx, id, definition.as_ref()).await
 }
 
+/// `needs`: to change more than the specializations of the row that have rights of their own,
+/// unless it was checked.
 pub async fn update(
     tx: &mut TenantTx,
     place: &Place,
     (record, id): (Uuid, Uuid),
     input: Input,
+    needs: Option<Permission>,
 ) -> Result<Row> {
-    let (extended, changed) = replace(tx, place, (record, id), false, |_| Ok(input)).await?;
+    let who = Who::Person(needs);
+    let (extended, changed) = replace(tx, place, (record, id), who, |_| Ok(input)).await?;
     if changed {
         tell(tx, place, record).await?;
     }
@@ -274,16 +278,24 @@ pub async fn change(
         };
         records::input_over(&current, &values)
     };
-    Ok(replace(tx, place, row, true, over).await?.1)
+    Ok(replace(tx, place, row, Who::Alone, over).await?.1)
 }
 
-/// `input` gives all that it takes, from the values that it has. `alone`: nobody is there to
-/// say which row takes over.
+/// Who changes a row.
+#[derive(Clone, Copy)]
+enum Who {
+    /// See [`update`].
+    Person(Option<Permission>),
+    /// Nobody is there to say which row takes over.
+    Alone,
+}
+
+/// `input` gives all that it takes, from the values that it has.
 async fn replace(
     tx: &mut TenantTx,
     place: &Place,
     (record, id): (Uuid, Uuid),
-    alone: bool,
+    who: Who,
     input: impl FnOnce(Map<String, Value>) -> Result<Input>,
 ) -> Result<(Map<String, Value>, bool)> {
     let table = place.table;
@@ -300,7 +312,7 @@ async fn replace(
     let definition = table.definition(tx).await?;
     let current = table.read(tx, id, definition.as_ref()).await?;
     let mut input = input(current.clone())?;
-    if alone {
+    if let Who::Alone = who {
         let (row, wanted) = ((record, id), &mut input.extended);
         crm_schemas::hand_over(tx, table, row, definition.as_ref(), wanted, &current).await?;
     }
@@ -308,7 +320,11 @@ async fn replace(
         .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
         .await?;
     let specializations = Specializations::of(tx, table, Some(id), &input.specializations).await?;
-    let same = *given.now() == current && !specializations.change();
+    let kept = *given.now() == current;
+    if let Who::Person(needs) = who {
+        specializations.check(tx, needs, !kept || given.waits())?;
+    }
+    let same = kept && !specializations.change();
     if same && !given.waits() && !specializations.waits() {
         return Ok((current, false));
     }

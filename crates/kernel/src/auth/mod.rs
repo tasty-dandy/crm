@@ -56,8 +56,8 @@ pub(crate) use deletion::erase;
 pub(crate) use members::has_admin;
 pub(crate) use members::routes as member_routes;
 pub use members::{
-    ROLE, RoleName, check_roles, give, is_active_member, member_with_email, own_role, role_names,
-    roles_with,
+    ROLE, RoleName, check_roles, follow, give, is_active_member, member_with_email, named_with,
+    own_role, profiles_follow, role_names, roles_with,
 };
 pub(crate) use moves::{bring_up, drop_spares, make_room, settle};
 pub(crate) use new_tenant::{Copy, Creation, Failure, abandon, retry, see_to_it};

@@ -52,6 +52,13 @@ export default {
 
   /** What only some records of an object have. */
   noLonger: "Ne s'applique plus",
+  /** Seen, and only changed by others. */
+  readOnly: "Lecture seule",
+  /** Required, and whoever made the record could not fill it in. */
+  toComplete: (specialization: string, fields: string, count: number) =>
+    `${specialization} : ${fields} ${count > 1 ? "sont" : "est"} à compléter.`,
+  followsAgain: "Suivre de nouveau les droits de la fiche ?",
+  followAnyway: "Suivre la fiche",
   noFieldYet: "Pas encore de champ.",
   specialization: "Spécialisation",
   newSpecialization: "Nouvelle spécialisation",

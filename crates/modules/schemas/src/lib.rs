@@ -66,6 +66,7 @@ mod stored;
 mod structure;
 mod table;
 mod table_building;
+mod unseen;
 mod values;
 mod views;
 mod whole_building;
@@ -115,8 +116,8 @@ pub use duplicates::{
 };
 pub use event_building::{NOBODY as NOBODY_LISTENS, USED_BY, fully_named, users as users_told};
 pub use forms::{
-    new_record, property_key, record_fields, record_values, row_fields, schema_fields,
-    specialization_key, usual,
+    keep_writable, new_record, property_key, record_fields, record_values, row_fields,
+    schema_fields, specialization_key, usual,
 };
 pub use held::{
     FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,
@@ -155,11 +156,11 @@ pub use personal::{NAMES as PERSONAL_NAMES, Personal};
 pub use reach::{BASE, block_of, link, told as rows_told};
 pub use reason::{ModuleUse, Reason};
 pub use reference::{Original, delivered, same_values, take_back_rows};
-pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input};
+pub use rows::{Doing, LINE, Line, Rows, edited, line_of, row_input, writable};
 pub use rules::{Norm, date};
 pub use specializations::{
-    Specialization, Specializations, given as specializations_given, read as specializations,
-    read_all as specializations_of_rows, read_at as specializations_at,
+    Specialization, Specializations, edit_needs, given as specializations_given,
+    read as specializations, read_all as specializations_of_rows, read_at as specializations_at,
     read_rows_at as specializations_of_rows_at,
 };
 pub use store::{fields_by_target, lock_structure, off_rule};
@@ -354,6 +355,10 @@ impl Module for Schemas {
                 version: 31,
                 sql: include_str!("../migrations/0031_only_one.sql"),
             },
+            Migration {
+                version: 32,
+                sql: include_str!("../migrations/0032_own_rights.sql"),
+            },
         ]
     }
 
@@ -391,6 +396,18 @@ impl Module for Schemas {
 
     fn followers(&self) -> &'static [Follower] {
         &[masked::FOLLOWER, approvals::FOLLOWER]
+    }
+
+    fn hidden_followers<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        record: Uuid,
+    ) -> BoxFuture<'a, Result<Vec<Uuid>>> {
+        Box::pin(unseen::followers(tx, record))
+    }
+
+    fn unseen<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<String>>> {
+        Box::pin(unseen::tables(tx))
     }
 
     fn masked<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<MaskedColumn>>> {
@@ -503,6 +520,7 @@ impl Module for Schemas {
     fn restructure(&self, before: &SettingsState, after: &SettingsState) -> Vec<String> {
         let mut all = structure::restructure(self.tables, before, after);
         all.extend(reference::deliver_version(before, after));
+        all.extend(linked::followed(self.tables, before, after));
         all
     }
 

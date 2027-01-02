@@ -4,13 +4,15 @@
 //! The link of someone with an account has fields of its own: its job title, then those of
 //! the company, each one under `link.` and its key, as the person has some too.
 
+use std::collections::HashSet;
+
 use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::fields::{Field, Kind};
 use crm_kernel::records::{EXTENDED, SPECIALIZATIONS, Values};
 use crm_kernel::{Error, IN_CHARGE, Result, TenantTx, views};
 use crm_schemas::{
-    Doing, Heirs, Line, Rows, edited, line_of, property_key, row_fields, row_input,
+    Doing, Heirs, Line, Rows, Table, edited, line_of, property_key, row_fields, row_input,
     specialization_key,
 };
 use serde_json::{Map, Value, json};
@@ -122,14 +124,20 @@ impl Side {
     }
 }
 
-fn rows(name: &str, [adds, edits, removes]: [Names; 3]) -> Rows {
-    Rows {
+async fn rows(
+    tx: &mut TenantTx,
+    name: &str,
+    [adds, edits, removes]: [Names; 3],
+    table: &Table,
+) -> Result<Rows> {
+    Ok(Rows {
         name: name.to_owned(),
         adds: adds.into(),
         edits: edits.into(),
         removes: removes.into(),
         needs: WRITE,
-    }
+        edit: crm_schemas::edit_needs(tx, table.target, WRITE).await?,
+    })
 }
 
 pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
@@ -137,7 +145,8 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
     if let Some(id) = place.open().filter(|_| place.object() == "contact") {
         for channel in [&EMAILS, &PHONES] {
             let any = !channel.of(tx, &[id]).await?.is_empty();
-            all.extend(rows(channel.name, channel.deeds).deeds(tx, place, any));
+            let rows = rows(tx, channel.name, channel.deeds, &channel.table).await?;
+            all.extend(rows.deeds(tx, place, any));
         }
     }
     if let Some(side) = side(tx, place) {
@@ -148,7 +157,8 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
             }
             Side::Account(id) => (CONTACTS, store::has_contacts(tx, *id).await?),
         };
-        all.extend(rows(side.rows(), names).deeds(tx, place, any));
+        let rows = rows(tx, side.rows(), names, &LINKS).await?;
+        all.extend(rows.deeds(tx, place, any));
     }
     all.extend(anonymising::deed(tx, place));
     Ok(all)
@@ -208,15 +218,18 @@ async fn with_new(tx: &mut TenantTx, with_account: bool) -> Result<Vec<Field>> {
     for channel in [&EMAILS, &PHONES] {
         all.push(Field {
             multiple: true,
-            fields: row_fields(tx, &channel.table).await?,
+            fields: {
+                let fields = row_fields(tx, &channel.table).await?;
+                crm_schemas::writable(tx, &channel.table, fields).await?
+            },
             ..Field::new(plural(channel), channel.table.names, Kind::Group)
         });
     }
     if !with_account {
-        all.extend(link_fields(tx).await?);
+        all.extend(link_fields(tx, true).await?);
     } else if tx.context().allows(crm_accounts::READ) {
         let account = Side::Contact(Uuid::nil()).other();
-        let about = std::iter::once(account).chain(link_fields(tx).await?);
+        let about = std::iter::once(account).chain(link_fields(tx, true).await?);
         all.extend(about.map(|field| Field {
             required: false,
             ..field
@@ -229,8 +242,12 @@ fn plural(channel: &Channel) -> String {
     format!("{}s", channel.name)
 }
 
-async fn link_fields(tx: &mut TenantTx) -> Result<Vec<Field>> {
+/// `writable`: only those that whoever asks may change.
+async fn link_fields(tx: &mut TenantTx, writable: bool) -> Result<Vec<Field>> {
     let mut fields = row_fields(tx, &LINKS).await?;
+    if writable {
+        fields = crm_schemas::writable(tx, &LINKS, fields).await?;
+    }
     for field in &mut fields {
         if let Some(key) = property_key(&field.key) {
             field.key = format!("{LINK}.{key}");
@@ -283,7 +300,7 @@ async fn link_asks(tx: &mut TenantTx, side: &Side, doing: Doing, given: &Values)
             Ok(edited(other, fields, Some(Values::new())))
         }
         (Doing::Edit, _) => {
-            let fields = link_fields(tx).await?;
+            let fields = link_fields(tx, false).await?;
             let now = match chosen {
                 Some(chosen) => {
                     let (contact, account) = side.link(chosen);
@@ -293,11 +310,18 @@ async fn link_asks(tx: &mut TenantTx, side: &Side, doing: Doing, given: &Values)
                 }
                 None => None,
             };
-            Ok(edited(other, fields, now.map(link_start)))
+            let mut asks = edited(other, fields, now.map(link_start));
+            // The others keep what they start with.
+            let writable = link_fields(tx, true).await?;
+            let keys: HashSet<&str> = writable.iter().map(|field| field.key.as_str()).collect();
+            let all = std::mem::take(&mut asks.fields).into_iter().enumerate();
+            let kept = all.filter(|(i, field)| *i == 0 || keys.contains(field.key.as_str()));
+            asks.fields = kept.map(|(_, field)| field).collect();
+            Ok(asks)
         }
         (Doing::Add, Side::Contact(_)) => {
             let mut fields = vec![other];
-            fields.extend(link_fields(tx).await?);
+            fields.extend(link_fields(tx, true).await?);
             Ok(Asks {
                 fields,
                 ..Asks::default()
@@ -312,7 +336,7 @@ async fn link_asks(tx: &mut TenantTx, side: &Side, doing: Doing, given: &Values)
             };
             if given.get(CONTACT_ID).is_some_and(|id| !id.is_null()) {
                 let mut fields = vec![known];
-                fields.extend(link_fields(tx).await?);
+                fields.extend(link_fields(tx, true).await?);
                 return Ok(Asks {
                     fields,
                     ..Asks::default()
@@ -353,7 +377,7 @@ pub async fn act(
                 }
                 Some(Doing::Edit) => {
                     let one = (id, line_of(values)?);
-                    channel.change(tx, one, row_input(values)?).await?;
+                    channel.change(tx, one, row_input(values)?, None).await?;
                 }
                 Some(Doing::Remove) => {
                     let (one, heirs) = ((id, line_of(values)?), Heirs::given(values)?);
@@ -400,7 +424,7 @@ pub async fn act(
                 extended,
                 specializations,
             };
-            store::update_link(tx, person, account, input).await
+            store::update_link(tx, (person, account), input, None).await
         }
         Doing::Remove => store::unlink(tx, person, account, &Heirs::given(values)?).await,
     };

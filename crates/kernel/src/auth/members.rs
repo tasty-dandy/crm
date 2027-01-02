@@ -689,17 +689,16 @@ impl RoleInput {
         assignments: &[&'static Assignment],
     ) -> Result<Self> {
         self.name = required("name", self.name)?;
-        let mut needed = Vec::new();
-        for name in &self.permissions {
+        // What one of them goes with may go with another.
+        let mut needed = self.permissions.clone();
+        self.permissions.clear();
+        while let Some(name) = needed.pop() {
             let Some(permission) = known.iter().find(|one| one.name() == name) else {
-                return Err(
-                    Error::invalid(Reason::UnknownPermission { name: name.clone() })
-                        .on("permissions"),
-                );
+                return Err(Error::invalid(Reason::UnknownPermission { name }).on("permissions"));
             };
             needed.extend(permission.needs().map(str::to_owned));
+            self.permissions.push(name);
         }
-        self.permissions.extend(needed);
         self.permissions.sort();
         self.permissions.dedup();
         for name in self.scopes.keys() {
@@ -924,6 +923,64 @@ pub async fn give(tx: &mut TenantTx, permission: Permission, roles: &[Uuid]) -> 
     events::record_all(tx, objects::ROLE_UPDATED, &changed).await
 }
 
+/// The permissions of a list once whoever has `like` has `name`, and nobody else does. Both
+/// only hold what a name can.
+fn followed(list: &str, name: &str, like: Option<&str>) -> String {
+    match like {
+        None => format!("array_remove({list}, '{name}')"),
+        Some(like) => format!(
+            "CASE WHEN '{like}' = ANY ({list})
+                  THEN (SELECT array_agg(DISTINCT p COLLATE \"C\" ORDER BY p COLLATE \"C\")
+                        FROM unnest(array_append({list}, '{name}')) p)
+                  ELSE array_remove({list}, '{name}') END"
+        ),
+    }
+}
+
+/// The statement that does the same as [`follow`] to the access profiles, which never travel
+/// with the settings.
+pub fn profiles_follow(name: &str, like: Option<&str>) -> String {
+    let [kept, offered] = ["permissions", "offered"].map(|list| followed(list, name, like));
+    format!(
+        "UPDATE kernel.access_profiles SET permissions = {kept}, offered = {offered}
+         WHERE permissions <> {kept} OR offered <> {offered}"
+    )
+}
+
+/// Gives a permission that is new to all the roles and the access profiles that have another
+/// one, and to no other: nobody can do more than before, nor less. `like`: none to take it
+/// away from all of them, as it no longer means anything.
+pub async fn follow(tx: &mut TenantTx, permission: Permission, like: Option<&str>) -> Result<()> {
+    let name = permission.name();
+    let kept = followed("permissions", name, like);
+    // Names only come from the code, or were checked when they were made.
+    let roles: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "UPDATE kernel.roles SET permissions = {kept}
+         WHERE NOT is_admin AND permissions <> {kept} RETURNING id"
+    )))
+    .fetch_all(tx.conn())
+    .await?;
+    events::record_all(tx, objects::ROLE_UPDATED, &roles).await?;
+    let profiles = format!("{} RETURNING id", profiles_follow(name, like));
+    let profiles: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(profiles))
+        .fetch_all(tx.conn())
+        .await?;
+    events::record_all(tx, objects::ACCESS_PROFILE_UPDATED, &profiles).await
+}
+
+/// Those that have a permission, the administrator and those that every tenant has included,
+/// in the order shown.
+pub async fn named_with(tx: &mut TenantTx, permission: &str) -> Result<Vec<RoleName>> {
+    Ok(sqlx::query_as(
+        "SELECT id, name, is_admin, is_default FROM kernel.roles
+         WHERE is_admin OR $1 = ANY (permissions)
+         ORDER BY is_admin DESC, is_default DESC, lower(name), id",
+    )
+    .bind(permission)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Replacement {
@@ -1002,6 +1059,8 @@ struct Grant {
     needs: Option<&'static str>,
     /// Roles can limit it to the records of a team, or of the person.
     scoped: bool,
+    /// Of what has rights of its own in a type of record: `needs` lets see the record.
+    part: Option<Names>,
 }
 
 /// Whether the records it lets see have someone in charge.
@@ -1010,7 +1069,7 @@ fn is_scoped(permission: &str, assignments: &[&'static Assignment]) -> bool {
 }
 
 /// What roles can grant, and which records have someone in charge, with the
-/// objects and the pages that the tenant made.
+/// objects and the pages that the tenant made, and what it gives rights of its own.
 pub async fn grantable(
     tx: &mut TenantTx,
     known: &[Permission],
@@ -1020,6 +1079,9 @@ pub async fn grantable(
     let mut permissions = known.to_vec();
     permissions.extend(own.iter().flat_map(|own| own.permissions));
     permissions.extend(own::pages(tx).await?.iter().map(|page| page.read));
+    let rights = own::parts(tx).await?.into_iter();
+    let rights = rights.filter_map(|part| part.rights);
+    permissions.extend(rights.flat_map(|rights| [rights.read, rights.write]));
     let mut all = assignments.to_vec();
     all.extend(own.iter().map(|own| &own.assignment));
     Ok((permissions, all))
@@ -1033,10 +1095,15 @@ async fn list_permissions(
 ) -> Result<Json<Vec<Grant>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let (known, assignments) = grantable(&mut tx, &known, &assignments).await?;
+    let parts = own::parts(&mut tx).await?.into_iter();
+    let parts: HashMap<&str, Names> = parts
+        .filter_map(|one| Some((one.rights?.read.name(), one.part.names)))
+        .collect();
     let grants = known.iter().map(|permission| Grant {
         name: permission.name(),
         needs: permission.needs(),
         scoped: is_scoped(permission.name(), &assignments),
+        part: parts.get(permission.name()).copied(),
     });
     Ok(Json(grants.collect()))
 }

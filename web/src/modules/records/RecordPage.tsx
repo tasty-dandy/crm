@@ -170,7 +170,9 @@ export function RecordNotices({
           )}
         </output>
       ) : (
-        locked && <RecordLockNote what={kind.texts.toEdit} />
+        locked &&
+        // Some can still change one of its specializations.
+        state.actions.edit?.off !== null && <RecordLockNote what={kind.texts.toEdit} />
       )}
       {at === null && !mayArchive && !paused && (archived || !locked) && (
         <LockNote title={t.records.archiveLocked}>

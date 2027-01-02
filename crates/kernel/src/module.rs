@@ -270,6 +270,13 @@ pub trait Module: Send + Sync {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    /// Full names of the tables, past ones included, that whoever asks may know nothing of,
+    /// although they see the record: see [`OwnPart::rights`](crate::OwnPart::rights).
+    fn unseen<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, crate::Result<Vec<String>>> {
+        let _ = tx;
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Its screens that each tenant arranges.
     fn screens(&self) -> &'static [Screen] {
         &[]

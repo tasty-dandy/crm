@@ -101,6 +101,7 @@ pub async fn at(tx: &mut TenantTx, known: &'static [Table], at: &At) -> Result<V
             edits: named(edits),
             removes: named(removes),
             needs: owner.write,
+            edit: crm_schemas::edit_needs(tx, table.target, owner.write).await?,
         };
         all.extend(rows.deeds(tx, at, any));
     }
@@ -156,7 +157,8 @@ pub async fn act(
             store::add(tx, &place, id, &row_input(values)?).await?;
         }
         Doing::Edit => {
-            store::update(tx, &place, (id, line_of(values)?), row_input(values)?).await?;
+            let line = (id, line_of(values)?);
+            store::update(tx, &place, line, row_input(values)?, None).await?;
         }
         Doing::Remove => {
             let heirs = Heirs::given(values)?;

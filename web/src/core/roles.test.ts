@@ -4,12 +4,12 @@ import type { ScreenModule } from "./module.ts";
 import { labelsOf, rightsAmong, rightsOf, summaryOf, usefulScopes, withPermission, withScope } from "./roles.ts";
 
 const grants: Grant[] = [
-  { name: "schemas.write", needs: null, scoped: false },
-  { name: "accounts.read", needs: null, scoped: true },
-  { name: "accounts.write", needs: "accounts.read", scoped: false },
-  { name: "accounts.archive", needs: "accounts.read", scoped: false },
-  { name: "cases.read", needs: null, scoped: false },
-  { name: "cases.close", needs: "cases.read", scoped: false },
+  { name: "schemas.write", needs: null, scoped: false, part: null },
+  { name: "accounts.read", needs: null, scoped: true, part: null },
+  { name: "accounts.write", needs: "accounts.read", scoped: false, part: null },
+  { name: "accounts.archive", needs: "accounts.read", scoped: false, part: null },
+  { name: "cases.read", needs: null, scoped: false, part: null },
+  { name: "cases.close", needs: "cases.read", scoped: false, part: null },
 ];
 const block = (name: string, label: string): ScreenModule => ({
   menu: () => [{ path: name, label, icon: "gear", color: "teal", permission: `${name}.read` }],
@@ -66,4 +66,24 @@ test("an access profile only shows what the person may do", () => {
     "Comptes : archiver",
     "Personnaliser les propriétés des fiches",
   ]);
+});
+
+test("what has rights of its own is under its type of record", () => {
+  const conditions = "m_sales:base__accounts__terms";
+  const part = { fr: "Conditions", en: "Terms", es: "Condiciones", de: "Bedingungen", it: "Condizioni" };
+  const all: Grant[] = [
+    ...grants,
+    { name: `${conditions}.read`, needs: "accounts.read", scoped: false, part },
+    { name: `${conditions}.write`, needs: `${conditions}.read`, scoped: false, part: null },
+  ];
+  const { records, others } = rightsOf(all, [block("accounts", "Comptes"), block("cases", "Dossiers")]);
+  expect(records.map(({ name }) => name)).toEqual(["Comptes", "Conditions", "Dossiers"]);
+  expect(records[1]!.grants).toEqual({ read: `${conditions}.read`, write: `${conditions}.write` });
+  expect(others.map(({ name }) => name)).toEqual(["schemas.write", "cases.close"]);
+  const given = { permissions: ["accounts.read", `${conditions}.read`], scopes: {} };
+  expect(summaryOf(given, { records, others })).toBe("Comptes : voir. Comptes, Conditions : voir.");
+  expect(withPermission([], { name: `${conditions}.read`, given: true }, all)).toContain("accounts.read");
+  const both = ["accounts.read", `${conditions}.read`, `${conditions}.write`];
+  expect(withPermission([], { name: both[2]!, given: true }, all).toSorted()).toEqual(both);
+  expect(withPermission(both, { name: "accounts.read", given: false }, all)).toEqual([]);
 });

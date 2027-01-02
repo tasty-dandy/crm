@@ -1,6 +1,6 @@
 //! What is on each screen, as the tenant arranged it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crm_guards::{Catalogue, GUARD, Via};
 use crm_kernel::culture::{self, Culture};
@@ -133,9 +133,16 @@ pub async fn get(tx: &mut TenantTx, screen: &ScreenType) -> Result<Layout> {
     let saved = saved.filter(Saved::is_arranged);
     let whole = saved.as_ref().and_then(Saved::whole).unwrap_or_default();
     let Whole {
-        sections, removed, ..
+        sections,
+        mut removed,
+        ..
     } = whole;
-    let sections = sections.unwrap_or_else(|| original(screen));
+    let mut sections = sections.unwrap_or_else(|| original(screen));
+    let unseen = unseen(tx, screen).await?;
+    if !unseen.is_empty() {
+        take_out(&mut sections, &unseen);
+        removed.retain(|key| !unseen.contains(key));
+    }
     Ok(Layout {
         id: saved.as_ref().map(|saved| saved.id),
         sections,
@@ -199,6 +206,73 @@ fn supplied(key: &str) -> Item {
         key: key.to_owned(),
         ..Block::default()
     })
+}
+
+/// Keys of what the modules supply on this screen and whoever asks may not know of.
+async fn unseen(tx: &mut TenantTx, screen: &ScreenType) -> Result<HashSet<String>> {
+    let looking = events::look_as_them(tx);
+    let all = tx.screens().await;
+    looking.over(tx);
+    let all = all?;
+    let Ok(whole) = self::screen(&all, screen.screen.key) else {
+        return Ok(HashSet::new());
+    };
+    let known: HashSet<&str> = screen.supplied.iter().map(|one| one.key).collect();
+    let keys = whole.supplied.iter().map(|one| one.key);
+    let unseen = keys.filter(|key| !known.contains(key));
+    Ok(unseen.map(str::to_owned).collect())
+}
+
+/// Something taken out of a screen: the section where it was, what was before it there, the
+/// nearest one first, and itself.
+type TakenOut = (String, Vec<String>, Item);
+
+/// Takes what has these keys out of the sections.
+fn take_out(sections: &mut [Section], keys: &HashSet<String>) -> Vec<TakenOut> {
+    let mut taken = Vec::new();
+    for section in sections {
+        let mut before: Vec<String> = Vec::new();
+        for mut item in std::mem::take(&mut section.content) {
+            let key = item.key().to_owned();
+            if matches!(item, Item::Supplied(_)) && keys.contains(&key) {
+                let near = before.iter().rev().cloned().collect();
+                taken.push((section.key.clone(), near, item));
+            } else {
+                if let Item::Section(inner) = &mut item {
+                    taken.extend(take_out(std::slice::from_mut(inner), keys));
+                }
+                section.content.push(item);
+            }
+            before.push(key);
+        }
+        for tab in &mut section.tabs {
+            taken.extend(take_out(&mut tab.sections, keys));
+        }
+    }
+    taken
+}
+
+/// Puts it back where it was, next to what was before it. Without its section, it goes to the
+/// end of the screen: see [`left_out`].
+fn put_back(sections: &mut [Section], taken: &[TakenOut]) {
+    for section in sections {
+        for (_, before, item) in taken.iter().filter(|(of, ..)| *of == section.key) {
+            let place = before.iter().find_map(|key| {
+                let mut there = section.content.iter();
+                there.position(|one| one.key() == key)
+            });
+            let place = place.map_or(0, |place| place + 1);
+            section.content.insert(place, item.clone());
+        }
+        for item in &mut section.content {
+            if let Item::Section(inner) = item {
+                put_back(std::slice::from_mut(inner), taken);
+            }
+        }
+        for tab in &mut section.tabs {
+            put_back(&mut tab.sections, taken);
+        }
+    }
 }
 
 /// What the modules supply and nobody placed, to put at the end of the screen.
@@ -327,11 +401,19 @@ pub async fn save(
         let known = screen.supplied.iter().any(|one| one.key == key);
         known && !supplied_in(&sections).contains(&key.as_str())
     });
-    removed.sort();
-    removed.dedup();
     check_all(tx, components, screen, &mut sections).await?;
     let aside = saved(tx, screen.screen.key).await?;
-    let aside = aside.and_then(|saved| saved.whole()).unwrap_or_default();
+    let mut aside = aside.and_then(|saved| saved.whole()).unwrap_or_default();
+    // Whoever saves does not know of it: others still find it where it was.
+    let unseen = unseen(tx, screen).await?;
+    if !unseen.is_empty() {
+        let was = aside.sections.get_or_insert_with(|| original(screen));
+        put_back(&mut sections, &take_out(was, &unseen));
+        let was = aside.removed.iter();
+        removed.extend(was.filter(|key| unseen.contains(*key)).cloned());
+    }
+    removed.sort();
+    removed.dedup();
     let kept = Whole {
         sections: Some(sections),
         removed,
@@ -671,6 +753,34 @@ fn follows(catalogue: &Catalogue, start: &str, path: &[String], relation: &Setti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_someone_does_not_see_goes_back_to_its_place() {
+        let sections = |keys: &[&str], inner: &[&str]| -> Vec<Section> {
+            let one = |key: &&str| json!({ "type": "supplied", "key": key });
+            let section = |key: &str, content: Vec<Value>| json!({ "key": key, "width": "full", "arrangement": "top", "content": content });
+            let mut inner = section("inner", inner.iter().map(one).collect());
+            inner["type"] = json!("section");
+            let mut content: Vec<_> = keys.iter().map(one).collect();
+            content.push(inner);
+            serde_json::from_value(json!([section("main", content)])).unwrap()
+        };
+        let told = |sections: &[Section]| serde_json::to_value(sections).unwrap();
+        let hidden = HashSet::from(["terms".to_owned(), "secret".to_owned()]);
+        let all = sections(&["a", "terms", "b"], &["secret", "c"]);
+
+        let mut seen = all.clone();
+        let taken = take_out(&mut seen, &hidden);
+        assert_eq!(told(&seen), told(&sections(&["a", "b"], &["c"])));
+        put_back(&mut seen, &taken);
+        assert_eq!(told(&seen), told(&all));
+
+        // It follows what was before it, wherever that goes.
+        let mut moved = sections(&["b", "a"], &["c"]);
+        put_back(&mut moved, &taken);
+        let expected = sections(&["b", "a", "terms"], &["secret", "c"]);
+        assert_eq!(told(&moved), told(&expected));
+    }
 
     #[test]
     fn the_name_of_a_section_gets_a_language() {

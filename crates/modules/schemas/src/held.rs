@@ -31,7 +31,8 @@ use uuid::Uuid;
 use crate::routes::Tables;
 use crate::structure::Properties;
 use crate::{
-    CREATE_MODULES, Definition, Field, FieldType, Reason, Table, WRITE, approvals, own, store,
+    CREATE_MODULES, Definition, Field, FieldType, Reason, Table, WRITE, approvals, linked, own,
+    store, unseen,
 };
 
 pub const ACCEPTED: Names = Names::new(
@@ -221,8 +222,34 @@ async fn delivered(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<Delivered>> {
     .await?)
 }
 
+/// Those of these files that are in what whoever asks may know nothing of, although they see
+/// the record.
+async fn hidden(tx: &mut TenantTx, ids: &[Uuid]) -> Result<HashSet<Uuid>> {
+    let unseen = unseen::targets(tx).await?;
+    if unseen.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let found: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT f.id FROM kernel.files f
+         WHERE f.id = ANY ($1) AND EXISTS (
+             SELECT FROM schemas.fields_history h JOIN schemas.schemas s
+                 ON s.id = (h.data ->> 'schema_id')::uuid
+             WHERE h.row_id = f.field_id AND s.target = ANY ($2))",
+    )
+    .bind(ids)
+    .bind(&unseen)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(found.into_iter().collect())
+}
+
 /// Those of these files that whoever asks can read, those that come with modules included.
 pub async fn readable(tx: &mut TenantTx, ids: &[Uuid]) -> Result<Vec<File>> {
+    let hidden = hidden(tx, ids).await?;
+    let ids: Vec<Uuid> = (ids.iter().copied())
+        .filter(|id| !hidden.contains(id))
+        .collect();
+    let ids = &ids[..];
     let mut all = files::readable(tx, ids).await?;
     if all.len() == ids.len() {
         return Ok(all);
@@ -408,7 +435,10 @@ async fn removed(
     Query(Of { row, field }): Query<Of>,
 ) -> Result<Json<Vec<StoredFile>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let all = files::removed(&mut tx, row, field).await?;
+    let mut all = files::removed(&mut tx, row, field).await?;
+    let ids: Vec<Uuid> = all.iter().map(|file| file.id).collect();
+    let hidden = hidden(&mut tx, &ids).await?;
+    all.retain(|file| !hidden.contains(&file.id));
     Ok(Json(told(&mut tx, all).await?))
 }
 
@@ -435,8 +465,25 @@ pub async fn to_fill(
         .find(|one| one.object.table == table.object)
         .ok_or(Error::NotFound)?;
     let write = record.write.ok_or(Error::NotFound)?;
-    if !tx.allows(write) && !tx.allows(CREATE_MODULES) {
-        tx.context().require(write)?;
+    let linked = linked::find_all(tx).await?;
+    let mut linked = linked.iter().filter(|one| one.own_rights);
+    let apart = linked.any(|one| one.table().as_deref() == Some(table.name));
+    let (seen, writes) = match apart {
+        true => {
+            let (read, write) = linked::rights_of(table.name);
+            (tx.allows_named(&read), tx.allows_named(&write))
+        }
+        false => (true, tx.allows(write)),
+    };
+    if !writes && !tx.allows(CREATE_MODULES) {
+        if !seen {
+            return Err(Error::NotFound);
+        }
+        let needs = match apart {
+            true => Permission::new(linked::lasting_name(linked::rights_of(table.name).1)),
+            false => write,
+        };
+        tx.context().require(needs)?;
     }
     Ok((field, wanted))
 }

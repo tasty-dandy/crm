@@ -468,6 +468,8 @@ export const reasons: ReasonTexts = {
   not_maskable: "Nur ein hinzugefügtes Textfeld mit einem einzigen Wert kann maskiert werden.",
   masked_in_reference: "Ein maskiertes Feld kann nicht in Referenzdaten stehen.",
   unmasking: "Die Werte dieses Feldes werden nicht mehr maskiert: bitte bestätigen.",
+  follows_again: ({ consequences }) =>
+    `Diese Spezialisierung folgt wieder den Rechten des Eintrags, bitte bestätigen: ${named(consequences)}`,
   mask_typed: "Geben Sie den ganzen Wert ohne die Punkte ein.",
   rule_mismatch: "Diese Regel passt nicht zu diesem Feldtyp.",
   limits_reversed: "Das Maximum ist kleiner als das Minimum: Kein Wert würde angenommen.",

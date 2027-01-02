@@ -465,6 +465,8 @@ export const reasons: ReasonTexts = {
   not_maskable: "Only a text field added to a record, with a single value, can be masked.",
   masked_in_reference: "A masked field cannot be in reference data.",
   unmasking: "The values of this field will no longer be masked: to be confirmed.",
+  follows_again: ({ consequences }) =>
+    `This specialization will follow the rights of the record again, to be confirmed: ${named(consequences)}`,
   mask_typed: "Type the whole value, without the dots.",
   rule_mismatch: "This rule does not suit this type of field.",
   limits_reversed: "The maximum is lower than the minimum: no value would be accepted.",

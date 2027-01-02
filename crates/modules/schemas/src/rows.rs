@@ -25,6 +25,8 @@ pub struct Rows {
     pub removes: Labels,
     /// To do any of it.
     pub needs: Permission,
+    /// To change something of a row: see [`edit_needs`](crate::edit_needs).
+    pub edit: Permission,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,10 +63,12 @@ impl Doing {
 impl Rows {
     /// Only an open record has them. `any`: there is a row to change already.
     pub fn deeds(self, tx: &TenantTx, place: &Place, any: bool) -> Vec<Deed> {
-        let Self { name, needs, .. } = self;
+        let Self {
+            name, needs, edit, ..
+        } = self;
         let mut all = vec![place.deed(tx, format!("add_{name}"), self.adds, needs)];
         if any {
-            all.push(place.deed(tx, format!("edit_{name}"), self.edits, needs));
+            all.push(place.deed(tx, format!("edit_{name}"), self.edits, edit));
             all.push(place.deed(tx, format!("remove_{name}"), self.removes, needs));
         }
         all
@@ -124,6 +128,7 @@ impl Doing {
             (Self::Add | Self::Edit, _) => forms::row_fields(tx, table).await?,
         };
         if self == Self::Add {
+            let fields = writable(tx, table, fields).await?;
             return Ok(Asks {
                 fields,
                 start,
@@ -140,8 +145,28 @@ impl Doing {
             ..Field::new(LINE, name, Kind::Choice).required()
         };
         let chosen = chosen.and_then(|rank| lines.into_iter().nth(rank));
-        Ok(edited(which, fields, chosen.map(|line| line.values)))
+        let mut asks = edited(which, fields, chosen.map(|line| line.values));
+        if self == Self::Edit {
+            // The others keep what they start with.
+            let fields = asks.fields.split_off(1);
+            asks.fields.extend(writable(tx, table, fields).await?);
+        }
+        Ok(asks)
     }
+}
+
+/// Those of a row of this table that whoever asks may change.
+pub async fn writable(
+    tx: &mut TenantTx,
+    table: &Table,
+    mut fields: Vec<Field>,
+) -> Result<Vec<Field>> {
+    let records = tx.records().await?;
+    let mut all = records.iter();
+    if let Some(record) = all.find(|one| one.object.table == table.object) {
+        forms::keep_writable(tx, record, &mut fields).await?;
+    }
+    Ok(fields)
 }
 
 /// To change a row that `which` tells, and that has these values once it is known.

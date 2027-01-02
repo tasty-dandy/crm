@@ -14,11 +14,12 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use crate::linked::Kind;
+use crate::linked_routes::OWN_RIGHTS;
 use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{field_building, linked, lists, own};
+use crate::{field_building, linked, lists, own, unseen};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -80,6 +81,8 @@ pub const GENERAL: &str = "general";
 /// What only some records have.
 const RULES: &str = "conditions";
 pub const NEEDS: &str = "needs";
+/// Who can see and change what only some records have.
+const RIGHTS: &str = "rights";
 /// What can be typed in a field.
 pub const ENTRY: &str = "entry";
 /// What it asks of the rows of a record.
@@ -186,6 +189,10 @@ async fn linked_table(
     let all = linked::find_all(&mut tx).await?;
     let is = |one: &linked::Linked| one.module == module && one.object == object && one.key == key;
     let one = all.iter().find(|one| is(one)).ok_or(Error::NotFound)?;
+    let unknown = unseen::unknown(&mut tx).await?;
+    if one.table().is_some_and(|name| unknown.contains(&name)) {
+        return Err(Error::NotFound);
+    }
     let guards = match one.kind {
         Kind::Lines => None,
         Kind::Specialization => {
@@ -284,7 +291,9 @@ pub fn for_linked(
 ) -> Vec<Parameter> {
     let mut parameters = names(languages, new);
     parameters.push(key(new));
-    parameters.extend(guards.map(guard));
+    if let Some(guards) = guards {
+        parameters.extend([guard(guards), own_rights()]);
+    }
     parameters.extend(homes.map(home));
     parameters
 }
@@ -349,6 +358,11 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
         ParameterGroup {
             key: RULES,
             names: Names::new("Règles", "Rules", "Reglas", "Regeln", "Regole"),
+            help: None,
+        },
+        ParameterGroup {
+            key: RIGHTS,
+            names: Names::new("Droits", "Rights", "Derechos", "Rechte", "Diritti"),
             help: None,
         },
         ParameterGroup {
@@ -629,6 +643,24 @@ fn guard(Guards { all, rows }: Guards) -> Parameter {
     Parameter::new("guard", names, RULES, ParameterKind::Choice)
         .choices(choices.collect())
         .help(if rows { ROWS_GUARD_HELP } else { GUARD_HELP })
+}
+
+/// Whether it follows the rights of the record.
+fn own_rights() -> Parameter {
+    let names = Names::new(
+        "Droits séparés de la fiche",
+        "Rights separate from the record",
+        "Derechos separados de la ficha",
+        "Vom Eintrag getrennte Rechte",
+        "Diritti separati dalla scheda",
+    );
+    Parameter::new(OWN_RIGHTS, names, RIGHTS, ParameterKind::YesNo).help(Names::new(
+        "Non d’office : elle suit alors les droits de la fiche. Au départ, rien ne change : les rôles qui voient ou modifient la fiche gardent ces droits ici. Vous les retirez ensuite dans « Rôles ».",
+        "No by default: it then follows the rights of the record. At first nothing changes: the roles that see or change the record keep these rights here. You then remove them in “Roles”.",
+        "No por defecto: sigue entonces los derechos de la ficha. Al principio nada cambia: los roles que ven o modifican la ficha conservan aquí esos derechos. Después los retira en «Roles».",
+        "Standardmäßig nein: Sie folgt dann den Rechten des Eintrags. Zunächst ändert sich nichts: Rollen, die den Eintrag sehen oder ändern, behalten diese Rechte hier. Sie entziehen sie danach unter „Rollen“.",
+        "No per impostazione predefinita: segue allora i diritti della scheda. All’inizio non cambia nulla: i ruoli che vedono o modificano la scheda conservano qui questi diritti. Poi li si toglie in «Ruoli».",
+    ))
 }
 
 const GUARD_HELP: Names = Names::new(

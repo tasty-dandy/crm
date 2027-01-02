@@ -205,8 +205,10 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateBody>,
 ) -> Result<Json<ExtendedContact>> {
-    let mut tx = db.begin(&ctx, WRITE).await?;
-    let contact = store::update(&mut tx, id, body.version, body.contact).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
+    ctx.require(crm_schemas::edit_needs(&mut tx, TABLE.target, WRITE).await?)?;
+    let needs = Some(WRITE);
+    let contact = store::update(&mut tx, id, body.version, body.contact, needs).await?;
     tx.commit().await?;
     Ok(Json(contact))
 }
@@ -294,8 +296,9 @@ async fn update_link(
     Json(input): Json<LinkUpdate>,
 ) -> Result<StatusCode> {
     ctx.require(crm_accounts::READ)?;
-    let mut tx = db.begin(&ctx, WRITE).await?;
-    store::update_link(&mut tx, id, account_id, input).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
+    ctx.require(crm_schemas::edit_needs(&mut tx, LINKS.target, WRITE).await?)?;
+    store::update_link(&mut tx, (id, account_id), input, Some(WRITE)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -89,6 +89,24 @@ pub struct OwnPart {
     pub to: &'static str,
     pub part: Part,
     pub table: PartTable,
+    /// When it does not follow the rights of the record: whoever lacks the first one never
+    /// learns that it is there.
+    pub rights: Option<OwnRights>,
+}
+
+/// What lets people see and change a table linked to a type of record, apart from the record.
+#[derive(Clone, Copy, Debug)]
+pub struct OwnRights {
+    /// It needs the one that lets see the record.
+    pub read: Permission,
+    pub write: Permission,
+}
+
+impl OwnPart {
+    /// Whether whoever asks may know of it.
+    pub fn is_seen(&self, tx: &TenantTx) -> bool {
+        self.rights.is_none_or(|rights| tx.allows(rights.read))
+    }
 }
 
 /// What tells a type of record, then the tables that a tenant linked to it, by
@@ -202,13 +220,16 @@ pub(crate) fn screen_with(
     screen
 }
 
-/// The tables that the tenant linked to objects, as they are now.
+/// The tables that the tenant linked to objects, as they are now: those that whoever asks
+/// may know of. What has to know them all reads with every right: see
+/// [`look_as_them`](crate::events::look_as_them).
 pub(crate) async fn parts(tx: &mut TenantTx) -> Result<Vec<&'static OwnPart>> {
     let settings = tx.settings();
     let mut own = Vec::new();
     for module in settings.modules() {
         own.extend(module.own_parts(tx).await?);
     }
+    own.retain(|part| part.is_seen(tx));
     Ok(own)
 }
 

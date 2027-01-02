@@ -13,7 +13,7 @@ import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/
 import { useRowActions } from "../records/actions.tsx";
 import { Badges, type NamedRow, UseFor, useReplacements } from "../records/OnlyOne.tsx";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
-import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
+import { OfRecord, RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
@@ -210,43 +210,45 @@ function AddressForm({
           save.mutate(undefined);
         }}
       >
-        {start.choice}
-        <Select
-          label={t.accounts.usedFor}
-          value={kind}
-          onChange={(value) => set({ kind: value })}
-          options={types}
-          error={problemOf(save.error, "kind")}
-        />
-        {text("line1", t.accounts.addressLine)}
-        {text("line2", t.accounts.addressMore, true)}
-        <Select
-          label={t.accounts.country}
-          value={draft.country}
-          onChange={(value) => set({ country: value })}
-          options={countries}
-          error={problemOf(save.error, "country")}
-        />
-        {text("postal_code", t.accounts.postalCode, true)}
-        {text("city", t.accounts.city)}
-        <Checkbox
-          label={columnNames(ADDRESSES, ["is_primary"]).is_primary}
-          checked={draft.is_primary === TICKED}
-          onChange={(ticked) => set({ is_primary: ticked ? TICKED : "" })}
-          help={
-            primary
-              ? t.accounts.replacesPrimary(`${primary.line1}, ${primary.city}`)
-              : t.accounts.primaryHelp
-          }
-        />
-        <AddedInputs
-          fields={start.properties}
-          drafts={start.extended}
-          onChange={start.setExtended}
-          schemas={schemas}
-          error={save.error}
-          saved={address?.extended}
-        />
+        <OfRecord kind={ACCOUNTS}>
+          {start.choice}
+          <Select
+            label={t.accounts.usedFor}
+            value={kind}
+            onChange={(value) => set({ kind: value })}
+            options={types}
+            error={problemOf(save.error, "kind")}
+          />
+          {text("line1", t.accounts.addressLine)}
+          {text("line2", t.accounts.addressMore, true)}
+          <Select
+            label={t.accounts.country}
+            value={draft.country}
+            onChange={(value) => set({ country: value })}
+            options={countries}
+            error={problemOf(save.error, "country")}
+          />
+          {text("postal_code", t.accounts.postalCode, true)}
+          {text("city", t.accounts.city)}
+          <Checkbox
+            label={columnNames(ADDRESSES, ["is_primary"]).is_primary}
+            checked={draft.is_primary === TICKED}
+            onChange={(ticked) => set({ is_primary: ticked ? TICKED : "" })}
+            help={
+              primary
+                ? t.accounts.replacesPrimary(`${primary.line1}, ${primary.city}`)
+                : t.accounts.primaryHelp
+            }
+          />
+          <AddedInputs
+            fields={start.properties}
+            drafts={start.extended}
+            onChange={start.setExtended}
+            schemas={schemas}
+            error={save.error}
+            saved={address?.extended}
+          />
+        </OfRecord>
         <RowSpecializationParts of={specialized} refused={save.error} />
         {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
         <div className="row">

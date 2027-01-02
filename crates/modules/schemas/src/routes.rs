@@ -16,7 +16,7 @@ use crate::model::{Field, FieldInput, FieldUpdate, Schema, SchemaInput};
 use crate::{
     Reason, Table, WRITE, approvals, asked, business, copying, duplicate_routes, held, layouts,
     linked_routes, links, lists, masked, menus, modules, norms, own, own_routes, personal,
-    reference_routes, specializations, store, wholes_routes,
+    reference_routes, specializations, store, unseen, wholes_routes,
 };
 
 pub type Tables = Extension<&'static [Table]>;
@@ -73,6 +73,15 @@ pub async fn find(
     table.ok_or(Error::NotFound)
 }
 
+/// Refuses to tell of one that whoever asks may know nothing of, as if it were not there.
+async fn check_known(tx: &mut TenantTx, target: &str) -> Result<()> {
+    let unknown = unseen::unknown(tx).await?;
+    match unknown.iter().any(|one| one == target) {
+        true => Err(Error::NotFound),
+        false => Ok(()),
+    }
+}
+
 /// A name that someone is giving to a part of a module.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -125,6 +134,7 @@ async fn counts(
     Path(target): Path<String>,
 ) -> Result<Json<HashMap<Uuid, i64>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    check_known(&mut tx, &target).await?;
     let table = find(&mut tx, tables, &target).await?;
     ctx.require(table.read)?;
     Ok(Json(store::counts(&mut tx, table).await?))
@@ -147,6 +157,7 @@ async fn off_rule(
     Path((target, field)): Path<(String, Uuid)>,
 ) -> Result<Json<OffRule>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
+    check_known(&mut tx, &target).await?;
     let table = find(&mut tx, tables, &target).await?;
     ctx.require(table.read)?;
     let (found, partial) = store::off_rule(&mut tx, &[table], field, false).await?;
@@ -162,7 +173,9 @@ async fn used_fields(
     ctx: Context,
 ) -> Result<Json<Vec<Uuid>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let tables = own::tables(&mut tx, tables).await?;
+    let unknown = unseen::unknown(&mut tx).await?;
+    let mut tables = own::tables(&mut tx, tables).await?;
+    tables.retain(|table| !unknown.iter().any(|one| one == table.target));
     Ok(Json(store::used_fields(&mut tx, &tables, None).await?))
 }
 
@@ -178,7 +191,14 @@ async fn list(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<Vec<Detail>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
-    let schemas = store::list(&mut tx, query.archived).await?;
+    let mut schemas = store::list(&mut tx, query.archived).await?;
+    let unknown = unseen::unknown(&mut tx).await?;
+    schemas.retain(|schema| {
+        schema
+            .target
+            .as_ref()
+            .is_none_or(|of| !unknown.contains(of))
+    });
     let mut fields: HashMap<Uuid, Vec<Field>> = HashMap::new();
     for field in store::all_fields(&mut tx).await? {
         fields.entry(field.schema_id).or_default().push(field);
@@ -212,6 +232,9 @@ struct Detail {
 async fn detail(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<Json<Detail>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let schema = store::get(&mut tx, id).await?;
+    if let Some(target) = &schema.target {
+        check_known(&mut tx, target).await?;
+    }
     let fields = store::fields(&mut tx, id).await?;
     Ok(Json(Detail { schema, fields }))
 }

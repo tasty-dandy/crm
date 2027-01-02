@@ -315,12 +315,17 @@ function Editing({
       onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
     },
   );
+  /** Something was changed since it was sent. */
+  const touched = useRef(false);
   const send = () => {
     if (save.isPending) return;
+    touched.current = false;
     save.mutate(undefined, {
       onError: (error) => {
         const { reason, field } = error instanceof ApiError ? error : {};
         if (reason?.reason === "automation_changed") return setQuestion("conflict");
+        // It is about what is not there any more: whoever goes on stays where they are.
+        if (touched.current) return save.reset();
         // Shows where it is.
         const place = placeOf(field, boxes);
         setSubject(place ? { type: "box", ...place } : { type: "automation" });
@@ -328,6 +333,7 @@ function Editing({
     });
   };
   const change = (more: Partial<Draft>) => {
+    touched.current = true;
     setDraft({ ...draft, ...more });
     setDone(null);
     if (save.error) save.reset();

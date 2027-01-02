@@ -14,6 +14,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { ErrorNote } from "../../ui/controls.tsx";
+import { list } from "../../ui/format.ts";
 import { useSettled } from "../../ui/useSettled.ts";
 import { completed } from "../presets/start.ts";
 import { ExtendedInput, SavedRow } from "../schemas/ExtendedInput.tsx";
@@ -24,7 +25,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, type Values, valuesOf } from "../schemas/values.ts";
 import { AddedLines } from "./Added.tsx";
 import { draftsIn, type SpecializationDrafts, type SpecializationOf, specializationsOf } from "./form.ts";
-import { fieldsOf, type RecordKind, targetOf } from "./kind.ts";
+import { fieldsOf, type RecordKind, targetOf, writeOf } from "./kind.ts";
 
 type Kind = RecordKind<string>;
 
@@ -32,7 +33,28 @@ const NONE: LinkedTable[] = [];
 
 /** Those of a type of record, or of the rows of a linked table, the oldest first. */
 const specializationsIn = (tables: LinkedTable[], target: string) =>
-  tables.filter((one) => one.kind === "specialization" && (one.host ?? one.object) === target);
+  tables.filter(
+    (one) => one.kind === "specialization" && one.can_read && (one.host ?? one.object) === target,
+  );
+
+/** Whether the person can change what a record has there. */
+function useWritable() {
+  const { can } = useTenant();
+  return ({ own_rights, can_write, object }: LinkedTable) =>
+    own_rights ? can_write : can(writeOf({ name: object.replace(".", ":") }));
+}
+
+/** What is not in any specialization: shown as it is to who can only change one of them. */
+export function OfRecord({ kind, children }: { kind: Pick<Kind, "name">; children: ReactNode }) {
+  const { can } = useTenant();
+  if (can(writeOf(kind))) return children;
+  return (
+    <fieldset disabled>
+      <p className="muted">{t.linked.readOnly}</p>
+      {children}
+    </fieldset>
+  );
+}
 
 /** Whether what is typed has it, once the server told which ones it would have. */
 const isMet = (keys: string[], { guard, key }: LinkedTable) => guard === null || keys.includes(key);
@@ -49,6 +71,7 @@ function useAsk() {
 /** What to send of those of a record or of a row: the screen may be late. */
 export function useSent() {
   const ask = useAsk();
+  const isWritable = useWritable();
   const { data = NONE } = useLinkedTables();
   return async (
     target: string,
@@ -56,7 +79,7 @@ export function useSent() {
     drafts: SpecializationDrafts,
     schemas: ExtendedSchema[],
   ) => {
-    const tables = specializationsIn(data, target);
+    const tables = specializationsIn(data, target).filter(isWritable);
     const keys = tables.some(({ guard }) => guard !== null) ? await ask(target, typed) : [];
     return specializationsOf(tables.filter((one) => isMet(keys, one)), drafts, schemas);
   };
@@ -105,6 +128,7 @@ export function useSpecializations({
   const { tenant } = useTenant();
   const ask = useAsk();
   const sent = useSent();
+  const isWritable = useWritable();
   const { data = NONE } = useLinkedTables();
   const tables = specializationsIn(data, target);
   const guarded = tables.some(({ guard }) => guard !== null);
@@ -129,7 +153,9 @@ export function useSpecializations({
   }));
   const parts = every.flatMap((one, index): { key: string; part: (error: unknown) => ReactNode }[] => {
     const { key, labels, fields } = one;
-    if (isActive(tables[index]!)) {
+    const writes = isWritable(tables[index]!);
+    const active = isActive(tables[index]!);
+    if (active && writes) {
       const asked = activeOnly(fields).filter((field) => isAsked(key, field));
       if (asked.length === 0) return [];
       const there = saved.find((one) => one.key === key)?.extended ?? {};
@@ -151,7 +177,7 @@ export function useSpecializations({
     const values = saved.find((one) => one.key === key)?.extended ?? {};
     if (Object.keys(values).length === 0) return [];
     const part = () => (
-      <NoLonger labels={labels} inRow={inRow}>
+      <NoLonger labels={labels} inRow={inRow} {...(active && { why: t.linked.readOnly })}>
         <ExtendedValues fields={fields} values={values} schemas={schemas} />
       </NoLonger>
     );
@@ -161,7 +187,7 @@ export function useSpecializations({
   return {
     all: every,
     /** Those that the record would have, as far as is known now. */
-    active: every.filter((_, index) => isActive(tables[index]!)),
+    active: every.filter((_, index) => isActive(tables[index]!) && isWritable(tables[index]!)),
     /** Each one that has something to show. */
     parts,
     /** Why the server could not tell which ones. */
@@ -224,15 +250,17 @@ export function SpecializationParts({
   );
 }
 
-/** What the record had there, and keeps, although it no longer applies. */
+/** What the record had there, and keeps, although it no longer applies, or for another reason. */
 export const NoLonger = ({
   labels,
   title = named(labels),
+  why = t.linked.noLonger,
   inRow = false,
   children,
 }: {
   labels: Labels;
   title?: string;
+  why?: string;
   inRow?: boolean;
   children: ReactNode;
 }) => {
@@ -240,7 +268,7 @@ export const NoLonger = ({
   return (
     <div className="stack no-longer">
       <Heading>
-        {title} · <span className="muted">{t.linked.noLonger}</span>
+        {title} · <span className="muted">{why}</span>
       </Heading>
       {children}
     </div>
@@ -275,6 +303,23 @@ export const RowSpecializationParts = ({
   </MaskedRow>
 );
 
+/** What a record lacks there: whoever made it could not fill it in. */
+export function ToComplete({
+  of: { labels, missing },
+  fields,
+}: {
+  of: Pick<Specialization, "labels" | "missing">;
+  fields: Field[];
+}) {
+  const names = fields.filter(({ key }) => missing.includes(key)).map((field) => named(field.labels));
+  if (names.length === 0) return null;
+  return (
+    <p className="banner warm">
+      {t.linked.toComplete(named(labels), list(names.map(t.records.quoted)), names.length)}
+    </p>
+  );
+}
+
 /** Under a row: what it has there, and what it keeps although it no longer applies. */
 export const SpecializedLines = ({
   all,
@@ -284,9 +329,17 @@ export const SpecializedLines = ({
   schemas: ExtendedSchema[];
 }) =>
   all
-    .filter(({ active, extended, row }) => Object.keys(extended).length > 0 || (active && row))
-    .map(({ key, table, labels, active, row, extended }) => {
-      const lines = <AddedLines target={table} values={extended} schemas={schemas} row={row} />;
+    .filter(
+      ({ active, extended, row, missing }) =>
+        Object.keys(extended).length > 0 || (active && (row || missing.length > 0)),
+    )
+    .map(({ key, table, labels, active, row, extended, missing }) => {
+      const lines = (
+        <>
+          <AddedLines target={table} values={extended} schemas={schemas} row={row} />
+          <ToComplete of={{ labels, missing }} fields={fieldsOf(table, schemas)} />
+        </>
+      );
       if (active) return <Fragment key={key}>{lines}</Fragment>;
       return (
         <span key={key} className="lines no-longer">

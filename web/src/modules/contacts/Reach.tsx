@@ -19,7 +19,7 @@ import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { Badges, UseFor, useReplacements } from "../records/OnlyOne.tsx";
 import { useRecordChange } from "../records/queries.ts";
-import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
+import { OfRecord, RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
 import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
@@ -274,30 +274,32 @@ function ReachForm({
           save.mutate(undefined);
         }}
       >
-        {start.choice}
-        <Select
-          label={t.common.type}
-          value={kind}
-          onChange={(kind) => set({ kind })}
-          options={types}
-          error={problems.kind}
-        />
-        <TextInput
-          label={channel.texts.label}
-          type={channel.input}
-          required
-          value={draft.value}
-          onChange={(value) => set({ value })}
-          error={problems.value}
-        />
-        <AddedInputs
-          fields={start.properties}
-          drafts={start.extended}
-          onChange={start.setExtended}
-          schemas={schemas}
-          error={save.error}
-          saved={reach?.extended}
-        />
+        <OfRecord kind={CONTACTS}>
+          {start.choice}
+          <Select
+            label={t.common.type}
+            value={kind}
+            onChange={(kind) => set({ kind })}
+            options={types}
+            error={problems.kind}
+          />
+          <TextInput
+            label={channel.texts.label}
+            type={channel.input}
+            required
+            value={draft.value}
+            onChange={(value) => set({ value })}
+            error={problems.value}
+          />
+          <AddedInputs
+            fields={start.properties}
+            drafts={start.extended}
+            onChange={start.setExtended}
+            schemas={schemas}
+            error={save.error}
+            saved={reach?.extended}
+          />
+        </OfRecord>
         <RowSpecializationParts of={specialized} refused={save.error} />
         {!problems.kind && !problems.value && !isAboutAdded(save.error) && (
           <ErrorNote error={save.error} />

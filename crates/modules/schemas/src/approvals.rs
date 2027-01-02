@@ -33,7 +33,8 @@ use crate::masked::WholeValue;
 use crate::model::Settled;
 use crate::routes::Tables;
 use crate::{
-    Definition, Field, FieldType, Reason, Table, held, links, masked, named, own, store, values,
+    Definition, Field, FieldType, Reason, Table, held, links, masked, named, own, store, unseen,
+    values,
 };
 use crate::{building::point, specializations};
 
@@ -246,6 +247,12 @@ async fn proposed_for(tx: &mut TenantTx, row: Uuid) -> Result<Vec<Proposed>> {
     )
 }
 
+/// The fields of this row that have a value on its way.
+pub(crate) async fn awaited(tx: &mut TenantTx, row: Uuid) -> Result<Vec<Uuid>> {
+    let all = proposed_for(tx, row).await?.into_iter();
+    Ok(all.map(|one| one.field_id).collect())
+}
+
 async fn proposed_in(tx: &mut TenantTx, requests: &[Uuid]) -> Result<Vec<Proposed>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
         "{PROPOSED} WHERE v.request_id = ANY ($1) ORDER BY f.position, f.id"
@@ -259,6 +266,15 @@ async fn proposed_in(tx: &mut TenantTx, requests: &[Uuid]) -> Result<Vec<Propose
 fn watched(definition: Option<&Definition>) -> impl Iterator<Item = &Field> {
     let all = definition.into_iter().flat_map(Definition::active_fields);
     all.filter(|field| field.needs_approval)
+}
+
+/// Nothing is given that is not there already.
+fn stays(input: &Map<String, Value>, current: &Map<String, Value>) -> bool {
+    let given = input.iter().filter(|(_, value)| !value.is_null());
+    given.clone().count() == current.len()
+        && given
+            .into_iter()
+            .all(|(key, value)| current.get(key) == Some(value))
 }
 
 impl Table {
@@ -278,7 +294,7 @@ impl Table {
             _ => Vec::new(),
         };
         let wanted = match definition {
-            None => values::validate(None, input, current)?,
+            None => values::validate(None, input, current),
             Some(definition) => {
                 // It can stay empty: its value is on its way.
                 let empty = watched(Some(definition))
@@ -287,10 +303,27 @@ impl Table {
                 let coming: Vec<Uuid> = empty
                     .filter(|id| waiting.iter().any(|one| one.field_id == *id))
                     .collect();
-                definition.validate_but(input, current, &coming)?
+                definition.validate_but(input, current, &coming)
             }
         };
+        let wanted = match wanted {
+            Ok(wanted) => wanted,
+            // They change something else, and could not give what it lacks.
+            Err(error) => match row.is_some() && stays(input, current) && !self.writes(tx).await? {
+                true => current.clone(),
+                false => return Err(error),
+            },
+        };
         self.sorted(tx, row, definition, wanted, current).await
+    }
+
+    /// Whether whoever asks may change the records that these rows belong to.
+    async fn writes(&self, tx: &mut TenantTx) -> Result<bool> {
+        let records = tx.records().await?;
+        let mut all = records.iter();
+        let record = all.find(|one| one.object.table == self.object);
+        let write = record.and_then(|record| record.write);
+        Ok(write.is_none_or(|write| tx.allows(write)))
     }
 
     /// The same for values that were checked already.
@@ -1001,13 +1034,15 @@ impl Waiting {
     }
 }
 
-/// Those that wait: all of them, or those of a record.
+/// Those that wait, among what whoever asks may see: all of them, or those of a record.
 async fn waiting(tx: &mut TenantTx, record: Option<Uuid>) -> Result<Vec<Waiting>> {
     let requests: Vec<Request> = sqlx::query_as(AssertSqlSafe(format!(
         "{REQUESTS} WHERE r.state = 'waiting' AND ($1::uuid IS NULL OR r.record_id = $1)
+             AND r.target <> ALL ($2)
          ORDER BY r.created_at, r.id"
     )))
     .bind(record)
+    .bind(unseen::targets(tx).await?)
     .fetch_all(tx.conn())
     .await?;
     if requests.is_empty() {
@@ -1260,6 +1295,7 @@ async fn of_record(
     }
     let refused: Vec<Request> = sqlx::query_as(AssertSqlSafe(format!(
         "{REQUESTS} WHERE r.record_id = $1 AND r.author = $2 AND r.state = 'refused'
+             AND r.target <> ALL ($3)
              AND r.decided_at > now() - interval '30 days'
              AND NOT EXISTS (SELECT FROM schemas.change_requests later
                              WHERE later.row_id = r.row_id AND later.created_at > r.decided_at)
@@ -1267,6 +1303,7 @@ async fn of_record(
     )))
     .bind(id)
     .bind(judge.person)
+    .bind(unseen::targets(&mut tx).await?)
     .fetch_all(tx.conn())
     .await?;
     let refused = refused.into_iter().map(|one| RefusedChange {
