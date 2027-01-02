@@ -630,7 +630,6 @@ export const losesWith = ({ steps }: WorkflowDraft, { id, fields, events, action
 export type Cause =
   /** Something that can already happen there. */
   | { by: "event"; event: number }
-  | { by: "button"; button: Labels }
   | { by: "expiration"; after: DraftDelay };
 
 /** Whether a step can expire towards this one: once, and never to itself. */
@@ -662,14 +661,6 @@ export function linked(
     };
   }
   const subjectAt = (event: number): Subject => ({ type: "event", step: step.id, event });
-  if (cause.by === "button") {
-    const { button } = cause;
-    const added = newEvent(step.events, { by: "button", button, cases: [newCase([], { to })] });
-    return {
-      draft: changedStep(draft, step.id, { events: [...step.events, added] }),
-      subject: subjectAt(added.id),
-    };
-  }
   const event = step.events.find(({ id }) => id === cause.event)!;
   return {
     draft: changedEvent(draft, step, event.id, withWay(event, to, records)),

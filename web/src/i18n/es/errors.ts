@@ -601,6 +601,7 @@ export const reasons: ReasonTexts = {
   unsuited_setting: "Este ajuste no existe para este componente.",
   button_needed: "Elija lo que desencadena el botón.",
   button_value_unsuited: "Este valor no es adecuado para este campo del evento.",
+  not_awaited: "Ya nada espera este evento en esta ficha: ha avanzado desde entonces. Recargue la página.",
   button_value_refused: ({ name }) =>
     `«${named(name)}» no tiene un valor que el evento acepte. Corrija la ficha, o pregunte a quien configuró este botón.`,
   role_not_allowed: "Solo algunos roles pueden hacer clic en este botón.",
@@ -780,6 +781,7 @@ export const reasons: ReasonTexts = {
     `Nada tiene aquí la clave «${key}». Use una clave que se haya leído, o déjela vacía para añadir algo.`,
   trigger_missing: "Elija lo que lleva a esta etapa.",
   condition_missing: "Elija un guard: sin él, los casos siguientes nunca se probarían.",
+  button_of_page: "Un botón ya no se configura en un workflow: coloque en la página un widget «Botón» que active el evento esperado.",
   no_such_step: "Elija la etapa a la que ir.",
   step_out_of_reach: ({ name }) => `Nunca se puede llegar a la etapa «${named(name)}».`,
   change_of_nothing: "Solo una modificación de la propia ficha puede precisar un campo.",

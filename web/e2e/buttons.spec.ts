@@ -59,7 +59,7 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   const inCopy = <T>(method: string, path: string, body?: unknown) =>
     claire<T>(copy.id, method, path, body);
   await sales(all);
-  const event = await inCopy<{ schema_id: string }>("POST", "/schemas/events", {
+  const event = await inCopy<{ id: string; schema_id: string }>("POST", "/schemas/events", {
     module: "sales",
     key: "installation_requested",
     labels: labels("Installation demandée"),
@@ -117,8 +117,8 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await typed(page, "Sinon, afficher").fill("Il faut d'abord un client.");
 
   // It asks nothing more at first. Then its question is in the window of its fields.
-  const rules = region(page, "Confirmation et droits");
-  const confirm = rules.getByRole("checkbox", { name: "Demander « Êtes-vous sûr ? »" });
+  let rules = region(page, "Confirmation");
+  const confirm = page.getByRole("checkbox", { name: "Demander « Êtes-vous sûr ? »" });
   await expect(confirm).not.toBeChecked();
   await expect(rules).toContainText("Ce bouton ouvre déjà une fenêtre pour ses champs");
   await confirm.check();
@@ -126,13 +126,28 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await rules.getByRole("button", { name: "Insérer une information" }).click();
   await rules.getByLabel("Information", { exact: true }).selectOption("record.fields.name");
   await rules.getByRole("button", { name: "Insérer", exact: true }).click();
-  await expect(rules.getByRole("checkbox", { name: LEADS })).not.toBeChecked();
-  await expect(rules.getByRole("checkbox", { name: "Administrateur" })).toHaveCount(0);
+  // Who can press it is told by the event.
+  await expect(rules.getByRole("checkbox", { name: LEADS })).toHaveCount(0);
   await button(page, "Créer le widget").click();
   await expect(gridOf(page).getByRole("heading", { name: REQUEST })).toBeVisible(SLOW);
   await page.reload();
   await expect(note).toContainText("Compte · Nom", SLOW);
   await expect(confirm).toBeChecked();
+
+  // For a while, only one role can send it.
+  await page.goto(`${recette}/objets/evenements/${event.id}`);
+  const leads = gridOf(page).getByRole("checkbox", { name: LEADS });
+  await expect(leads).not.toBeChecked(SLOW);
+  await expect(gridOf(page).getByRole("checkbox", { name: "Administrateur" })).toHaveCount(0);
+  for (const given of [true, false]) {
+    await leads.setChecked(given);
+    await shot(page, "droits-de-l-evenement");
+    await button(page, "Enregistrer").click();
+    await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible();
+    await page.reload();
+    await expect(leads).toBeChecked({ checked: given, ...SLOW });
+  }
+  await page.goBack();
 
   // A workflow starts on it, with a step that only one role closes.
   const { definition, ...workflow } = INSTALLATION;
@@ -147,6 +162,7 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await page.goto(`${recette}/objets/workflows/${id}`);
   await listed(page);
   const steps = page.getByRole("list", { name: "Étapes" });
+  rules = region(page, "Confirmation et droits");
   await steps.getByRole("button", { name: /Lancer/ }).click(SLOW);
   await expect(confirm).not.toBeChecked();
   await confirm.check();
@@ -164,6 +180,8 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   await page.getByRole("button", { name: "Ajouter une section" }).first().click(SLOW);
   await addIn(page, new RegExp(`^${REQUEST}`));
   await expect(page.locator(".arranged").getByText(REQUEST).first()).toBeVisible(SLOW);
+  await page.locator(".arranged").getByText(REQUEST).first().click();
+  await expect(typed(page, "Visible")).toHaveValue("awaited");
   await shot(page, "bouton-dans-la-disposition");
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible(SLOW);
@@ -213,12 +231,15 @@ test("a button sends its event from a record, and a step keeps its own for a rol
   // Twice in a row: once.
   await go.dblclick();
   await expect(asked).toHaveCount(0, SLOW);
-  await expect(page.locator(".widget-button")).toContainText("C'est fait.");
   expect(await sent()).toBe(1);
 
   // The workflow that listens to it has started, and its history tells it.
   await expect(region(page, "Installation").first()).toContainText("À préparer", SLOW);
   await expect(page.getByText("Installation demandée").first()).toBeVisible(SLOW);
+  // Nothing waits for its event any more.
+  await page.reload();
+  await expect(region(page, "Installation").first()).toBeVisible(SLOW);
+  await expect(request).toHaveCount(0);
   await shot(page, "workflow-demarre");
 
   // Rose cannot change the record, but the button of the step is for her role. Inès has none.

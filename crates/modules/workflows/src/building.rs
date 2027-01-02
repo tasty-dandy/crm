@@ -176,7 +176,7 @@ pub async fn element(tx: &mut TenantTx, id: Uuid) -> Result<Option<Element>> {
     let Some((kind, key, Spot { workflow, at })) = find(tx, id).await? else {
         return Ok(None);
     };
-    let board = Board::load(tx, &workflow.module, &workflow.object).await?;
+    let board = Board::of(tx, &workflow).await?;
     Ok(Some(Element {
         id,
         table: None,
@@ -233,6 +233,8 @@ pub struct Board {
     teams: Vec<ParameterChoice>,
     /// Who can be given a record when nobody of a team is free.
     people: Vec<ParameterChoice>,
+    /// Whether it has some from before buttons were those of the pages. None can be added.
+    has_buttons: bool,
     /// The fields that a button can ask for.
     asked: Vec<Asked>,
     /// What a text can read, before the list of it.
@@ -259,6 +261,14 @@ pub fn name_among(all: &[ParameterChoice], key: &str) -> Labels {
 impl Board {
     async fn load(tx: &mut TenantTx, module: &str, object: &str) -> Result<Self> {
         Self::with(tx, (module, object), (false, HOLES)).await
+    }
+
+    async fn of(tx: &mut TenantTx, workflow: &Workflow) -> Result<Self> {
+        let board = Self::load(tx, &workflow.module, &workflow.object).await?;
+        Ok(Self {
+            has_buttons: workflow.definition.buttons().next().is_some(),
+            ..board
+        })
     }
 
     /// For the boxes of an automation: they also call the services that take time.
@@ -354,6 +364,7 @@ impl Board {
             roles: roles.collect(),
             teams,
             people,
+            has_buttons: false,
             asked,
             holes,
             catalogue,
@@ -506,23 +517,27 @@ impl Board {
     }
 
     /// What the cases of something share.
-    fn happening(&self) -> Vec<Parameter> {
+    fn happening(&self, has_button: bool) -> Vec<Parameter> {
         let fields = |key: &str, names: Names| {
             let choices = self.asked.iter();
             let choices = choices.map(|one| ParameterChoice::new(&one.key, one.labels.clone()));
             asked(key, names, ParameterKind::Choices).choices(choices.collect())
         };
         let mut all = vec![self.event_choice()];
-        all.extend(self.texts("labels", BUTTON_TEXT));
+        if has_button {
+            all.extend(self.texts("labels", BUTTON_TEXT));
+            all.extend([
+                asked("confirm", CONFIRM, ParameterKind::YesNo),
+                asked("question", QUESTION, ParameterKind::LongText),
+                asked("roles", ROLES, ParameterKind::Choices)
+                    .choices(self.roles.clone())
+                    .help(ROLES_HELP),
+                fields("asks", ASKS).help(ASKS_HELP),
+                fields("asks_required", ASKS_REQUIRED),
+                fields("asks_filled", ASKS_FILLED),
+            ]);
+        }
         all.extend([
-            asked("confirm", CONFIRM, ParameterKind::YesNo),
-            asked("question", QUESTION, ParameterKind::LongText),
-            asked("roles", ROLES, ParameterKind::Choices)
-                .choices(self.roles.clone())
-                .help(ROLES_HELP),
-            fields("asks", ASKS).help(ASKS_HELP),
-            fields("asks_required", ASKS_REQUIRED),
-            fields("asks_filled", ASKS_FILLED),
             asked("follows", FOLLOWS, ParameterKind::Text).help(FOLLOWS_HELP),
             asked("match_field", MATCH_FIELD, ParameterKind::Text).help(MATCH_HELP),
             asked("match_to", MATCH_TO, ParameterKind::Text),
@@ -617,7 +632,9 @@ impl Board {
             first
         };
         let button = asked("button", BUTTON, ParameterKind::Text).help(BUTTON_HELP);
-        let mut ways = with(vec![key(KEY_HELP), step(), button], self.happening());
+        let mut first = vec![key(KEY_HELP), step()];
+        first.extend(Some(button).filter(|_| self.has_buttons));
+        let mut ways = with(first, self.happening(self.has_buttons));
         ways.extend(self.case());
         vec![
             table(
@@ -787,7 +804,7 @@ pub async fn detail(tx: &mut TenantTx, element: &Element) -> Result<Option<Detai
     let Some(Spot { workflow, at }) = spot_of(tx, element).await? else {
         return Ok(None);
     };
-    let board = Board::load(tx, &workflow.module, &workflow.object).await?;
+    let board = Board::of(tx, &workflow).await?;
     let all = [
         (lines::STARTS, STARTS),
         (lines::STEPS, STEPS),
@@ -1024,7 +1041,7 @@ impl Board {
             }
             At::Start(_) => self.start(),
             At::Step(_) => self.step(),
-            At::Event(..) => self.happening(),
+            At::Event(..) => self.happening(self.has_buttons),
             At::Case(..) => self.case(),
             At::Action(..) => self.of_action(),
         }
@@ -1042,7 +1059,7 @@ fn added(board: &Board, action: &str, at: &At) -> Option<(&'static str, Vec<Para
             (lines::STEPS, all)
         }
         (ADD_AN_EVENT, At::Step(_)) => {
-            let mut all = board.happening();
+            let mut all = board.happening(false);
             all.extend(board.case());
             (lines::WAYS, all)
         }
@@ -1083,7 +1100,7 @@ pub async fn form(
     let Some(Spot { workflow, at }) = spot(tx, site).await? else {
         return Ok(None);
     };
-    let board = Board::load(tx, &workflow.module, &workflow.object).await?;
+    let board = Board::of(tx, &workflow).await?;
     let definition = &workflow.definition;
     let version = Some(workflow.version);
     if let Some((table, mut all)) = added(&board, action, &at) {
@@ -1465,7 +1482,7 @@ async fn change(
     let before = &workflow.definition;
     let mut labels = workflow.labels.clone();
     let mut draft = Draft::of(before);
-    let board = Board::load(tx, &workflow.module, &workflow.object).await?;
+    let board = Board::of(tx, &workflow).await?;
     let about = board.about();
     let is_whole = matches!(at, At::Workflow) && matches!(action, ARRANGE_KEY | UPDATE);
     // What was there, or is there from now on.

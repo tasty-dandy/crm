@@ -31,6 +31,8 @@ export default {
   itsFields: "Ses champs",
   noField: "Aucun champ : l'évènement dit seulement qu'il s'est passé.",
   fieldKind: (type: string, required: boolean) => `${type}, ${required ? "obligatoire" : "facultatif"}`,
+  who: "Qui peut le déclencher",
+  whoHelp: "Avec un bouton, par l'API ou par un agent. Sans rôle coché, tous ceux qui peuvent modifier la fiche. Avec des rôles cochés, eux seuls, même s'ils ne peuvent pas la modifier. Un administrateur peut toujours. Un automatisme, une date ou un webhook n'a besoin d'aucun rôle.",
   deleteHelp: "Rien ne pourra plus le déclencher. Le journal garde ceux qui sont déjà partis.",
   deleteField: "Les évènements déjà partis gardent leur valeur dans le journal.",
   unfilledTitle: "Ce champ n'est pas rempli partout",

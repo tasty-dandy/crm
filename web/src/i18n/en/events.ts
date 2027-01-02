@@ -31,6 +31,8 @@ export default {
   itsFields: "Its fields",
   noField: "No field: the event only says that it happened.",
   fieldKind: (type: string, required: boolean) => `${type}, ${required ? "required" : "optional"}`,
+  who: "Who can send it",
+  whoHelp: "With a button, through the API or an agent. With no role ticked, everyone who can change the record. With roles ticked, only they can, even if they cannot change it. An administrator always can. An automation, a date or a webhook needs no role.",
   deleteHelp: "Nothing will be able to send it any more. The journal keeps those already sent.",
   deleteField: "The events already sent keep their value in the journal.",
   unfilledTitle: "This field is not filled in everywhere",

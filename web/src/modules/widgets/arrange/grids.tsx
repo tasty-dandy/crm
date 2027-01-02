@@ -20,7 +20,7 @@ import {
   translations,
 } from "../../schemas/objects/Grid.tsx";
 import { isKept, nameOf } from "./Canvas.tsx";
-import { guardProperty } from "../../guards/guardProperty.tsx";
+import { type GuardSource, guardProperty } from "../../guards/guardProperty.tsx";
 import { withGuard } from "./draft.ts";
 import { type Editor, pagesFrom, sorted, textsOf, useEditor } from "./editor.ts";
 import { ScreenGrid } from "./ScreenGrid.tsx";
@@ -167,18 +167,26 @@ export function moveInto(editor: Editor, key: string, value: unknown) {
 
 export const whenGroup = () => ({ key: "when", label: t.arrange.whenShown });
 
+/** What choosing a guard of something there needs. */
+export const withGuardOf = (
+  editor: Editor,
+  key: string,
+  onChange: GuardSource["onChange"],
+): GuardSource => ({
+  guards: editor.data.guards,
+  back: editor.back,
+  from: nameOf(find(editor.draft.sections, key)!.element, editor),
+  onChange,
+  onLeave: (path) => editor.toGuard(path, key),
+});
+
 /** Only a screen about a record has something to check. */
 export function whenProperty(editor: Editor, key: string, value: string | undefined): Property[] {
-  const { data, draft, back } = editor;
-  const { object } = data.screen;
+  const { object } = editor.data.screen;
   if (object === null) return [];
-  const source = {
-    guards: data.guards,
-    back,
-    from: nameOf(find(draft.sections, key)!.element, editor),
-    onChange: (guard: string | null) => editor.setDraft(withGuard(draft, key, guard)),
-    onLeave: (path: string) => editor.toGuard(path, key),
-  };
+  const source = withGuardOf(editor, key, (guard) =>
+    editor.setDraft(withGuard(editor.draft, key, guard)),
+  );
   const { ifRecord: label, always: none } = t.arrange;
   return [guardProperty(source, { property: "guard", group: "when", label, object, value, none })];
 }

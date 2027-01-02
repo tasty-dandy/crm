@@ -301,7 +301,6 @@ test("on other records, a button keeps all that reads nothing of them", () => {
     otherwise: { fr: "Il manque une adresse." },
     confirm: true,
     question: [{ hole: { source: "record.fields.name", look: LOOK, otherwise: null } }],
-    roles: ["r1"],
     values: {
       note: { mode: "ask" },
       kind: { mode: "constant", value: "new" },
@@ -313,19 +312,17 @@ test("on other records, a button keeps all that reads nothing of them", () => {
     event: "m_x.event:asked",
     confirm: true,
     question: [],
-    roles: ["r1"],
     values: { note: { mode: "ask" }, kind: { mode: "constant", value: "new" } },
   });
 });
 
-test("the journal tells what a button sends, when and for whom", () => {
+test("the journal tells what a button sends, and when", () => {
   const told = tellWidget(
     {
       button: {
         event: "m_x.event:asked",
         values: { note: { mode: "ask" } },
         confirm: true,
-        roles: ["r1", "r2"],
       },
     },
     { screens: [], widgets: [], objects: [], components: [], guards: [] },
@@ -335,7 +332,6 @@ test("the journal tells what a button sends, when and for whom", () => {
     "Évènement : asked",
     "Champs demandés : note",
     "Demander « Êtes-vous sûr ? » : ",
-    "Qui peut cliquer : 2 rôles",
   ]) {
     expect(told).toContain(line);
   }

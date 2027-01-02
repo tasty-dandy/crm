@@ -16,7 +16,7 @@ use crate::modules::{MODULES, change, module, refusal, why};
 use crate::objects::{DEAL, DEALS, close, field, id, ready as with_deals, schema_of};
 use crate::removal::{SALES, apply, delete, record};
 use crate::views::{PAGES, arrange, list, program, read};
-use crate::workflow_actions::{WORKFLOWS, button, constant, copy, labels, settle, step};
+use crate::workflow_actions::{WORKFLOWS, button, constant, copy, labels, link, settle, step};
 
 const WIDGETS: &str = "/widgets";
 const LAYOUT: &str = "/widgets/screens/m_sales:deal/layout";
@@ -145,6 +145,18 @@ fn used_by(answer: &(StatusCode, Value)) -> Vec<&str> {
 async fn role(client: &Client, name: &str, permissions: &[&str]) -> Value {
     let role = json!({ "name": name, "permissions": permissions });
     client.ok("POST", "/roles", role).await
+}
+
+/// Who can send the event, whatever sends it.
+async fn give(client: &Client, roles: &[&Value]) -> (StatusCode, Value) {
+    let events = client.ok("GET", "/schemas/events", Value::Null).await;
+    let event = &events["own"][0];
+    let input = json!({ "labels": event["labels"], "roles": roles });
+    open(client).await;
+    let path = format!("/schemas/events/{}", id(event));
+    let answer = client.send("PUT", &path, input).await;
+    close(client).await;
+    answer
 }
 
 async fn remove(client: &Client, role: &str) -> (StatusCode, Value) {
@@ -320,7 +332,6 @@ async fn a_button_is_set_right(pool: PgPool) {
             "event",
             "unknown_business_event",
         ),
-        (json!({ "values": {} }), "values.wished_date", "required"),
         (
             json!({ "values": { "wished_date": asks(), "gone": asks() } }),
             "values.gone",
@@ -345,11 +356,6 @@ async fn a_button_is_set_right(pool: PgPool) {
             json!({ "confirm": true, "question": [{ "text": "Sûr de " }, hole("record.fields.gone")] }),
             "question[1]",
             "unknown_source",
-        ),
-        (
-            json!({ "roles": [Uuid::now_v7()] }),
-            "roles[0]",
-            "unknown_role",
         ),
     ] {
         let answer = recette.send("POST", WIDGETS, sends(set)).await;
@@ -399,7 +405,7 @@ async fn a_button_is_set_right(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_button_is_for_the_roles_that_it_names(pool: PgPool) {
+async fn a_button_is_for_the_roles_that_its_event_names(pool: PgPool) {
     let db = db(&pool).await;
     let (_, _, recette) = ready(&db).await;
     let (read, write) = ("m_sales:deal.read", "m_sales:deal.write");
@@ -409,7 +415,7 @@ async fn a_button_is_for_the_roles_that_it_names(pool: PgPool) {
     let seller = join_as(&recette, "hugo", &sellers["id"]).await;
     let lead = join_as(&recette, "lea", &leads["id"]).await;
     let stranger = join_as(&recette, "max", &strangers["id"]).await;
-    let made = placed(&recette, sends(json!({}))).await;
+    placed(&recette, sends(json!({}))).await;
     close(&recette).await;
     let usine = deal(&recette, "Usine", json!({})).await;
     let date = json!({ "wished_date": "2027-03-01" });
@@ -421,8 +427,10 @@ async fn a_button_is_for_the_roles_that_it_names(pool: PgPool) {
     assert_eq!(press(&lead, &usine, date.clone()).await.0, 403);
 
     // With some, they are the ones, even if they change nothing themselves.
-    let both = json!({ "roles": [leads["id"], strangers["id"]] });
-    assert_eq!(reset(&recette, &made, both).await.0, 200);
+    let answer = give(&recette, &[&json!(Uuid::now_v7())]).await;
+    assert_eq!(why(&answer), refusal(422, "roles[0]", "unknown_role"));
+    let both = [&leads["id"], &strangers["id"]];
+    assert_eq!(give(&recette, &both).await.0, 200);
     assert!(!is_there(&seller, &usine).await && is_there(&lead, &usine).await);
     let answer = press(&seller, &usine, date.clone()).await;
     assert_eq!(why(&answer), refusal(403, "-", "role_not_allowed"));
@@ -438,11 +446,11 @@ async fn a_button_is_for_the_roles_that_it_names(pool: PgPool) {
     assert_eq!(press(&stranger, &usine, date.clone()).await.0, 403);
     assert_eq!(sent(&recette).await.len(), 3);
 
-    // A role stays as long as a button names it.
+    // A role stays as long as an event names it.
     let answer = remove(&recette, &role_path(&leads)).await;
     assert_eq!(why(&answer), refusal(409, "-", "setting_used"));
-    assert_eq!(used_by(&answer), ["Demander une installation"]);
-    assert_eq!(reset(&recette, &made, json!({})).await.0, 200);
+    assert_eq!(used_by(&answer), ["Installation demandée"]);
+    assert_eq!(give(&recette, &[]).await.0, 200);
     let successor = format!("{}?successor={}", role_path(&leads), id(&sellers));
     assert_eq!(remove(&recette, &successor).await.0, 204);
 }
@@ -579,21 +587,148 @@ async fn a_workflow_hears_what_a_button_sends(pool: PgPool) {
     assert!(history.contains("Installation demandée"), "{history}");
 }
 
+/// Has the button placed there wait for its event or not.
+async fn wait_for(client: &Client, more: Value) -> (StatusCode, Value) {
+    open(client).await;
+    let layout = client.ok("GET", LAYOUT, Value::Null).await;
+    let mut sections = layout["sections"].clone();
+    let placed = &mut sections[0]["content"][0];
+    for (key, value) in more.as_object().unwrap() {
+        placed[key] = value.clone();
+    }
+    let input = json!({ "version": layout["version"], "sections": sections });
+    let answer = client.send("PUT", LAYOUT, input).await;
+    close(client).await;
+    answer
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_button_is_there_when_the_step_waits_for_it(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    placed(&recette, sends(json!({ "values": { "title": asks() } }))).await;
+    assert_eq!(wait_for(&recette, json!({ "awaited": true })).await.0, 200);
+    let usine = deal(&recette, "Usine", json!({})).await;
+    // Nothing listens to it: it is always there. What its event requires is asked by itself.
+    assert!(is_there(&recette, &usine).await);
+    let button = shown(&recette, &usine).await;
+    assert_eq!(button["asks"][0]["key"], "wished_date");
+    let answer = press(&recette, &usine, json!({})).await;
+    assert_eq!(
+        why(&answer),
+        refusal(422, "extended.wished_date", "required")
+    );
+
+    // What the event says is copied to the record as it goes on.
+    let own = "event.installation_requested";
+    let sized = json!({ "type": "field", "field": "extended.size", "is": "filled" });
+    open(&recette).await;
+    let guard = json!({ "labels": labels("Avec une taille"), "object": DEAL,
+        "definition": { "matching": "all", "conditions": [sized] } });
+    let guard = recette.ok("POST", "/guards", guard).await;
+    let waits = json!([{ "event": own, "to": "done", "guard": guard["key"],
+                         "otherwise": labels("Il manque une taille.") }]);
+    let mut input = installation(json!([{ "event": format!("{DEAL}.created") }]), waits);
+    input["definition"]["steps"][1]["actions"] = json!([{ "key": "note",
+        "service": "crm:fill_field", "context": { "object": DEAL, "field": "extended.note" },
+        "values": { "record": link("record"),
+            "value": copy("arrived.installation_requested.extended.title") } }]);
+    let made = recette.send("POST", "/workflows/sales", input).await;
+    assert!(made.0.is_success(), "{}", made.1);
+    close(&recette).await;
+    // This one was there before the workflow: nothing waits for its event.
+    assert!(!is_there(&recette, &usine).await);
+    let date = json!({ "wished_date": "2027-03-01", "title": "Avant l'été" });
+    let answer = press(&recette, &usine, date.clone()).await;
+    assert_eq!(why(&answer), refusal(409, "-", "not_awaited"));
+
+    let bureau = deal(&recette, "Bureau", json!({})).await;
+    settle(&db).await;
+    assert!(is_there(&recette, &bureau).await);
+    // The workflow would refuse it: nothing leaves, and the person is told why.
+    let answer = press(&recette, &bureau, date.clone()).await;
+    assert_eq!(why(&answer), refusal(409, "-", "condition_unmet"));
+    assert_eq!(
+        answer.1["error"]["otherwise"]["fr"],
+        "Il manque une taille."
+    );
+    assert_eq!(sent(&recette).await.len(), 0);
+
+    let atelier = deal(&recette, "Atelier", json!({ "size": 4 })).await;
+    settle(&db).await;
+    assert_eq!(press(&recette, &atelier, date.clone()).await.0, 204);
+    settle(&db).await;
+    assert_eq!(followed(&recette, &atelier).await[0]["step"], "done");
+    let path = format!("{DEALS}/{atelier}");
+    let after = recette.ok("GET", &path, Value::Null).await;
+    assert_eq!(after["extended"]["note"], "Avant l'été", "{after}");
+    // The last step waits for nothing.
+    assert!(!is_there(&recette, &atelier).await);
+
+    // Always there, if the page says so.
+    assert_eq!(wait_for(&recette, json!({ "awaited": false })).await.0, 200);
+    assert!(is_there(&recette, &atelier).await);
+    assert_eq!(press(&recette, &atelier, date).await.0, 204);
+    // Who can press it is not for the page to say.
+    let roles = json!({ "roles": [Uuid::now_v7()] });
+    let answer = wait_for(&recette, roles).await;
+    assert_eq!(why(&answer).2, "unsuited_setting");
+}
+
+/// Before the right was that of the event, each button had its own.
+#[sqlx::test(migrations = false)]
+async fn the_roles_of_the_buttons_go_to_their_event(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let (one, two) = (Uuid::now_v7(), Uuid::now_v7());
+    placed(&recette, sends(json!({}))).await;
+    let other = json!({ "key": "again", "labels": labels("Encore"), "component": "button",
+        "object": DEAL, "definition": { "button": { "event": REQUESTED } } });
+    recette.ok("POST", WIDGETS, other).await;
+    let inside = inside(&pool, "Recette").await;
+    let mut tx = inside.begin().await.unwrap();
+    sqlx::query(
+        "SELECT set_config('app.operation_id', $1, true), set_config('app.actor', 'migration', true)",
+    )
+    .bind(Uuid::now_v7().to_string())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    for (key, role) in [("request", one), ("again", two)] {
+        sqlx::query(
+            "UPDATE widgets.widgets SET definition =
+                 jsonb_set(definition, '{button,roles}', jsonb_build_array($2::text))
+             WHERE key = $1",
+        )
+        .bind(key)
+        .bind(role)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    let migration = include_str!("../../../modules/widgets/migrations/0007_rights_of_events.sql");
+    sqlx::raw_sql(migration).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let events = recette.ok("GET", "/schemas/events", Value::Null).await;
+    assert_eq!(events["own"][0]["roles"], json!([one, two]));
+    let widgets = recette.ok("GET", WIDGETS, Value::Null).await.to_string();
+    assert!(!widgets.contains(&one.to_string()), "{widgets}");
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_button_goes_with_its_module(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, copy, recette) = ready(&db).await;
     let claire = &norelia.client;
     let leads = role(&recette, "Responsable", &["m_sales:deal.read"]).await;
-    let set = json!({ "confirm": true, "question": [{ "text": "Vraiment ?" }],
-                      "roles": [leads["id"]] });
+    let set = json!({ "confirm": true, "question": [{ "text": "Vraiment ?" }] });
     let made = placed(&recette, sends(set)).await;
     let mut closes = button("Clôturer", "done");
     closes["button"]["roles"] = json!([leads["id"]]);
     let starts = json!([{ "event": "event.installation_requested" }]);
     let workflow = installation(starts, json!([closes]));
     recette.ok("POST", "/workflows/sales", workflow).await;
-    close(&recette).await;
+    assert_eq!(give(&recette, &[&leads["id"]]).await.0, 200);
     let base = copy["version"]["number"].as_i64().unwrap();
     put(claire, &copy, base + 1).await;
     let path = format!("{WIDGETS}/{}", id(&made));
@@ -602,6 +737,8 @@ async fn a_button_goes_with_its_module(pool: PgPool) {
     // The roles go with the versions too.
     let roles = claire.ok("GET", "/roles", Value::Null).await;
     assert!(roles.to_string().contains(id(&leads)), "{roles}");
+    let events = claire.ok("GET", "/schemas/events", Value::Null).await;
+    assert_eq!(events["own"][0]["roles"], json!([leads["id"]]));
     let workflows = claire.ok("GET", WORKFLOWS, Value::Null).await;
     let button = &workflows[0]["definition"]["steps"][0]["transitions"][0]["button"];
     assert_eq!(button["roles"], json!([leads["id"]]));
@@ -635,8 +772,8 @@ async fn a_role_that_is_missing_opens_nothing(pool: PgPool) {
     let sellers = role(&recette, "Vendeur", &[read, write]).await;
     let leads = role(&recette, "Responsable", &[read]).await;
     let seller = join_as(&recette, "hugo", &sellers["id"]).await;
-    placed(&recette, sends(json!({ "roles": [leads["id"]] }))).await;
-    close(&recette).await;
+    placed(&recette, sends(json!({}))).await;
+    assert_eq!(give(&recette, &[&leads["id"]]).await.0, 200);
     let usine = deal(&recette, "Usine", json!({})).await;
     let inside = inside(&pool, "Recette").await;
     for sql in [

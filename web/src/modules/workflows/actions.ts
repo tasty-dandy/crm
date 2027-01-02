@@ -12,7 +12,7 @@ import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import type { Insertable } from "./Composer.tsx";
 import { type DraftAction, type DraftStep, expires, inTime, MOMENTS, nextOf, type WorkflowDraft } from "./draft.ts";
-import { originPlaces } from "./origins.ts";
+import { arrivedPlace, isOwn, originPlaces } from "./origins.ts";
 import { isBlank, outline } from "./texts.ts";
 
 export const CREATE = "crm:create_record";
@@ -244,6 +244,12 @@ export function placesAt(
         .map(({ event }) => event),
     ),
   ]);
+  for (const event of events) {
+    if (!names.has(event.name) || !isOwn(event.name)) continue;
+    // The one that a start waits for is told by what started it.
+    const arrives = draft.steps.some((step) => step.events.some((one) => one.event === event.name));
+    if (arrives) places.push(arrivedPlace(event));
+  }
   const about = events.filter((event) => names.has(event.name)).flatMap((event) => event.about);
   for (const other of new Set(about)) {
     if (other === object) continue;

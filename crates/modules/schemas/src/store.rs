@@ -491,7 +491,11 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         id,
         labels,
     };
-    Ok(fields.into_iter().map(usage).collect())
+    let mut uses: Vec<_> = fields.into_iter().map(usage).collect();
+    if setting.kind == auth::ROLE {
+        uses.extend(business::with_role(tx, role).await?);
+    }
+    Ok(uses)
 }
 
 /// The key of the list that a field is to have, made now if it is a new one.

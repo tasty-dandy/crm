@@ -54,7 +54,7 @@ pub async fn keep_mirrored(
     let (event, _) = found(tx, key).await?;
     let event = match event.labels == labels {
         true => event,
-        false => business::rename(tx, event.id, labels).await?,
+        false => business::change(tx, event.id, labels, None).await?,
     };
     follow(tx, known, &event, fields).await
 }

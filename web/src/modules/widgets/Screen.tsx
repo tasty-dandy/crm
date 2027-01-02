@@ -202,7 +202,7 @@ function Widget({ widget, whole }: { widget: WidgetView; whole: Whole }) {
 
 /** Makes one more of the records of a widget, linked to the one of the screen. */
 function Add({
-  adds: { labels, field },
+  adds: { labels, field, met, otherwise },
   object,
   shown,
 }: {
@@ -215,6 +215,7 @@ function Add({
   const locked = usePause();
   const list = useLookOf(object)?.list;
   if (!list) return null;
+  if (!met) return <ButtonLook name={named(labels)} met={false} otherwise={otherwise ? named(otherwise) : ""} />;
   const back = pathname.slice(path("").length) + search;
   const link = field && shown?.record ? { field, record: shown.record } : null;
   return (

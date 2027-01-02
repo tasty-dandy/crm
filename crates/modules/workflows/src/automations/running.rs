@@ -498,6 +498,7 @@ async fn perform(
         at: now(tx).await?,
         about: &run.about,
         sent: sent.as_ref(),
+        arrived: None,
         person: run.person_id,
         settling: None,
     };

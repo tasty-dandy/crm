@@ -1160,7 +1160,9 @@ Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remp
 
 ### Workflows
 
-Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un évènement d'une fiche, puis un bouton ou un autre évènement la fait passer d'une étape à la suivante, avec un guard si on veut.
+Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un évènement d'une fiche, puis un autre évènement, ou l'expiration de l'étape, la fait passer d'une étape à la suivante, avec un guard si on veut.
+
+**Un bouton n'est pas l'affaire du workflow.** C'est un widget « Bouton », placé et réglé sur une page, qui déclenche un évènement (voir « Boutons »). Les boutons réglés dans des étapes avant ce choix marchent encore et se modifient ; l'écran et les programmes n'en ajoutent plus (`button_of_page`). On les refait à la main, sans conversion.
 
 | Appel | Effet |
 |---|---|
@@ -1187,7 +1189,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
 | `POST /api/workflows/compose/{object}/{id}` | Essayer un texte sur une fiche : `fill`, `step` (nom de l'étape), `into` (le champ à remplir). Ne change rien. Répond avec les droits de la personne : ce qu'elle ne peut pas lire est signalé (`hidden`), jamais montré. `unsure` donne les cas dont le guard porte sur l'évènement ou la fiche d'origine : une fiche d'exemple n'en dit rien, et le texte rendu est celui qui vaut s'ils ne s'appliquent pas |
 
 - **Une étape a deux listes d'actions** : `actions`, faites en y entrant, et `exit_actions`, faites en en sortant, avant celles de l'étape suivante. Une action appelle un service (`service`, `context`, `values`), avec un `guard` si on veut : s'il n'est pas rempli, elle est passée et les suivantes se font.
-- **Une valeur** est fixe, copiée, vide, une date calculée, un lien ou un texte composé. Une source est la fiche suivie (`record`), une fiche reliée (`record.<relation>`), une fiche faite par une action placée avant (`made.<action>`) ou celle de l'évènement (`event.<objet>`). Après un départ sur un évènement de la société, aussi la fiche qui l'a envoyé (`origin.<objet>`) et ses champs (`started.<clé>`). La personne qui fait le passage est une source aussi (`person`). Une date peut se compter depuis une autre (`days_after`). Jamais une fiche ni une personne précise.
+- **Une valeur** est fixe, copiée, vide, une date calculée, un lien ou un texte composé. Une source est la fiche suivie (`record`), une fiche reliée (`record.<relation>`), une fiche faite par une action placée avant (`made.<action>`) ou celle de l'évènement (`event.<objet>`). Après un départ sur un évènement de la société, aussi la fiche qui l'a envoyé (`origin.<objet>`) et ses champs (`started.<clé>`). Quand un évènement de la société fait avancer la fiche, ce qu'il dit est lu sous `arrived.<clé>` par les actions de sortie et d'entrée de ce passage : le motif tapé au clic s'écrit ainsi sur la fiche. La personne qui fait le passage est une source aussi (`person`). Une date peut se compter depuis une autre (`days_after`). Jamais une fiche ni une personne précise.
 - **La personne qui fait le passage** (`person.fields.id`, `.name`, `.email`, `.team`, `.team_id`) est celle qui clique, ou celle qui a fait l'évènement. Une action programmée prend celle qui a fait entrer la fiche dans l'étape, et un automatisme celle qui l'a fait démarrer. Un agent compte pour la personne pour qui il agit. Une expiration, une clé d'API ou quelqu'un qui n'a plus accès : il n'y a personne. Le champ garde alors sa valeur et l'historique le dit (`kept`) ; s'il est obligatoire et vide, l'action échoue (`nobody_there`). Le réglage prévient quand l'étape peut être atteinte sans personne.
 - **Un texte composé** (`text`) est une suite de morceaux : `{"text": "Livrer chez "}` ou `{"hole": {"source", "look", "otherwise"}}`. Un trou lit les mêmes sources qu'une copie, ou l'étape (`step.name`, `step.entered`, `step.left`). `look` dit comment l'écrire (`as_is`, `uppercase`, `short_date`, `long_date`, `amount`) et `otherwise` quoi écrire s'il est vide. Des accolades tapées par quelqu'un restent des accolades : rien n'est cherché dans un texte.
 - **Un texte selon le cas** (`cases`) prend le texte du premier guard rempli, sinon `otherwise`.
@@ -1219,7 +1221,7 @@ Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un
   - L'API et les agents reçoivent ces champs comme paramètres de l'action.
 - **Un évènement venu d'ailleurs** fait avancer la fiche à laquelle il mène. Par un lien : `follows`, par type de fiche d'où il vient, comme pour un départ (`{"contact": "record.extended.main_account"}`). Par une valeur, pour un évènement de la société : `matches`, un champ de l'évènement (`field`) égal à un champ de la fiche (`to`), qui ne peut pas être le même sur deux fiches (`not_single` sinon). Aujourd'hui, seul un index unique de la base le garantit. Un évènement qui nomme directement la fiche n'a rien à régler. Le guard d'un cas peut porter sur la fiche suivie, sur celle d'où vient l'évènement, ou sur ce qu'il dit : on ne sait alors qu'à son arrivée s'il est rempli.
 - **S'il ne mène à aucune fiche** (lien vide, aucune fiche avec cette valeur, fiche archivée), rien n'avance, et l'historique de la fiche d'où il vient dit pourquoi, ou celui du workflow s'il ne vient d'aucune. Une fiche qui est à une étape sans passage pour cet évènement y reste, sans rien dire.
-- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration ; « Accessible par un bouton » ajoute un bouton vers la même étape, à son nom. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
+- **Le schéma** (`Schema.tsx`) montre les étapes en cases et chaque cas en flèche ; la liste (`Diagram.tsx`) montre la même chose. Les deux ouvrent le même panneau. Tirer une flèche demande un évènement (arbre de `eventTree.ts`, dans une liste qui se déplie, `ui/TreeSelect.tsx`) ou l'expiration. Une flèche choisie se supprime avec sa croix ou la touche Suppr ; un évènement part avec sa dernière flèche. Les étapes que personne n'a déplacées se rangent toutes seules. Le cadre (zoom, glisser, clavier) est celui des automatismes (`Canvas.tsx`).
 - **Un passage peut ramener à la même étape**, pour refaire ce qu'elle fait en entrant. Pas s'il se fait tout seul : ni l'expiration, ni l'attente de fiches.
 - **Une étape peut expirer** : `expiration` donne la durée (`after` : `amount` et `unit`, `minute`, `hour` ou `day`) et l'étape où aller (`to`). Le temps compte depuis l'entrée dans l'étape. Des jours sont ceux du calendrier de l'entreprise : ils tombent à la même heure, même si l'heure change entre-temps. À l'échéance, la fiche avance comme après un évènement, avec ses actions, et un échec se réessaie depuis la fiche. Si elle quitte l'étape avant, rien ne se passe. Archivée, elle ne bouge pas ; restaurée après l'échéance, elle avance aussitôt. Ce qui attend (`workflows.timers`) ne se copie pas dans un autre environnement.
 - **Une étape peut faire des actions pendant que la fiche y est** : `timed_actions`, chacune avec son délai (`after`, comme pour l'expiration), compté depuis l'entrée. Elles se font dans l'ordre du temps, puis dans celui de la liste, et toujours avant l'expiration. La condition est regardée à ce moment-là. Une action qui échoue n'arrête ni les suivantes ni l'expiration : elle se réessaie depuis la fiche tant que celle-ci est à l'étape. Sortir de l'étape supprime celles qui restent, et l'historique dit combien ; y revenir les reprogramme toutes. Rien ne se fait sur une fiche archivée : une fois restaurée, ce qui est tombé entre-temps ne se fait pas.
@@ -1290,18 +1292,20 @@ Une société crée ses propres évènements, comme « Installation demandée »
 
 - **Un workflow l'écoute** : il démarre, ou fait avancer la fiche d'où l'évènement est parti. Il en déclenche avec une action.
 - **La fiche suivie** : parti d'une fiche du type suivi, l'évènement démarre pour elle, sans réglage. Pour les autres types, `follows` dit dans le départ le lien à prendre : `{"contact": "record.extended.main_account"}`. Un lien qui peut mener à plusieurs fiches est refusé (`follows_several`), avec ceux qui mènent à une seule.
+- **Qui peut le déclencher** (`roles`) : sans rôle, ceux qui peuvent modifier la fiche ; avec des rôles, eux seuls, même s'ils ne peuvent pas la modifier. Un administrateur peut toujours. Cela vaut pour les personnes, l'API et les agents. Un automatisme, une date ou un webhook n'a besoin d'aucun rôle.
+- **Si le workflow refuserait**, rien ne part : avant d'envoyer, le serveur demande à ce qui écoute (`events::check_sending`), et la personne lit pourquoi (`condition_unmet`).
 - **Ce qu'on sait du clic reste connu** jusqu'à la fin : la fiche d'origine et les champs de l'évènement qui a démarré le workflow, dans les guards, les textes, les copies et les dates. Un évènement suivant fait avancer la fiche, sans remplacer ces valeurs. Le workflow ne garde que l'identifiant de l'évènement (`event_id`) : les valeurs sont lues dans le journal.
 - **Quand rien ne démarre**, l'historique de la fiche d'origine dit pourquoi, sans nommer d'autre fiche. Sans fiche d'origine, le journal le dit.
 
 ### Boutons
 
-Deux sortes de boutons se règlent : le widget « Bouton », qui déclenche un évènement de la société depuis une fiche, et celui d'une étape de workflow. Leur réglage commun est un seul composant (`web/src/modules/buttons/ButtonRules.tsx`), comme leur fenêtre (`PressDialog.tsx`) et le contrôle du serveur (`check_press`, dans `crates/modules/filling/src/buttons.rs`).
+Un bouton est un widget : il déclenche un évènement de la société depuis une fiche. Ceux des étapes de workflow, d'avant, marchent encore. Leur réglage commun est un seul composant (`web/src/modules/buttons/ButtonRules.tsx`), comme leur fenêtre (`PressDialog.tsx`) et le contrôle du serveur (`check_press`, dans `crates/modules/filling/src/buttons.rs`).
 
 - **Confirmation** : `confirm`, éteinte au départ, et `question`, un texte composé lu avec les droits de la personne.
-- **Qui peut cliquer** : sans `roles`, ceux qui peuvent modifier la fiche. Avec des rôles, eux seuls, même s'ils ne peuvent pas la modifier. Il faut toujours pouvoir voir la fiche. Un administrateur peut toujours cliquer. Les autres ne voient pas le bouton, et le serveur refuse (`role_not_allowed`).
-- **Un rôle utilisé** par un bouton ne se supprime pas (`setting_used`, avec ce qui l'utilise). Les rôles suivent les versions des réglages, comme les boutons. Si un rôle manque quand même à l'arrivée, le bouton reste fermé à tous sauf aux administrateurs, et son réglage le signale.
+- **Qui peut cliquer** : pour le widget, ceux qui peuvent déclencher son évènement ; pour une étape, les `roles` du bouton. Il faut toujours pouvoir voir la fiche. Les autres ne voient pas le bouton, et le serveur refuse (`role_not_allowed`).
+- **Un rôle utilisé** par un évènement, un widget placé ou un bouton ne se supprime pas (`setting_used`, avec ce qui l'utilise). Les rôles suivent les versions des réglages, comme les boutons. Si un rôle manque quand même à l'arrivée, le bouton reste fermé à tous sauf aux administrateurs, et son réglage le signale.
 
-Le widget « Bouton » a dans sa `definition` un `button` : `event` (`m_installation.event:installation_requested`), `values` par champ de l'évènement (`constant`, `copy`, `text` ou `ask`), `guard` et `otherwise`, `confirm`, `question`, `roles`.
+Le widget « Bouton » a dans sa `definition` un `button` : `event` (`m_installation.event:installation_requested`), `values` par champ de l'évènement (`constant`, `copy`, `text` ou `ask`), `guard` et `otherwise`, `confirm`, `question`.
 
 | Appel | Effet |
 |---|---|
@@ -1311,6 +1315,13 @@ Le widget « Bouton » a dans sa `definition` un `button` : `event` (`m_installa
 - **Il ne change rien sur la fiche** : il écrit l'évènement, avec la fiche et la personne. Le reste est fait par ce qui l'écoute.
 - **Tout est revu au clic** : le droit, le guard, les valeurs. Si une valeur ne convient pas, rien ne part.
 - **Un champ de type lien** ne peut qu'être demandé à la personne.
+- **Un champ obligatoire sans valeur est demandé tout seul** : rien n'est réglé pour lui, ou ce qu'il copie est vide sur cette fiche.
+
+Ce qui se règle à l'endroit où un widget est placé, dans cet ordre :
+
+- **Qui le voit** (`roles`) : sans rôle, tout le monde. Pas pour un bouton, qui suit son évènement. Cacher un widget ne protège pas ses données.
+- **Visible** : `awaited`, pour un bouton, ne le montre que si une étape de la fiche attend son évènement, ou si un workflow démarrerait avec. Si rien n'écoute l'évènement, il se voit toujours. Coché pour un nouveau bouton, pas pour ceux d'avant. `guard` : si la fiche le remplit.
+- **Grisé**, seulement pour ce qui se clique : le bouton par son `guard`, et le bouton d'ajout d'une liste par `add_guard`, avec sa phrase (`add_otherwise`).
 
 ### Évènements à une date
 

@@ -139,6 +139,7 @@ const workflows: Texts["workflows"] = {
   backToStep: (step) => `Back to “${step}”`,
   onRecord: "On the record",
   aButton: "A button on the record",
+  aButtonHelp: "Buttons are now set on the pages. Choose the awaited event here, then place a “Button” widget that sends it on the page. Until then, this one still works.",
   ofCompany: "An event of the company",
   alreadyThere: "Already there",
   recordsReady: "The records are ready",
@@ -182,10 +183,7 @@ const workflows: Texts["workflows"] = {
     link: (from, to) => `From “${from}” to “${to}”`,
     cause: "What causes it?",
     anEvent: "An event",
-    byButton: "Available through a button",
-    byButtonHelp: (step) => `People can also do this from the record, with a button “${step}”.`,
-    already: "This is a button already.",
-    nothing: "Choose an event, or tick “Available through a button”.",
+    nothing: "Choose an event.",
     choose: "Choose the event",
     submit: "Add the arrow",
     itself: (step) => `${step} (the same step)`,
@@ -540,6 +538,8 @@ const workflows: Texts["workflows"] = {
     help: "From another type of record, or without any record, nothing starts: the history says why.",
     /** What stays known of it all along the workflow. */
     sender: (object: string) => `${object} that sent the event`,
+    /** The one that has something done. */
+    arrived: (event: string) => `Event “${event}”`,
     click: (event: string) => `Starting event “${event}”`,
   },
   /** Why such an event had nothing start. */
