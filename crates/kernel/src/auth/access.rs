@@ -23,6 +23,8 @@ const TENANT_HEADER: &str = "x-tenant";
 
 /// Header of whoever accepts what a change does to the views that programs read.
 const ACCEPTS_HEADER: &str = "x-accept-broken-views";
+/// Header of whoever says that what they save is not one of the records that look like it.
+const ANOTHER_HEADER: &str = "x-accept-similar";
 /// Why the person goes on in spite of a rule that refuses what they do, in the form of a part
 /// of an address.
 const OVERRIDE_HEADER: &str = "x-override-reason";
@@ -84,6 +86,9 @@ pub struct Context {
     /// Told before they take something from a view that programs read: see
     /// [`crate::view_reads`]. Only a person, until they accept it.
     pub(crate) is_warned: bool,
+    /// Asked before a record that looks like another one is saved. Only a person, until they
+    /// say that it is another one: see [`Module::ask`](crate::Module::ask).
+    pub(crate) is_asked: bool,
     pub(crate) rights: Rights,
     /// That of the profile of the person. None for whoever has all of them, even through a
     /// program that has not every right.
@@ -134,6 +139,7 @@ impl Context {
             actor: actor.into(),
             connection: None,
             is_warned: false,
+            is_asked: false,
             rights: Rights::Everything,
             role: None,
             sight: Sight::default(),
@@ -311,6 +317,9 @@ pub(crate) async fn authenticate(
     if request.headers().contains_key(ACCEPTS_HEADER) {
         context.is_warned = false;
     }
+    if request.headers().contains_key(ANOTHER_HEADER) {
+        context.is_asked = false;
+    }
     if let Some(reason) = request.headers().get(OVERRIDE_HEADER) {
         // In the form of an address: a header only has plain letters.
         let reason = percent_encoding::percent_decode(reason.as_bytes()).decode_utf8_lossy();
@@ -426,6 +435,7 @@ async fn session(db: &Db, token: &str, tenant_id: Option<Uuid>) -> Result<Contex
         actor: format!("user:{user_id}"),
         connection: None,
         is_warned: true,
+        is_asked: true,
         role,
         rights,
         overrides: None,

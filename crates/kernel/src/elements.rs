@@ -54,6 +54,19 @@ pub enum Kind {
     Reference,
     /// The same, on a page: a section, a tab, or what is in them.
     Part,
+    /// The same, in a workflow: what starts it.
+    Start,
+    Step,
+    /// The same, at a step: an event, a button, or the records that it waits for.
+    StepEvent,
+    /// The same, for what can happen at a step: where it leads, and when.
+    Case,
+    /// The same, at a step: what it does by itself.
+    Action,
+    /// In an automation.
+    Box,
+    /// What leads from a box of an automation to another one.
+    Arrow,
 }
 
 /// In the order of the screen.
@@ -105,7 +118,7 @@ pub const REFUSAL_RULES: Names = Names::new(
 );
 
 /// The same order as [`Kind::ALL`], then those that are inside others.
-pub static KINDS: [Choice; 22] = [
+pub static KINDS: [Choice; 29] = [
     Choice {
         key: "object",
         names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
@@ -254,6 +267,40 @@ pub static KINDS: [Choice; 22] = [
             "Elemento di una pagina",
         ),
     },
+    Choice {
+        key: "start",
+        names: Names::new("Départ", "Start", "Inicio", "Start", "Avvio"),
+    },
+    Choice {
+        key: "step",
+        names: Names::new("Étape", "Step", "Etapa", "Schritt", "Fase"),
+    },
+    Choice {
+        key: "step_event",
+        names: Names::new(
+            "Ce qui peut arriver à une étape",
+            "What can happen at a step",
+            "Lo que puede ocurrir en una etapa",
+            "Was bei einem Schritt passieren kann",
+            "Ciò che può succedere in una fase",
+        ),
+    },
+    Choice {
+        key: "case",
+        names: Names::new("Cas", "Case", "Caso", "Fall", "Caso"),
+    },
+    Choice {
+        key: "action",
+        names: Names::new("Action", "Action", "Acción", "Aktion", "Azione"),
+    },
+    Choice {
+        key: "box",
+        names: Names::new("Case", "Box", "Casilla", "Kästchen", "Casella"),
+    },
+    Choice {
+        key: "arrow",
+        names: Names::new("Flèche", "Arrow", "Flecha", "Pfeil", "Freccia"),
+    },
 ];
 
 impl Group {
@@ -388,6 +435,19 @@ impl Kind {
                 "Teile einer Seite",
                 "Elementi di una pagina",
             ),
+            Self::Start => Names::new("Départs", "Starts", "Inicios", "Starts", "Avvii"),
+            Self::Step => Names::new("Étapes", "Steps", "Etapas", "Schritte", "Fasi"),
+            Self::StepEvent => Names::new(
+                "Ce qui peut arriver",
+                "What can happen",
+                "Lo que puede ocurrir",
+                "Was passieren kann",
+                "Che cosa può succedere",
+            ),
+            Self::Case => Names::new("Cas", "Cases", "Casos", "Fälle", "Casi"),
+            Self::Action => Names::new("Actions", "Actions", "Acciones", "Aktionen", "Azioni"),
+            Self::Box => Names::new("Cases", "Boxes", "Casillas", "Kästchen", "Caselle"),
+            Self::Arrow => Names::new("Flèches", "Arrows", "Flechas", "Pfeile", "Frecce"),
         }
     }
 
@@ -407,7 +467,14 @@ impl Kind {
             | Self::Service
             | Self::Workflow
             | Self::Automation
-            | Self::Event => Group::Automation,
+            | Self::Event
+            | Self::Start
+            | Self::Step
+            | Self::StepEvent
+            | Self::Case
+            | Self::Action
+            | Self::Box
+            | Self::Arrow => Group::Automation,
             Self::Guard | Self::Preset | Self::Norm | Self::ServiceCategory => Group::Company,
         }
     }

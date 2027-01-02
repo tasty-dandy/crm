@@ -13,6 +13,8 @@ interface Options {
   keepalive?: boolean;
   /** Whoever asks knows what it takes from the views that connections read. */
   accepted?: boolean;
+  /** What is saved is none of the records that look like it. */
+  another?: boolean;
   /** The answer is a file. */
   file?: boolean;
 }
@@ -20,13 +22,14 @@ interface Options {
 export async function request<T>(
   method: string,
   path: string,
-  { body, tenant, keepalive = false, accepted = false, file = false }: Options = {},
+  { body, tenant, keepalive = false, accepted = false, another = false, file = false }: Options = {},
 ): Promise<T> {
   const token = currentToken();
   const headers = new Headers();
   if (token) headers.set("authorization", `Bearer ${token}`);
   if (tenant) headers.set("x-tenant", tenant);
   if (accepted) headers.set("x-accept-broken-views", "true");
+  if (another) headers.set("x-accept-similar", "true");
   const why = whyIn(method, path);
   // A header only holds plain letters.
   if (why) headers.set("x-override-reason", encodeURIComponent(why));

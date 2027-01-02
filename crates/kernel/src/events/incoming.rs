@@ -180,6 +180,23 @@ pub struct StepWarning {
     pub cut: bool,
 }
 
+/// A record that a step wrote, and those that look like it for a duplicate rule: it may be
+/// one of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct StepSimilar {
+    /// The first one is 1.
+    pub step: usize,
+    /// Name in the schemas of the table that it writes in.
+    pub table: String,
+    /// Rank in the list that its script gave, if it gave one. The first one is 1.
+    pub row: Option<usize>,
+    /// The object of these records.
+    pub object: String,
+    /// The nearest first.
+    pub records: Vec<Uuid>,
+}
+
 /// Those of all the steps.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -187,11 +204,15 @@ pub struct StepWarnings {
     pub told: Vec<StepWarning>,
     /// Others, only counted.
     pub more: usize,
+    /// Only the first records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<StepSimilar>>", optional)]
+    pub similar: Vec<StepSimilar>,
 }
 
 impl StepWarnings {
     pub fn is_empty(&self) -> bool {
-        self.told.is_empty() && self.more == 0
+        self.told.is_empty() && self.more == 0 && self.similar.is_empty()
     }
 }
 

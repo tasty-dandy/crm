@@ -443,6 +443,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "Dieses Feld kann nicht verglichen werden.",
   duplicate_rule_exists: ({ name }) => `Eine Regel heißt schon „${name}“. Wählen Sie einen anderen Namen.`,
   rule_field_missing: ({ rule }) => `Die Regel „${named(rule)}“ vergleicht ein Feld, das es nicht gibt.`,
+  rule_list_missing: ({ rule }) => `Die Regel „${named(rule)}“ ignoriert die Wörter einer Liste, die es nicht gibt.`,
+  similar_records: () => "Einige Einträge ähneln diesem: Es wurde nichts gespeichert.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Das Feld „${named(name)}“ verwendet eine Liste des Basismoduls: Kreuzen Sie es unter „Benötigt“ an.`
@@ -697,8 +699,9 @@ export const reasons: ReasonTexts = {
   automation_changed: ({ by }) => `${by ?? "Jemand"} hat diese Automatisierung gerade geändert`,
   box_missing: "Fügen Sie mindestens ein Kästchen hinzu.",
   box_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einem anderen Kästchen.`,
+  arrow_twice: "Zu diesem Zeitpunkt geht schon ein Pfeil von diesem Kästchen ab.",
   no_such_box: "Wählen Sie das Kästchen, zu dem es weitergeht.",
-  box_out_of_reach: "Kein Pfeil führt zu diesem Kästchen. Verbinden Sie es mit einem anderen, oder löschen Sie es.",
+  box_out_of_reach: () => "Kein Pfeil führt zu diesem Kästchen. Verbinden Sie es mit einem anderen, oder löschen Sie es.",
   return_without_limit: "Dieser Pfeil führt zurück. Wählen Sie, wie oft höchstens und wie es danach weitergeht.",
   exit_returns: "Das führt endlos wieder zurück. Wählen Sie ein Kästchen, das nicht zurückführt.",
   box_done_after: ({ rank }) => `Dieser Wert kommt aus Kästchen ${rank}, das immer nach diesem ausgeführt wird.`,
@@ -743,6 +746,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Fügen Sie mindestens einen Start hinzu.",
   step_missing: "Fügen Sie mindestens einen Schritt hinzu.",
   step_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einem anderen Schritt.`,
+  first_step: "Der Workflow beginnt hier: Dieser Schritt lässt sich nicht löschen.",
+  unknown_line: ({ key }) =>
+    `Nichts hat hier den Schlüssel „${key}“. Verwenden Sie einen gelesenen Schlüssel, oder lassen Sie ihn leer, um etwas hinzuzufügen.`,
   trigger_missing: "Wählen Sie, was zu diesem Schritt führt.",
   condition_missing: "Wählen Sie einen Guard: Ohne ihn würden die folgenden Fälle nie geprüft.",
   no_such_step: "Wählen Sie den Schritt, zu dem es weitergeht.",

@@ -38,7 +38,7 @@ use uuid::Uuid;
 
 use crate::menus::{self, Locks, Told, ValueState};
 use crate::model::{ListInput, ListUpdate, is_key};
-use crate::{Reason, WRITE, modules, objects, reference, store};
+use crate::{Reason, WRITE, alike, modules, objects, reference, store};
 
 /// Full name of the table of the values.
 pub const VALUES: &str = "schemas.list_values";
@@ -1207,6 +1207,10 @@ pub async fn delete(tx: &mut TenantTx, list: &str) -> Result<usize> {
             .await?;
     if used {
         return Err(Error::conflict(Reason::ListUsed));
+    }
+    let used_by = alike::ignoring(tx, list).await?;
+    if !used_by.is_empty() {
+        return Err(Error::conflict(Common::SettingUsed { used_by }));
     }
     let values: Vec<Uuid> =
         sqlx::query_scalar("DELETE FROM schemas.list_values WHERE list = $1 RETURNING id")

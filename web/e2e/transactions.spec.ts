@@ -400,6 +400,36 @@ test.describe("a module saves what another program sends", () => {
     await page.context().close();
   });
 
+  test("a record that looks like another one is made, and told in the journal", async ({ browser }) => {
+    const all = await norelia();
+    const address = await ready(all);
+    const { claire, copy, token } = all;
+    const near = { key: "near", labels: { fr: "Noms proches" }, fields: ["name"], loose: true };
+    const alike = { name: { level: "normal" } };
+    await claire(copy.id, "POST", "/schemas/tables/m_sales.order/duplicate_rules", { ...near, alike });
+    const exposed = await claire<{ id: string }[]>(copy.id, "GET", "/webhooks/exposed");
+    await claire(copy.id, "POST", "/transactions/sales", {
+      service_id: exposed[0]!.id,
+      contract_version: "v1",
+      method: "commande.creee",
+      steps: [{ action: "add", script: ORDER_SCRIPT, table: "m_sales.order", key: [] }],
+    });
+    await claire(copy.id, "POST", "/environments/batch/close", { name: "Ressemblances" });
+    await send(address, order("Chaises du Quai", []));
+    await send(address, order("Chaises du Quay", []));
+    const page = await pageOf(browser, token);
+    await page.goto(`${HOME}/${copy.slug}/reglages/evenements?objet=incoming`);
+    await page.getByLabel("Avertissement", { exact: true }).selectOption({ label: "Avec avertissement" });
+    const rows = page.getByRole("main").getByRole("listitem").filter({ hasText: /Message reçu\s: commande\.creee/ });
+    await expect(rows).toHaveCount(1);
+    await rows.first().getByRole("button").click();
+    await expect(rows.first()).toContainText(/Étape 1 \(.+\)\s: la fiche ressemble à une autre\./);
+    await shot(page, "26-journal-alike");
+    await rows.first().getByRole("link", { name: "Voir la fiche qui lui ressemble" }).click();
+    await expect(page.getByRole("heading", { name: "Commande Chaises du Quai" })).toBeVisible();
+    await page.context().close();
+  });
+
   test("a second version of the contract is prepared, taken beside the first one, then alone", async ({ browser }) => {
     test.slow();
     const all = await norelia();

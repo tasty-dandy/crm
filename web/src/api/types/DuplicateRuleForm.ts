@@ -18,4 +18,9 @@ delete: Action<ModuleAction> | null,
 /**
  * The fields that can be compared are the choices of `fields`.
  */
-parameters: Array<Parameter>, };
+parameters: Array<Parameter>, 
+/**
+ * Those of its fields that can only be alike. How each one is compared is `level`, and the
+ * words that it ignores are `ignored`.
+ */
+texts: Array<string>, };

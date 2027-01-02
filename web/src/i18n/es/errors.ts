@@ -440,6 +440,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "Este campo no se puede comparar.",
   duplicate_rule_exists: ({ name }) => `Ya hay una regla llamada «${name}». Elija otro nombre.`,
   rule_field_missing: ({ rule }) => `La regla «${named(rule)}» compara un campo que no existe.`,
+  rule_list_missing: ({ rule }) => `La regla «${named(rule)}» ignora las palabras de una lista que no existe.`,
+  similar_records: () => "Algunas fichas se parecen a esta: no se ha guardado nada.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `El campo «${named(name)}» usa una lista del módulo básico: márquelo en «Necesita».`
@@ -694,8 +696,9 @@ export const reasons: ReasonTexts = {
   automation_changed: ({ by }) => `${by ?? "Alguien"} acaba de cambiar este automatismo`,
   box_missing: "Añada al menos una casilla.",
   box_key_taken: ({ key }) => `La clave «${key}» ya es la de otra casilla.`,
+  arrow_twice: "Una flecha ya sale de esta casilla en ese momento.",
   no_such_box: "Elija la casilla a la que ir.",
-  box_out_of_reach: "Ninguna flecha lleva a esta casilla. Vincúlela a otra o elimínela.",
+  box_out_of_reach: () => "Ninguna flecha lleva a esta casilla. Vincúlela a otra o elimínela.",
   return_without_limit: "Esta flecha vuelve atrás. Elija cuántas veces como máximo y qué sigue después.",
   exit_returns: "Esto vuelve atrás sin fin. Elija una casilla que no regrese.",
   box_done_after: ({ rank }) => `Este valor viene de la casilla ${rank}, que siempre se hace después de esta.`,
@@ -740,6 +743,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Añada al menos un inicio.",
   step_missing: "Añada al menos una etapa.",
   step_key_taken: ({ key }) => `La clave «${key}» ya es la de otra etapa.`,
+  first_step: "El workflow empieza aquí: esta etapa no se puede eliminar.",
+  unknown_line: ({ key }) =>
+    `Nada tiene aquí la clave «${key}». Use una clave que se haya leído, o déjela vacía para añadir algo.`,
   trigger_missing: "Elija lo que lleva a esta etapa.",
   condition_missing: "Elija un guard: sin él, los casos siguientes nunca se probarían.",
   no_such_step: "Elija la etapa a la que ir.",

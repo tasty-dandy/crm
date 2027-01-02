@@ -10,12 +10,10 @@ const workflows: Texts["workflows"] = {
   none: "Ningún workflow.",
   intro: "Un workflow hace avanzar una ficha etapa por etapa: empieza cuando ocurre algo y, después, un botón o un evento la lleva a la etapa siguiente.",
   create: "Nuevo workflow",
-  submit: "Crear el workflow",
   kind: (module) => `Workflow del módulo «${module}»`,
   workflow: "Workflow",
   created: "El workflow está creado. Añada sus otras etapas.",
   saved: "Cambios guardados.",
-  delete: "Eliminar el workflow",
   deleteHelp: "Ninguna ficha volverá a iniciarlo. Las que están en curso lo terminan.",
 
   about: "Trata de",

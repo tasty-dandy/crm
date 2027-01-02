@@ -58,14 +58,20 @@ pub struct Made {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub archived_duplicate: Option<Uuid>,
+    /// Those that look like it, for a duplicate rule: it may be one of them. The nearest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<Uuid>>", optional)]
+    pub similar: Vec<Uuid>,
 }
 
 impl Made {
     /// The same for one that was just added.
     pub async fn added(tx: &mut TenantTx, kind: &RecordType, id: Uuid) -> Result<Self> {
         let twins = crm_schemas::twins_of(tx, kind.object.name, id).await?;
+        let similar = crm_schemas::similar_of(tx, kind.object.name, id).await?;
         Ok(Self {
             archived_duplicate: twins.first().map(|twin| twin.id),
+            similar: similar.into_iter().map(|(one, _)| one.id).collect(),
             ..Self::new(kind, id)
         })
     }
@@ -77,6 +83,7 @@ impl Made {
             labels: kind.object.names.into(),
             target: (kind.object.properties.as_ref()).map(|one| one.target.to_owned()),
             archived_duplicate: None,
+            similar: Vec::new(),
         }
     }
 }

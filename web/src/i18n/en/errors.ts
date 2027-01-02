@@ -440,6 +440,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "This field cannot be compared.",
   duplicate_rule_exists: ({ name }) => `A rule is already called “${name}”. Choose another name.`,
   rule_field_missing: ({ rule }) => `The rule “${named(rule)}” compares a field that does not exist.`,
+  rule_list_missing: ({ rule }) => `The rule “${named(rule)}” ignores the words of a list that does not exist.`,
+  similar_records: () => "Some records look like this one: nothing was saved.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `The field “${named(name)}” uses a list of the base module: tick it in “Needs”.`
@@ -694,8 +696,9 @@ export const reasons: ReasonTexts = {
   automation_changed: ({ by }) => `${by ?? "Someone"} has just changed this automation`,
   box_missing: "Add at least one box.",
   box_key_taken: ({ key }) => `The key “${key}” is already that of another box.`,
+  arrow_twice: "An arrow already leaves this box at this moment.",
   no_such_box: "Choose the box to go to.",
-  box_out_of_reach: "No arrow leads to this box. Link it to another one, or delete it.",
+  box_out_of_reach: () => "No arrow leads to this box. Link it to another one, or delete it.",
   return_without_limit: "This arrow goes back. Choose how many times at most, and what comes next.",
   exit_returns: "This leads back again without end. Choose a box that does not come back.",
   box_done_after: ({ rank }) => `This value comes from box ${rank}, which is always done after this one.`,
@@ -740,6 +743,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Add at least one start.",
   step_missing: "Add at least one step.",
   step_key_taken: ({ key }) => `The key “${key}” is already that of another step.`,
+  first_step: "The workflow begins here: this step cannot be deleted.",
+  unknown_line: ({ key }) =>
+    `Nothing has the key “${key}” here. Take a key that was read, or leave it empty to add something.`,
   trigger_missing: "Choose what leads to this step.",
   condition_missing: "Choose a guard: without it, the next cases would never be tried.",
   no_such_step: "Choose the step to go to.",

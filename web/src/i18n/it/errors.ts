@@ -438,6 +438,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "Questo campo non può essere confrontato.",
   duplicate_rule_exists: ({ name }) => `Una regola si chiama già «${name}». Scelga un altro nome.`,
   rule_field_missing: ({ rule }) => `La regola «${named(rule)}» confronta un campo che non esiste.`,
+  rule_list_missing: ({ rule }) => `La regola «${named(rule)}» ignora le parole di un elenco che non esiste.`,
+  similar_records: () => "Alcune schede somigliano a questa: non è stato salvato nulla.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Il campo «${named(name)}» usa un elenco del modulo di base: lo selezioni in «Ha bisogno di».`
@@ -691,8 +693,9 @@ export const reasons: ReasonTexts = {
   automation_changed: ({ by }) => `${by ?? "Qualcuno"} ha appena modificato questo automatismo`,
   box_missing: "Aggiunga almeno una casella.",
   box_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra casella.`,
+  arrow_twice: "Una freccia parte già da questa casella in questo momento.",
   no_such_box: "Scelga la casella in cui andare.",
-  box_out_of_reach: "Nessuna freccia porta a questa casella. La colleghi a un'altra, o la elimini.",
+  box_out_of_reach: () => "Nessuna freccia porta a questa casella. La colleghi a un'altra, o la elimini.",
   return_without_limit: "Questa freccia torna indietro. Scelga quante volte al massimo, e che cosa viene dopo.",
   exit_returns: "Così si torna indietro senza fine. Scelga una casella che non vi ritorna.",
   box_done_after: ({ rank }) => `Questo valore viene dalla casella ${rank}, che si fa sempre dopo questa.`,
@@ -737,6 +740,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Aggiunga almeno un avvio.",
   step_missing: "Aggiunga almeno una fase.",
   step_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra fase.`,
+  first_step: "Il workflow comincia qui: questa fase non si può eliminare.",
+  unknown_line: ({ key }) =>
+    `Niente ha qui la chiave «${key}». Usi una chiave che è stata letta, o la lasci vuota per aggiungere qualcosa.`,
   trigger_missing: "Scelga ciò che porta a questa fase.",
   condition_missing: "Scelga un guard: senza, i casi seguenti non verrebbero mai provati.",
   no_such_step: "Scelga la fase in cui andare.",

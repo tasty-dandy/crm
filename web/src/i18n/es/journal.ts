@@ -114,6 +114,8 @@ const journal: Texts["journal"] = {
   warned: "Advertencia",
   warnings: "Advertencias",
   warning: (message, cut) => message === null ? "una comprobación del script no se cumple." : `${message}${cut ? "… (texto cortado)" : ""}`,
+  alike: "la ficha se parece a otra.",
+  seeAlike: "Ver la ficha que se le parece",
   moreWarnings: (count) => `${plural(count, "advertencia más no se muestra", "advertencias más no se muestran")}.`,
   onlyWarned: "Con advertencia",
   anyWarned: "Con o sin advertencia",

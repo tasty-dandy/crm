@@ -68,7 +68,17 @@ administrator accepts it for the production, on the screen. To call another site
 `add_contract` reads its OpenAPI file, `find_methods` and `read_method` of the contract tell \
 what it can be asked, and `add_service` describes one call, with its scripts. Nothing leaves \
 before a person approved the site on the screen, nor without the access key that only a \
-person enters there: the `note` of the answers tells where. Never ask anyone for a key. When \
+person enters there: the `note` of the answers tells where. Never ask anyone for a key. \
+`add_workflow` makes a whole workflow at once, with its starts, its steps, what can happen \
+there and what each step does. `arrange` of a workflow changes several things in a single \
+save: each save makes a new version, and the records in progress finish on theirs. What is \
+inside is opened by the key of its line, and has its own actions. Describe these with a \
+service in `given` to have its fields, and where the value of each can come from. `try` of \
+an action shows what a text gives on a record. `add_automation` makes what goes on by \
+itself, in the same way: boxes that call services, and arrows that say what comes next, at \
+once, when it is done or when it failed. One that goes back says how many times at most. \
+The `note` tells what to check, such as an error that nobody would see: say it to the \
+person. When \
 `confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
 already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \

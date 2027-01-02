@@ -117,6 +117,8 @@ export default {
   warned: "Avertissement",
   warnings: "Avertissements",
   warning: (message: string | null, cut: boolean) => message === null ? "une vérification du script n'est pas satisfaite." : `${message}${cut ? "… (texte coupé)" : ""}`,
+  alike: "la fiche ressemble à une autre.",
+  seeAlike: "Voir la fiche qui lui ressemble",
   moreWarnings: (count: number) => `${plural(count, "autre avertissement n'est pas montré", "autres avertissements ne sont pas montrés")}.`,
   onlyWarned: "Avec avertissement",
   anyWarned: "Avec ou sans avertissement",

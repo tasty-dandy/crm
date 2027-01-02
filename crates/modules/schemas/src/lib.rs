@@ -16,6 +16,7 @@
 //! properties like the others.
 
 mod agreeing;
+mod alike;
 mod approvals;
 mod asked;
 mod building;
@@ -87,6 +88,7 @@ use crm_kernel::{
 use uuid::Uuid;
 
 pub use agreeing::{check_confirmed, confirmed, naming, together};
+pub use alike::{similar_of, written_alike};
 pub use approvals::{Given, cancel_asked_by, coming, just_asked, just_proposed, rows_removed};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
@@ -99,8 +101,8 @@ pub use business::{
 };
 pub use definition::{Definition, MAX_TEXT};
 pub use duplicates::{
-    Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates,
-    rules_of as duplicate_rules_of, same_as, twins_of,
+    Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates, same_as,
+    sure_rules_of as duplicate_rules_of, twins_of,
 };
 pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
@@ -326,6 +328,10 @@ impl Module for Schemas {
                 version: 28,
                 sql: include_str!("../migrations/0028_files.sql"),
             },
+            Migration {
+                version: 29,
+                sql: include_str!("../migrations/0029_alike.sql"),
+            },
         ]
     }
 
@@ -492,9 +498,14 @@ impl Module for Schemas {
     }
 
     fn derived(&self) -> &'static [&'static str] {
-        // The first one is made again from the records: see `Watch`. The other has what waits
+        // The first ones are made again from the records: see `Watch`. The last one has what waits
         // for someone to accept it, that no history and no copy tells.
-        &["schemas.compared", "schemas.proposed_values"]
+        &[
+            "schemas.compared",
+            "schemas.alike_rules",
+            "schemas.alike",
+            "schemas.proposed_values",
+        ]
     }
 
     fn duplicates<'a>(
@@ -504,6 +515,10 @@ impl Module for Schemas {
         after: &'a SettingsState,
     ) -> BoxFuture<'a, Result<Vec<(Uuid, Duplicates)>>> {
         Box::pin(duplicates::between(tx, self.tables, before, after))
+    }
+
+    fn ask<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
+        Box::pin(alike::ask(tx, self.tables))
     }
 
     fn check_settings(&self, settings: &SettingsState, blocks: &[Block]) -> Result<()> {

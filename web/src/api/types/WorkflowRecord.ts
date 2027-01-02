@@ -17,4 +17,8 @@ target: string | null,
  * The last one archived with the same values, for a duplicate rule: it could have been
  * restored instead.
  */
-archived_duplicate?: string, };
+archived_duplicate?: string, 
+/**
+ * Those that look like it, for a duplicate rule: it may be one of them. The nearest first.
+ */
+similar?: Array<string>, };

@@ -19,9 +19,10 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::drawing::{Places, drawn};
-use crate::model::{Awaited, Change, Definition, Records, check_key};
+use crate::model::{Action, Awaited, Change, Definition, Records, check_key};
 use crate::objects::{WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED};
 use crate::sources::{self, Checks};
+use crate::wrongs::Wrongs;
 use crate::{
     AUTOMATION, AUTOMATIONS, Reason, WORKFLOW, WORKFLOWS, automations, following, origin, sending,
 };
@@ -62,13 +63,13 @@ pub struct Workflow {
 #[ts(export)]
 pub struct WorkflowInput {
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
+    pub key: String,
+    pub labels: Labels,
     /// Never changes.
-    object: String,
-    definition: Definition,
+    pub object: String,
+    pub definition: Definition,
     #[serde(default)]
-    places: Places,
+    pub places: Places,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -76,11 +77,11 @@ pub struct WorkflowInput {
 #[ts(export)]
 pub struct WorkflowUpdate {
     /// The one that was read.
-    version: i32,
-    labels: Labels,
-    definition: Definition,
+    pub version: i32,
+    pub labels: Labels,
+    pub definition: Definition,
     /// Those that are there stay without it.
-    places: Option<Places>,
+    pub places: Option<Places>,
 }
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Workflow>> {
@@ -220,7 +221,7 @@ pub async fn delete(tx: &mut TenantTx, module: &str, key: &str) -> Result<()> {
 }
 
 /// Two workflows of a module never have the same name, in the same language.
-async fn check_names(
+pub async fn check_names(
     tx: &mut TenantTx,
     module: &str,
     labels: &Labels,
@@ -255,93 +256,130 @@ pub async fn check_links(
     object: &str,
     definition: &Definition,
 ) -> Result<()> {
+    let mut wrong = Wrongs::default();
+    find_lost(tx, module, (object, definition), &mut wrong).await?;
+    wrong.first()
+}
+
+/// The same, with all that is refused.
+pub async fn find_lost(
+    tx: &mut TenantTx,
+    module: &str,
+    (object, definition): (&str, &Definition),
+    wrong: &mut Wrongs,
+) -> Result<()> {
     let catalogue = Catalogue::load_with_values(tx).await?;
     if let Err(reason) = catalogue.record(object) {
-        return Err(Error::invalid(reason).on("object"));
+        // All the rest is about these records.
+        wrong.add(Error::invalid(reason).on("object"));
+        return Ok(());
     }
+    let mut lost = Wrongs::default();
+    in_definition(tx, &catalogue, (module, object, definition), &mut lost).await?;
+    // Said where the definition names it, if it does.
+    for one in lost.all() {
+        wrong.add(match one.field() {
+            Some("object") => one,
+            _ => one.within("definition"),
+        });
+    }
+    Ok(())
+}
+
+async fn in_definition(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    (module, object, definition): (&str, &str, &Definition),
+    wrong: &mut Wrongs,
+) -> Result<()> {
     let own = crm_schemas::business_events(tx).await?;
     let modules = modules(&own);
     for one in definition.awaited() {
-        if !is_known(&catalogue, &modules, &one, object) {
-            let path = format!("definition.{}.event", one.path);
-            return Err(Error::invalid(Reason::UnknownEvent).on(path));
+        if !is_known(catalogue, &modules, &one, object) {
+            let path = format!("{}.event", one.path);
+            wrong.add(Error::invalid(Reason::UnknownEvent).on(path));
         }
     }
-    let found = origin::check(&catalogue, object, definition);
-    found.map_err(|error| error.within("definition"))?;
-    let single = origin::check_single(tx, &catalogue, object, definition).await;
-    single.map_err(|error| error.within("definition"))?;
+    // What else an event tells means nothing without it.
+    let is_known = |wrong: &Wrongs, path: &str| !wrong.has(&format!("{path}.event"));
+    for one in definition.awaited() {
+        if is_known(wrong, &one.path) {
+            wrong.keep(origin::check(catalogue, object, &one))?;
+        }
+    }
+    origin::check_single(tx, catalogue, object, definition, wrong).await?;
     for (path, key) in definition.fields() {
-        if !has_field(&catalogue, object, key) {
-            return Err(Error::invalid(Reason::UnknownField).on(format!("definition.{path}")));
+        if !has_field(catalogue, object, key) {
+            wrong.add(Error::invalid(Reason::UnknownField).on(path));
         }
     }
     for (path, button) in definition.buttons() {
-        let path = format!("definition.{path}");
-        crm_filling::check_question(&catalogue, object, &button.question)
-            .map_err(|error| error.within(&path))?;
+        let asked = crm_filling::check_question(catalogue, object, &button.question);
+        wrong.keep(asked.map_err(|error| error.within(&path)))?;
         let roles = auth::check_roles(tx, &button.roles).await;
-        roles.map_err(|error| error.within(&path))?;
+        wrong.keep(roles.map_err(|error| error.within(&path)))?;
     }
     for (one, change) in definition.changes() {
-        let of = one.source().unwrap_or(object);
-        check_change(&catalogue, of, one.event, change)
-            .map_err(|error| error.within(&format!("definition.{}.change", one.path)))?;
+        if is_known(wrong, &one.path) {
+            let of = one.source().unwrap_or(object);
+            let changes = check_change(catalogue, of, one.event, change);
+            wrong.keep(changes.map_err(|error| error.within(&format!("{}.change", one.path))))?;
+        }
     }
     let needs = crm_schemas::needs_of(tx, module).await?;
-    if let Some(used) = out_of_reach(module, &needs, object, definition, &modules) {
-        // Told where the action names it, if one does.
-        let mut actions = definition.actions();
-        let action = actions.find(|(.., action)| {
-            action
-                .object()
-                .is_some_and(|name| crm_schemas::block_of(name) == used)
-        });
-        let action = action.map(|(path, ..)| format!("{path}.context.object"));
-        let mut events = definition.actions();
-        let event = events
-            .find(|(.., one)| one.sends().and_then(crm_schemas::module_of) == Some(used.as_str()));
-        let event = event.map(|(path, ..)| format!("{path}.context.event"));
-        let mut automations = definition.actions();
-        let automation = automations
-            .find(|(.., one)| one.starts().and_then(crm_schemas::module_of) == Some(&*used));
-        let automation = automation.map(|(path, ..)| format!("{path}.context.automation"));
-        let mut services = definition.actions();
-        let service = services.find(|(.., one)| one.leaves_to() == Some(used.as_str()));
-        let service = service.map(|(path, ..)| format!("{path}.service"));
-        let mut records = definition.records();
-        let records = records.find(|(_, one)| crm_schemas::block_of(&one.object) == used);
-        let records = records.map(|(path, _)| format!("{path}.object"));
-        let follows = definition.awaited().find_map(|one| {
-            let mut from = one.follows.keys();
-            let from = from.find(|name| crm_schemas::block_of(name) == used)?;
-            Some(format!("{}.follows.{from}", one.path))
-        });
-        let path = action
-            .or(event)
-            .or(automation)
-            .or(service)
-            .or(records)
-            .or(follows)
-            .map_or("object".to_owned(), |path| format!("definition.{path}"));
-        return Err(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
+    for used in out_of_reach(module, &needs, object, definition, &modules) {
+        let path = using(definition, &used).unwrap_or_else(|| "object".to_owned());
+        wrong.add(Error::invalid(Reason::WorkflowOutOfReach { module: used }).on(path));
     }
-    let mut actions = Checks::new(tx, &catalogue, object, definition).await?;
-    let checked = actions.all(tx).await;
-    checked.map_err(|error| error.within("definition"))?;
+    let mut actions = Checks::new(tx, catalogue, object, definition).await?;
+    actions.all(tx, wrong).await?;
     for (path, records) in definition.records() {
-        check_records(&catalogue, records)
-            .map_err(|error| error.within(&format!("definition.{path}")))?;
+        let checked = check_records(catalogue, records);
+        wrong.keep(checked.map_err(|error| error.within(&path)))?;
     }
     let guards = definition.guards().map(|one| {
         let among = match one.object {
             Some(object) => vec![object],
-            None => origin::among(&catalogue, object, definition, &one),
+            None => origin::among(catalogue, object, definition, &one),
         };
-        (format!("definition.{}", one.path), one.key, among)
+        (one.path, one.key, among)
     });
     let guards: Vec<_> = guards.collect();
-    crm_guards::check_among(tx, &guards).await
+    for refused in crm_guards::unsuited(tx, &guards).await? {
+        wrong.add(refused);
+    }
+    Ok(())
+}
+
+/// Where the definition names what it takes from this module, if it does.
+fn using(definition: &Definition, module: &str) -> Option<String> {
+    let named = |name: Option<&str>| name.and_then(crm_schemas::module_of) == Some(module);
+    let action = |is: &dyn Fn(&Action) -> bool, at: &str| {
+        let found = definition.actions().find(|(.., one)| is(one));
+        found.map(|(path, ..)| format!("{path}.{at}"))
+    };
+    let of_block = |one: &Action| {
+        one.object()
+            .is_some_and(|it| crm_schemas::block_of(it) == module)
+    };
+    let records = || {
+        let mut all = definition.records();
+        let found = all.find(|(_, one)| crm_schemas::block_of(&one.object) == module);
+        found.map(|(path, _)| format!("{path}.object"))
+    };
+    let follows = || {
+        definition.awaited().find_map(|one| {
+            let mut from = one.follows.keys();
+            let from = from.find(|name| crm_schemas::block_of(name) == module)?;
+            Some(format!("{}.follows.{from}", one.path))
+        })
+    };
+    action(&of_block, "context.object")
+        .or_else(|| action(&|one| named(one.sends()), "context.event"))
+        .or_else(|| action(&|one| named(one.starts()), "context.automation"))
+        .or_else(|| action(&|one| one.leaves_to() == Some(module), "service"))
+        .or_else(records)
+        .or_else(follows)
 }
 
 /// The records are of a type that exists, and what they add up to is a number.
@@ -449,17 +487,21 @@ fn blocks<'a>(
     blocks.chain(events).chain(services)
 }
 
-/// Key of a module that it uses and that its own does not say it needs.
+/// Keys of the modules that it uses and that its own does not say it needs.
 fn out_of_reach(
     module: &str,
     needs: &[String],
     object: &str,
     definition: &Definition,
     modules: &Modules<'_>,
-) -> Option<String> {
-    let mut modules = blocks(object, definition, modules);
-    let lost = modules.find(|used| *used != module && !needs.iter().any(|need| need == used));
-    lost.map(str::to_owned)
+) -> Vec<String> {
+    let mut lost: Vec<String> = Vec::new();
+    for used in blocks(object, definition, modules) {
+        if used != module && !needs.iter().chain(&lost).any(|known| known == used) {
+            lost.push(used.to_owned());
+        }
+    }
+    lost
 }
 
 /// Something with the settings of a workflow: a workflow as it is now, or a version
@@ -650,7 +692,9 @@ async fn unsound_among(
                     None => origin::among(&catalogue, object, definition, &one).contains(&about),
                 })
             })
-            && origin::check(&catalogue, object, definition).is_ok()
+            && definition
+                .awaited()
+                .all(|one| origin::check(&catalogue, object, &one).is_ok())
             && definition
                 .records()
                 .all(|(_, records)| check_records(&catalogue, records).is_ok())
@@ -722,7 +766,7 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
             return Err(Error::conflict(Reason::UnknownAutomation));
         }
         let needed = out_of_reach(&one.module, needs, &one.object, &one.definition, &events);
-        if let Some(needed) = needed {
+        if let Some(needed) = needed.into_iter().next() {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
                 name: one.labels,
                 needed,

@@ -68,7 +68,9 @@ function Faults({ faults }: { faults: IncomingFault[] }) {
 }
 
 /** What its scripts say of a message without stopping it, in a list too. */
-export function IncomingWarnings({ warnings: { told, more } }: { warnings: StepWarnings }) {
+export function IncomingWarnings({ warnings: { told, more, similar } }: { warnings: StepWarnings }) {
+  const { path } = useTenant();
+  const modules = useContext(Modules);
   const tables = useStructure().data?.tables;
   const nameOf = (target: string) => {
     const table = tables?.find((one) => one.target === target);
@@ -80,6 +82,21 @@ export function IncomingWarnings({ warnings: { told, more } }: { warnings: StepW
         <li key={index}>{warningText(warning, nameOf(warning.table))}</li>
       ))}
       {more > 0 && <li>{t.journal.moreWarnings(more)}</li>}
+      {similar?.map(({ step, table, row, object, records }) => (
+        <li key={records.join()}>
+          {t.journal.stepAt(step, nameOf(table), row) + t.journal.alike}
+          {records.map((id) => {
+            const to = lookOf(object, modules).path?.(id);
+            return (
+              to && (
+                <div key={id}>
+                  <Link to={path(to)}>{t.journal.seeAlike}</Link>
+                </div>
+              )
+            );
+          })}
+        </li>
+      ))}
     </>
   );
 }

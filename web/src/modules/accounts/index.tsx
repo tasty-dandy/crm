@@ -32,6 +32,7 @@ export const accounts: ScreenModule = {
     },
     industry: { icon: "tree", color: "green", ...addressesOfList("account", "accounts.industries") },
     address_type: { icon: "pin", color: "pink", ...addressesOfList("account", "accounts.address_types") },
+    legal_form: { icon: "building", color: "blue", ...addressesOfList("account", "accounts.legal_forms") },
   },
   supplied,
 };

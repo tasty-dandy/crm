@@ -11,12 +11,13 @@ use ts_rs::TS;
 use crate::Reason;
 use crate::composing::{Origin, origin};
 use crate::model::{Action, Button, Definition, Maker, Moment, Start, Step, Transition};
+use crate::wrongs::Wrongs;
 
 /// Most times that a way back can be taken.
 pub const MOST_RETURNS: u32 = 100;
 
 /// Boxes, and what leads from one to another. The first box is where it starts.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "AutomationDefinition")]
 pub struct Automation {
@@ -130,6 +131,14 @@ impl Box {
         }
     }
 
+    pub fn set_way(&mut self, outcome: Outcome, way: Option<Way>) {
+        match outcome {
+            Outcome::Started => self.started = way,
+            Outcome::Succeeded => self.succeeded = way,
+            Outcome::Failed => self.failed = way,
+        }
+    }
+
     fn way_mut(&mut self, outcome: Outcome) -> Option<&mut Way> {
         match outcome {
             Outcome::Started => self.started.as_mut(),
@@ -163,50 +172,68 @@ struct Free<'a> {
 impl Automation {
     /// Cleans it up, and refuses what could never work. The fields are told from the
     /// definition.
-    pub fn validated(mut self) -> Result<Self> {
+    pub fn validated(self) -> Result<Self> {
+        let mut wrong = Wrongs::default();
+        let cleaned = self.cleaned(&mut wrong);
+        wrong.first()?;
+        Ok(cleaned)
+    }
+
+    /// The same, with all that is refused.
+    pub fn cleaned(mut self, wrong: &mut Wrongs) -> Self {
         for (place, start) in self.starts.iter_mut().enumerate() {
-            start.validate(&format!("starts[{place}]"))?;
+            start.clean(&format!("starts[{place}]"), wrong);
         }
         if self.boxes.is_empty() {
-            return Err(Error::invalid(Reason::BoxMissing).on("boxes"));
+            wrong.add(Error::invalid(Reason::BoxMissing).on("boxes"));
+            return self;
         }
         let mut keys = BTreeSet::new();
         for (place, one) in self.boxes.iter_mut().enumerate() {
             let path = format!("boxes[{place}]");
             let mut action = one.action();
-            action.validate(&path, Moment::Enter)?;
+            action.clean(&path, Moment::Enter, wrong);
             one.values = action.values;
-            check_facts(one).map_err(|error| error.within(&path))?;
+            if let Err(error) = check_facts(one) {
+                wrong.add(error.within(&path));
+            }
             if !keys.insert(one.key.clone()) {
                 let key = one.key.clone();
                 let refused = Error::conflict(Reason::BoxKeyTaken { key });
-                return Err(refused.on(format!("{path}.key")));
+                wrong.add(refused.on(format!("{path}.key")));
             }
         }
-        self.check_ways(&keys)?;
+        let is_linked = self.check_ways(&keys, wrong);
         self.drop_useless_limits();
-        self.check_returns()?;
-        self.check_reached()?;
-        self.check_made()?;
-        Ok(self)
+        self.check_returns(wrong);
+        // Once all the arrows lead somewhere.
+        if is_linked {
+            self.check_reached(wrong);
+        }
+        self.check_made(wrong);
+        self
     }
 
     /// Every way leads to a box that is there.
-    fn check_ways(&self, keys: &BTreeSet<String>) -> Result<()> {
+    fn check_ways(&self, keys: &BTreeSet<String>, wrong: &mut Wrongs) -> bool {
+        let mut is_linked = true;
         for (place, one) in self.boxes.iter().enumerate() {
             for (outcome, way) in one.ways() {
                 let path = format!("boxes[{place}].{}", outcome.name());
-                let lost = |at: &str| Error::invalid(Reason::NoSuchBox).on(format!("{path}.{at}"));
+                let mut lost = |at: &str| {
+                    is_linked = false;
+                    wrong.add(Error::invalid(Reason::NoSuchBox).on(format!("{path}.{at}")));
+                };
                 if !keys.contains(&way.to) {
-                    return Err(lost("to"));
+                    lost("to");
                 }
                 let exit = way.limit.as_ref().and_then(Limit::exit_box);
                 if exit.is_some_and(|key| !keys.contains(key)) {
-                    return Err(lost("limit.exit"));
+                    lost("limit.exit");
                 }
             }
         }
-        Ok(())
+        is_linked
     }
 
     /// A way that never goes back is taken once at most: what is said of the next times
@@ -233,62 +260,58 @@ impl Automation {
     }
 
     /// Nothing goes round without end: each way back has a limit, and what comes after it.
-    fn check_returns(&self) -> Result<()> {
+    fn check_returns(&self, wrong: &mut Wrongs) {
         for (place, one) in self.boxes.iter().enumerate() {
             for (outcome, way) in one.ways() {
                 let Some(limit) = &way.limit else { continue };
                 let path = format!("boxes[{place}].{}.limit", outcome.name());
-                let missing =
-                    |at: &str| Error::invalid(Common::Required).on(format!("{path}.{at}"));
                 match limit.max {
-                    None => return Err(missing("max")),
+                    None => {
+                        wrong.add(Error::invalid(Common::Required).on(format!("{path}.max")));
+                    }
                     Some(max) if !(1..=MOST_RETURNS).contains(&max) => {
                         let (min, max) = (1, MOST_RETURNS.into());
                         let refused = Error::invalid(Common::OutOfRange { min, max });
-                        return Err(refused.on(format!("{path}.max")));
+                        wrong.add(refused.on(format!("{path}.max")));
                     }
                     Some(_) => {}
                 }
                 if limit.exit.is_none() {
-                    return Err(missing("exit"));
+                    wrong.add(Error::invalid(Common::Required).on(format!("{path}.exit")));
                 }
             }
         }
-        let mut done = BTreeSet::new();
+        let (mut done, mut backs) = (BTreeSet::new(), Vec::new());
         for one in &self.boxes {
-            if let Some(back) = self.free_return(&one.key, &mut Vec::new(), &mut done) {
-                let reason = match back.is_exit {
-                    true => Reason::ExitReturns,
-                    false => Reason::ReturnWithoutLimit,
-                };
-                return Err(Error::invalid(reason).on(back.path));
-            }
+            self.free_returns(&one.key, &mut Vec::new(), (&mut done, &mut backs));
         }
-        Ok(())
+        for back in backs {
+            let reason = match back.is_exit {
+                true => Reason::ExitReturns,
+                false => Reason::ReturnWithoutLimit,
+            };
+            wrong.add(Error::invalid(reason).on(back.path));
+        }
     }
 
-    /// The first thing found that goes back to a box of `on`, from this one, any number of
-    /// times.
-    fn free_return<'a>(
+    /// All that goes back to a box of `on`, from this one, any number of times.
+    fn free_returns<'a>(
         &'a self,
         key: &'a str,
         on: &mut Vec<&'a str>,
-        done: &mut BTreeSet<&'a str>,
-    ) -> Option<Free<'a>> {
+        (done, backs): (&mut BTreeSet<&'a str>, &mut Vec<Free<'a>>),
+    ) {
         if !done.insert(key) {
-            return None;
+            return;
         }
         on.push(key);
         for free in self.free(key) {
-            if on.contains(&free.to) {
-                return Some(free);
-            }
-            if let Some(found) = self.free_return(free.to, on, done) {
-                return Some(found);
+            match on.contains(&free.to) {
+                true => backs.push(free),
+                false => self.free_returns(free.to, on, (&mut *done, &mut *backs)),
             }
         }
         on.pop();
-        None
     }
 
     fn free(&self, key: &str) -> Vec<Free<'_>> {
@@ -314,21 +337,23 @@ impl Automation {
         free.collect()
     }
 
-    fn check_reached(&self) -> Result<()> {
-        let mut reached = BTreeSet::new();
-        if let Some(first) = self.boxes.first() {
-            reached = self.reached_from(&first.key);
-        }
-        let mut boxes = self.boxes.iter();
-        match boxes.position(|one| !reached.contains(one.key.as_str())) {
-            Some(place) => Err(Error::invalid(Reason::BoxOutOfReach).on(format!("boxes[{place}]"))),
-            None => Ok(()),
+    fn check_reached(&self, wrong: &mut Wrongs) {
+        let Some(first) = self.boxes.first() else {
+            return;
+        };
+        let reached = self.reached_from(&first.key);
+        for (place, one) in self.boxes.iter().enumerate() {
+            if !reached.contains(one.key.as_str()) {
+                let key = one.key.clone();
+                let refused = Error::invalid(Reason::BoxOutOfReach { key });
+                wrong.add(refused.on(format!("boxes[{place}]")));
+            }
         }
     }
 
     /// No box uses the record of one that is only done after it. That it may not have been
     /// done at all is told on the screen, and refused by nobody.
-    fn check_made(&self) -> Result<()> {
+    fn check_made(&self, wrong: &mut Wrongs) {
         let steps = self.as_steps();
         for (path, spot, action) in steps.actions() {
             for key in action.values.keys() {
@@ -341,11 +366,42 @@ impl Automation {
                 let of = after.and_then(|made| self.boxes.iter().position(|one| one.key == made));
                 if let Some(place) = of {
                     let refused = Error::invalid(Reason::BoxDoneAfter { rank: place + 1 });
-                    return Err(refused.on(path_of(&format!("{path}.values.{key}"))));
+                    wrong.add(refused.on(path_of(&format!("{path}.values.{key}"))));
                 }
             }
         }
-        Ok(())
+    }
+
+    /// The boxes whose failure leads to nothing.
+    pub fn silent(&self) -> impl Iterator<Item = &Box> {
+        self.boxes.iter().filter(|one| one.failed.is_none())
+    }
+
+    /// The boxes that use the result of another one, which may not have been done: one can
+    /// come there without going through its success.
+    pub fn unsure(&self) -> Vec<(&Box, &Box)> {
+        let Some(first) = self.boxes.first() else {
+            return Vec::new();
+        };
+        let mut all = Vec::new();
+        for one in &self.boxes {
+            let action = one.action();
+            let made = action.sources().filter_map(|(at, _)| {
+                let rest = at.strip_prefix("made.")?;
+                Some(rest.split('.').next().unwrap_or(rest).to_owned())
+            });
+            for key in made.collect::<BTreeSet<_>>() {
+                let mut without = self.clone();
+                let Some(used) = without.boxes.iter_mut().find(|one| one.key == key) else {
+                    continue;
+                };
+                used.succeeded = None;
+                if without.reached_from(&first.key).contains(&*one.key) {
+                    all.extend(self.find(&key).map(|used| (one, used)));
+                }
+            }
+        }
+        all
     }
 
     pub fn find(&self, key: &str) -> Option<&Box> {
@@ -401,7 +457,7 @@ impl Automation {
 }
 
 impl Box {
-    fn action(&self) -> Action {
+    pub fn action(&self) -> Action {
         Action {
             key: self.key.clone(),
             service: self.service.clone(),
@@ -479,6 +535,39 @@ pub mod tests {
             "boxes[1].key",
             "box_key_taken",
         );
+    }
+
+    #[test]
+    fn everything_wrong_is_told_at_once() {
+        let mut automation = welcome();
+        automation["boxes"][1]["failed"]["limit"] = Value::Null;
+        automation["boxes"][2]["succeeded"] = json!({ "to": "ticket" });
+        automation["boxes"][0]["service"] = "".into();
+        let mut wrong = Wrongs::default();
+        read(automation).cleaned(&mut wrong);
+        let all = wrong.all();
+        let fields: Vec<_> = all.iter().filter_map(Error::field).collect();
+        for told in [
+            "boxes[0].service",
+            "boxes[1].failed.limit",
+            "boxes[2].succeeded.limit",
+            "boxes[3]",
+        ] {
+            assert!(fields.contains(&told), "{told} in {fields:?}");
+        }
+    }
+
+    #[test]
+    fn what_may_go_wrong_is_told_without_being_refused() {
+        let mut automation = welcome();
+        automation["boxes"][2]["values"] =
+            json!({ "text": { "mode": "copy", "source": "made.ticket.fields.name" } });
+        let automation = read(automation).validated().unwrap();
+        let silent: Vec<_> = automation.silent().map(|one| &*one.key).collect();
+        assert_eq!(silent, ["tell", "mark"]);
+        let unsure = automation.unsure();
+        let unsure: Vec<_> = unsure.iter().map(|(a, b)| (&*a.key, &*b.key)).collect();
+        assert_eq!(unsure, [("tell", "ticket")]);
     }
 
     #[test]

@@ -33,7 +33,7 @@ export function Refusal({
 }) {
   const field = error instanceof ApiError ? error.field : null;
   // Asked in a dialog: see `ArchivedTwins`.
-  if (isRefused(error, "archived_twins")) return null;
+  if (isRefused(error, "archived_twins") || isRefused(error, "similar_records")) return null;
   const same = error instanceof ApiError && error.reason?.reason === "duplicate" && error.reason.record;
   const opens = same && <OpenRecord target={same.target} id={same.id} />;
   // It names the fields itself.

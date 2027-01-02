@@ -443,6 +443,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "Ce champ ne peut pas être comparé.",
   duplicate_rule_exists: ({ name }) => `Une règle s'appelle déjà « ${name} ». Choisissez un autre nom.`,
   rule_field_missing: ({ rule }) => `La règle « ${named(rule)} » compare un champ qui n'existe pas.`,
+  rule_list_missing: ({ rule }) => `La règle « ${named(rule)} » ignore les mots d'une liste qui n'existe pas.`,
+  similar_records: () => "Des fiches ressemblent à celle-ci : rien n'a été enregistré.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Le champ « ${named(name)} » utilise une liste du module de base : cochez-le dans « A besoin de ».`
@@ -697,8 +699,9 @@ export const reasons: ReasonTexts = {
   automation_changed: ({ by }) => `${by ?? "Quelqu'un"} vient de changer cet automatisme`,
   box_missing: "Ajoutez au moins une case.",
   box_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre case.`,
+  arrow_twice: "Une flèche part déjà de cette case à ce moment.",
   no_such_box: "Choisissez la case où aller.",
-  box_out_of_reach: "Aucune flèche ne mène à cette case. Reliez-la à une autre, ou supprimez-la.",
+  box_out_of_reach: () => "Aucune flèche ne mène à cette case. Reliez-la à une autre, ou supprimez-la.",
   return_without_limit: "Cette flèche revient en arrière. Choisissez combien de fois au plus, et la suite après.",
   exit_returns: "Cette suite ramène en arrière sans fin. Choisissez une case qui n'y revient pas.",
   box_done_after: ({ rank }) => `Cette valeur vient de la case ${rank}, qui se fait toujours après celle-ci.`,
@@ -743,6 +746,9 @@ export const reasons: ReasonTexts = {
   start_missing: "Ajoutez au moins un départ.",
   step_missing: "Ajoutez au moins une étape.",
   step_key_taken: ({ key }) => `La clé « ${key} » est déjà celle d'une autre étape.`,
+  first_step: "Le workflow commence ici : cette étape ne se supprime pas.",
+  unknown_line: ({ key }) =>
+    `Rien n'a la clé « ${key} » ici. Reprenez une clé qui a été lue, ou laissez-la vide pour un ajout.`,
   trigger_missing: "Choisissez ce qui fait passer à cette étape.",
   condition_missing: "Choisissez un guard : sans lui, les cas suivants ne seraient jamais essayés.",
   no_such_step: "Choisissez l'étape où aller.",

@@ -346,24 +346,27 @@ pub async fn check_all(tx: &mut TenantTx, object: &str, guards: &[(String, &str)
 }
 
 /// The same where several things are known: each guard comes with all that it can be about
-/// there.
-pub async fn check_among(tx: &mut TenantTx, guards: &[(String, &str, Vec<&str>)]) -> Result<()> {
+/// there. Every one that is refused.
+pub async fn unsuited(
+    tx: &mut TenantTx,
+    guards: &[(String, &str, Vec<&str>)],
+) -> Result<Vec<Error>> {
     if guards.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     uses::lock(tx).await?;
     let keys: Vec<_> = guards.iter().map(|(_, key, _)| (*key).to_owned()).collect();
     let known = find_all(tx, &keys).await?;
-    for (path, key, among) in guards {
+    let refused = guards.iter().filter_map(|(path, key, among)| {
         let guard = known.get(*key);
         let reason = match guard.filter(|guard| among.contains(&guard.object.as_str())) {
             None => Reason::UnknownGuard,
             Some(guard) if guard.other.is_some() => Reason::OtherRecordNeeded,
-            Some(_) => continue,
+            Some(_) => return None,
         };
-        return Err(Error::invalid(reason).on(path));
-    }
-    Ok(())
+        Some(Error::invalid(reason).on(path))
+    });
+    Ok(refused.collect())
 }
 
 /// Whether a guard is met where several things are known, each with what it is: the first

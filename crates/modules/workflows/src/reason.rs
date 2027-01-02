@@ -31,6 +31,12 @@ pub enum Reason {
     StepKeyTaken {
         key: String,
     },
+    /// The workflow starts there: this step is never deleted.
+    FirstStep,
+    /// Nothing here has this key.
+    UnknownLine {
+        key: String,
+    },
     /// Neither an event nor a button, or both.
     TriggerMissing,
     /// A case that is always taken, before others that would never be.
@@ -169,10 +175,14 @@ pub enum Reason {
     BoxKeyTaken {
         key: String,
     },
+    /// A box already leads somewhere at this moment.
+    ArrowTwice,
     /// Leads to a box that is not there.
     NoSuchBox,
     /// Nothing leads to this box.
-    BoxOutOfReach,
+    BoxOutOfReach {
+        key: String,
+    },
     /// Goes back to a box already done, without a number of times and what comes next.
     ReturnWithoutLimit,
     /// What comes after the last return goes back too, without end.

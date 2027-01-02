@@ -9,11 +9,9 @@ const automations: Texts["automations"] = {
   none: "Ningún automatismo.",
   intro: "Un automatismo encadena servicios: crear una ficha, enviar un mensaje, rellenar un campo. Cada casilla lanza uno, y sus flechas dicen qué viene después.",
   create: "Nuevo automatismo",
-  submit: "Crear el automatismo",
   kind: (module) => `Automatismo del módulo «${module}»`,
   created: "El automatismo está creado.",
   saved: "Cambios guardados.",
-  delete: "Eliminar el automatismo",
   deleteHelp: "Desaparece de este módulo, con todas sus casillas.",
 
   about: "Trata de",

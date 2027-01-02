@@ -32,11 +32,14 @@
 
 mod acting;
 mod automations;
+mod building;
+mod building_words;
 mod calling;
 mod composing;
 mod counting;
 mod delay;
 mod does;
+mod drafting;
 mod drawing;
 mod during;
 mod engine;
@@ -55,13 +58,15 @@ mod store;
 mod timing;
 mod versions;
 mod views;
+mod wrongs;
 
 use std::sync::Arc;
 
 use axum::Router;
-use crm_kernel::culture::Names;
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
-use crm_kernel::elements::{self, Element, Kind, Row};
+use crm_kernel::elements::{self, Detail, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Told};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
@@ -449,6 +454,88 @@ impl Module for Workflows {
             let mut all = elements::rows(tx, Kind::Workflow, WORKFLOWS, row).await?;
             all.extend(elements::rows(tx, Kind::Automation, AUTOMATIONS, row).await?);
             Ok(all)
+        })
+    }
+
+    fn inner_element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Element>>> {
+        Box::pin(async move {
+            match building::element(tx, id).await? {
+                None => automations::element(tx, id).await,
+                found => Ok(found),
+            }
+        })
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(async move {
+            match building::detail(tx, element).await? {
+                None => automations::detail(tx, element).await,
+                found => Ok(found),
+            }
+        })
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(async move {
+            let mut all = building::deeds(tx, site).await?;
+            all.extend(automations::deeds(tx, site).await?);
+            Ok(all)
+        })
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(async move {
+            match building::form(tx, site, (key, given)).await? {
+                None => automations::form(tx, site, (key, given)).await,
+                found => Ok(found),
+            }
+        })
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(async move {
+            match building::confirmation(tx, site, key).await? {
+                None => automations::confirmation(tx, site, key).await,
+                found => Ok(found),
+            }
+        })
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(async move {
+            match building::build(tx, site, (key, values)).await? {
+                None => automations::build(tx, site, (key, values)).await,
+                found => Ok(found),
+            }
         })
     }
 

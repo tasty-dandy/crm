@@ -368,6 +368,13 @@
               "null"
             ]
           },
+          "similar": {
+            "description": "These records look like what was just saved, for a duplicate rule: it may be one of\nthem. The nearest comes first, and there are five at most. Not there if there is none.",
+            "items": {
+              "$ref": "#/components/schemas/SimilarRecord"
+            },
+            "type": "array"
+          },
           "tried": {
             "anyOf": [
               {
@@ -1349,6 +1356,35 @@
           "lines"
         ],
         "type": "string"
+      },
+      "SimilarRecord": {
+        "description": "A record that looks like the one that was saved.",
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "view": {
+            "description": "The view to open it with. Null if none shows such records.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "view",
+          "key",
+          "name",
+          "archived"
+        ],
+        "type": "object"
       },
       "Sort": {
         "properties": {
