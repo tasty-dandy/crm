@@ -47,6 +47,26 @@ pub async fn of(tx: &mut TenantTx, setting: Setting<'_>) -> Result<Vec<Usage>> {
     Ok(uses)
 }
 
+/// Records on their way through something that looks at a setting as it is now: changing it
+/// concerns them at once, whatever else is kept for them.
+#[derive(Clone, Debug)]
+pub struct Following {
+    /// Of what they go through.
+    pub labels: Labels,
+    /// How many, among those that the person sees.
+    pub records: i64,
+}
+
+/// Those that a change of a setting concerns at once, in all the modules.
+pub async fn following(tx: &mut TenantTx, setting: Setting<'_>) -> Result<Vec<Following>> {
+    let settings = tx.settings();
+    let mut all = Vec::new();
+    for module in settings.modules() {
+        all.extend(module.following(tx, &setting).await?);
+    }
+    Ok(all)
+}
+
 /// Everything saved that cannot be used as it is, in all the modules.
 pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
     let settings = tx.settings();

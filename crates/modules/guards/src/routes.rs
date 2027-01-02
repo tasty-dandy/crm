@@ -2,12 +2,14 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::get;
+use crm_kernel::actions::Action;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Permission, Reason, Result};
 use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::WRITE;
+use crate::building::{self, GuardDeed};
 use crate::information::{Catalogue, TypeView};
 use crate::model::{Group, GuardDetail, GuardInput, GuardUpdate};
 use crate::store::{self, Count, Outcome, Record};
@@ -16,6 +18,7 @@ pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(list).post(create))
         .route("/objects", get(objects))
+        .route("/actions", get(actions))
         .route("/records", get(records))
         .route("/count", get(count))
         .route("/try", get(try_on))
@@ -34,6 +37,12 @@ async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<GuardDetail
 async fn objects(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<TypeView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(Catalogue::load(&mut tx).await?.view()))
+}
+
+/// The buttons of the screens about the guards.
+async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<GuardDeed>>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(building::actions(&mut tx).await?))
 }
 
 async fn detail(

@@ -19,7 +19,7 @@ use crate::model::{
     check_visible, file_rules, visible_characters,
 };
 use crate::named::People;
-use crate::rules::{self, Budget, Rule, When};
+use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
     Definition, Reason, Table, approvals, business, duplicates, links, lists, modules, named,
@@ -796,6 +796,17 @@ pub async fn off_rule(
     field: Uuid,
     archived: bool,
 ) -> Result<(HashSet<Uuid>, bool)> {
+    off_norm(tx, tables, field, archived, None).await
+}
+
+/// The same with another norm than that of the field, if there is one.
+pub async fn off_norm(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    field: Uuid,
+    archived: bool,
+    instead: Option<&Norm>,
+) -> Result<(HashSet<Uuid>, bool)> {
     let mut found = HashSet::new();
     for table in tables {
         table.hold(tx).await?;
@@ -806,10 +817,10 @@ pub async fn off_rule(
         return Ok((found, false));
     };
     let norms = match &field.norm {
-        Some(norm) => norms::find(tx, std::slice::from_ref(norm)).await?,
-        None => Vec::new(),
+        Some(norm) if instead.is_none() => norms::find(tx, std::slice::from_ref(norm)).await?,
+        _ => Vec::new(),
     };
-    let Some(rule) = Rule::of(field, norms.first()) else {
+    let Some(rule) = Rule::of(field, instead.or(norms.first())) else {
         return Ok((found, false));
     };
     let mut budget = Budget::new(MAX_TIME);

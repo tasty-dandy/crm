@@ -7,8 +7,6 @@ const presets: Texts["presets"] = {
   one: "Preset",
   intro: "Un preset rellena campos de antemano cuando se crea algo. Un perfil dice después quién puede usarlo.",
   create: "Nuevo preset",
-  submit: "Crear el preset",
-  delete: "Eliminar el preset",
   name: "Nombre del preset",
   example: "Ejemplo: Francia",
   none: "Ningún preset",

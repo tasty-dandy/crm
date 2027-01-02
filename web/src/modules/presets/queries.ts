@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
+import type { Action } from "../../api/types/Action.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { PresetDeed } from "../../api/types/PresetDeed.ts";
 import type { PresetDetail } from "../../api/types/PresetDetail.ts";
 import type { PresetObject } from "../../api/types/PresetObject.ts";
 import { useAction } from "../../api/useAction.ts";
@@ -13,6 +15,17 @@ export function usePresets() {
   return useQuery({
     queryKey: [tenant.id, "presets"],
     queryFn: () => api<PresetDetail[]>("GET", "/presets"),
+  });
+}
+
+/** What can be done with each of them. */
+export function usePresetActions() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "presets", "actions"],
+    queryFn: () => api<Action<PresetDeed>[]>("GET", "/presets/actions"),
+    // Someone else may have started to change the settings.
+    staleTime: 0,
   });
 }
 

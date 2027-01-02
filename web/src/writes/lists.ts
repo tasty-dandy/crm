@@ -154,27 +154,16 @@ export const PEOPLE_ONLY: Calls = {
  * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
  * follows it, take it out and lower `WAITING_COUNT`.
  */
-export const WAITING_COUNT = 35;
+export const WAITING_COUNT = 26;
 export const WAITING: Calls = {
   "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
   "core/LanguageSettings.tsx": ['PUT "/tenant/cultures"'],
   "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}${query}`"],
   "core/TenantSettings.tsx": ['PUT "/tenant"'],
   "core/TimezoneSettings.tsx": ['PUT "/tenant/timezone"'],
-  "modules/guards/GuardsPage.tsx": [
-    'POST "/guards"',
-    "PUT `/guards/${guard.id}`",
-    "DELETE `/guards/${guard.id}`",
-  ],
-  "modules/presets/PresetsPage.tsx": [
-    'POST "/presets"',
-    "PUT `/presets/${preset.id}`",
-    "DELETE `/presets/${preset.id}`",
-  ],
   "modules/schemas/objects/Archives.tsx": ["POST `${address}/restore`"],
   "modules/schemas/objects/LinkGrid.tsx": ["PUT `/schemas/${schema_id}/fields/${id}`"],
   "modules/schemas/objects/ListGrid.tsx": ["DELETE url", "POST list", "PUT `${list}/order`"],
-  "modules/schemas/objects/NormGrid.tsx": ["PUT url", "DELETE url", 'POST "/schemas/norms"'],
   "modules/schemas/objects/Removal.tsx": ["DELETE address"],
   "modules/services/FillGroup.tsx": ["PUT fillAddress(target)", "DELETE fillAddress(target)"],
   "modules/transactions/TransactionPage.tsx": [

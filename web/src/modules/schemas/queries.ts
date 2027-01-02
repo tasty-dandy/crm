@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
+import type { Action } from "../../api/types/Action.ts";
 import type { ChangesToApprove } from "../../api/types/ChangesToApprove.ts";
 import type { DuplicateRule } from "../../api/types/DuplicateRule.ts";
 import type { FieldType } from "../../api/types/FieldType.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
 import type { ModuleArchive } from "../../api/types/ModuleArchive.ts";
+import type { NormDeed } from "../../api/types/NormDeed.ts";
 import type { Norm } from "../../api/types/Norm.ts";
 import type { OwnObject } from "../../api/types/OwnObject.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
@@ -138,6 +140,17 @@ const normsOf = (tenant: string, api: ReturnType<typeof useTenant>["api"]) => ({
 export function useNorms() {
   const { tenant, api } = useTenant();
   return useQuery(normsOf(tenant.id, api));
+}
+
+/** What can be done with each norm of the tenant. */
+export function useNormActions() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "norms", "actions"],
+    queryFn: () => api<Action<NormDeed>[]>("GET", "/schemas/norms/all-actions"),
+    // Someone else may have started to change the settings.
+    staleTime: 0,
+  });
 }
 
 /** Every rule that refuses duplicates, by table. */
