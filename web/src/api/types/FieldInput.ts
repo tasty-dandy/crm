@@ -2,6 +2,7 @@
 import type { AcceptedFiles } from "./AcceptedFiles";
 import type { FieldFormat } from "./FieldFormat";
 import type { FieldType } from "./FieldType";
+import type { FormulaPiece } from "./FormulaPiece";
 import type { Labels } from "./Labels";
 import type { ValueListInput } from "./ValueListInput";
 import type { JsonValue } from "./serde_json/JsonValue";
@@ -55,6 +56,10 @@ guard?: string | null, search_guard?: string | null,
  * For a file: anything, up to ten megabytes, by default. See [`Field`].
  */
 accepts?: AcceptedFiles | null, max_size?: number | null, 
+/**
+ * For a field that is worked out from others. Typed by hand by default.
+ */
+formula?: Array<FormulaPiece>, 
 /**
  * For an object. A new empty structure by default.
  */

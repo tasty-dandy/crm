@@ -18,6 +18,7 @@ import {
 } from "../../ui/controls.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { Live } from "../schemas/formula/Live.tsx";
 import { WithChanges } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { withdrawnIn } from "../schemas/values.ts";
@@ -247,14 +248,16 @@ function Form<Key extends string, Detail extends AnyRecord>({
         <section className="card stack">
           <h2>{t.records.propertiesOf(tenant.name)}</h2>
           <OfRecord kind={kind}>
-            <ExtendedInput
-              fields={fields}
-              drafts={draft.extended}
-              onChange={(extended) => setDraft({ ...draft, extended })}
-              schemas={schemas}
-              error={save.error}
-              path="extended"
-            />
+            <Live target={targetOf(kind)} fields={fields} record={{ ...inputOf(kind, draft, fields, schemas), id }}>
+              <ExtendedInput
+                fields={fields}
+                drafts={draft.extended}
+                onChange={(extended) => setDraft({ ...draft, extended })}
+                schemas={schemas}
+                error={save.error}
+                path="extended"
+              />
+            </Live>
           </OfRecord>
         </section>
       )}

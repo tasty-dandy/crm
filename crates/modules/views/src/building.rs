@@ -483,6 +483,7 @@ fn field_of(one: &parameters::Parameter) -> Field {
         ParameterKind::Number => fields::Kind::Number,
         ParameterKind::Date => fields::Kind::Date,
         ParameterKind::Lines => fields::Kind::Group,
+        ParameterKind::Formula => fields::Kind::Any,
     };
     let choices = one.choices.iter().map(|choice| fields::Choice {
         key: choice.value.clone(),
@@ -541,6 +542,7 @@ fn parameter(
             ParameterKind::Number => FieldType::Number,
             ParameterKind::Date => FieldType::Date,
             ParameterKind::Lines => FieldType::Group,
+            ParameterKind::Formula => FieldType::Any,
         },
         multiple: is_several(one),
         required: one.required,

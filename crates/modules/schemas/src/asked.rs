@@ -19,7 +19,7 @@ use crate::menus::{Locks, ModuleAction, Told};
 use crate::modules::{self, Needable};
 use crate::reach::block_of;
 use crate::routes::Tables;
-use crate::{field_building, linked, lists, own, unseen};
+use crate::{field_building, formulas, linked, lists, own, unseen};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -41,6 +41,7 @@ pub fn routes() -> Router<Db> {
             get(new_specialization),
         )
         .merge(field_building::routes())
+        .merge(formulas::routes())
         .route("/new-list/form", get(new_list))
         .route("/lists/{list}/form", get(list))
 }

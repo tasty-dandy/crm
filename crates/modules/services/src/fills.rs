@@ -61,10 +61,11 @@ async fn find(tx: &mut TenantTx, target: &str) -> Result<ServiceFill> {
 
 /// Whether what a service gives can go in a property.
 fn takes(field: &Field) -> bool {
-    !matches!(
+    let is_simple = !matches!(
         field.field_type,
         FieldType::Link | FieldType::File | FieldType::Object
-    )
+    );
+    is_simple && !field.is_calculated()
 }
 
 pub async fn save(

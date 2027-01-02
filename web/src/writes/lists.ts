@@ -13,6 +13,10 @@ export const SCREEN_ONLY: Calls = {
   "core/Emails.tsx": ['POST "/emails/preview"'],
   "modules/imports/ImportSettings.tsx": ["POST `${IMPORTS}/read?${query}`"],
   "modules/records/specializations.tsx": ["POST `/schemas/specializations/${target}/active`"],
+  "modules/schemas/formula/queries.ts": [
+    "POST `/schemas/formulas/${target}/try`",
+    "POST `/schemas/formulas/${target}/results`",
+  ],
   "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
   "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
   "modules/schemas/objects/queries.ts": [

@@ -133,6 +133,7 @@ impl Board {
         let definition = target.table.definition(tx).await?;
         let active = definition.iter().flat_map(Definition::active_fields);
         // A group has no single value, and a file or a record is not in every environment.
+        let active = active.filter(|field| !field.is_calculated());
         fields.extend(active.filter_map(|field| {
             Some(Field {
                 key: format!("{EXTENDED}{}", field.key),

@@ -2,6 +2,7 @@
 import type { AcceptedFiles } from "./AcceptedFiles";
 import type { FieldFormat } from "./FieldFormat";
 import type { FieldType } from "./FieldType";
+import type { FormulaPiece } from "./FormulaPiece";
 import type { Labels } from "./Labels";
 import type { JsonValue } from "./serde_json/JsonValue";
 
@@ -102,4 +103,8 @@ search_guard: string | null,
 /**
  * What a file can be, and how large, in megabytes. None for anything else.
  */
-accepts: AcceptedFiles | null, max_size: number | null, nested_schema_id: string | null, position: number, archived_at: string | null, };
+accepts: AcceptedFiles | null, max_size: number | null, 
+/**
+ * What its value is worked out from, if nobody types it: see [`crate::calculated`].
+ */
+formula: Array<FormulaPiece> | null, nested_schema_id: string | null, position: number, archived_at: string | null, };

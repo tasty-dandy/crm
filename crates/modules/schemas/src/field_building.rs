@@ -9,7 +9,7 @@ use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::elements::{self, Element, Kind};
 use crm_kernel::http::{Json, Path, Query};
-use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterKind};
+use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterKind, When};
 use crm_kernel::structure::TableKind;
 use crm_kernel::{Context, Db, Error, Named, Permission, Reason as Common, Result, TenantTx};
 use serde::{Deserialize, Serialize};
@@ -21,9 +21,10 @@ use uuid::Uuid;
 use crate::agreeing::CONFIRMED;
 use crate::asked::{self, ActionForm, CHANGES, ENTRY, GENERAL, PRIVACY, ROWS};
 use crate::building::{LABELS, labels_told, texts};
+use crate::formula::Piece;
 use crate::menus::{AddedField, Locks, ModuleAction, Told};
 use crate::model::{
-    Field, FieldFormat, FieldInput, FieldType, FieldUpdate, file_rules, visible_characters,
+    Field, FieldFormat, FieldInput, FieldType, FieldUpdate, Settled, file_rules, visible_characters,
 };
 use crate::personal::{self, Personal};
 use crate::reach::block_of;
@@ -66,6 +67,12 @@ const ONLY_ONE: &str = "only_one";
 /// Told by whoever asks it while records have several.
 const ONLY_KNOWN: &str = "only_one.known";
 const ALWAYS_ONE: &str = "always_one";
+const FILLED_BY: &str = "filled_by";
+const BY_HAND: &str = "hand";
+const BY_FORMULA: &str = "formula";
+const FORMULA: &str = "formula";
+/// Told by whoever has the values typed by hand replaced.
+const FORMULA_KNOWN: &str = "formula.known";
 pub const AFTER: &str = "after";
 /// Before all the others. Not the key of a field.
 const FIRST: &str = "-first";
@@ -513,6 +520,50 @@ const EXAMPLE: Names = Names::new(
     "Beispiel: Umsatz",
     "Esempio: Fatturato",
 );
+const FILLED: Names = Names::new(
+    "Se remplit",
+    "Filled in",
+    "Se rellena",
+    "Wird ausgefüllt",
+    "Si compila",
+);
+const BY_HAND_NAMES: Names = Names::new("À la main", "By hand", "A mano", "Von Hand", "A mano");
+const BY_FORMULA_NAMES: Names = Names::new(
+    "Avec les champs de la fiche",
+    "With the fields of the record",
+    "Con los campos de la ficha",
+    "Mit den Feldern des Eintrags",
+    "Con i campi della scheda",
+);
+const BY_FORMULA_HELP: Names = Names::new(
+    "Le CRM calcule la valeur et la tient à jour. Personne ne peut l'écrire.",
+    "The CRM works out the value and keeps it up to date. Nobody can type it.",
+    "El CRM calcula el valor y lo mantiene al día. Nadie puede escribirlo.",
+    "Das CRM berechnet den Wert und hält ihn aktuell. Niemand kann ihn eingeben.",
+    "Il CRM calcola il valore e lo tiene aggiornato. Nessuno può scriverlo.",
+);
+const FORMULA_NAMES: Names = Names::new(
+    "Le calcul",
+    "The calculation",
+    "El cálculo",
+    "Die Berechnung",
+    "Il calcolo",
+);
+/// Only for programs, as [`HOW_TO`].
+const FORMULA_HOW: Names = Names::new(
+    "Une suite de morceaux : {\"kind\":\"field\",\"key\":\"extended.quantity\"}, {\"kind\":\"sign\",\"sign\":\"times\"}, {\"kind\":\"number\",\"value\":\"2\"}. Un refus dit quel morceau ne va pas.",
+    "A sequence of pieces: {\"kind\":\"field\",\"key\":\"extended.quantity\"}, {\"kind\":\"sign\",\"sign\":\"times\"}, {\"kind\":\"number\",\"value\":\"2\"}. A refusal tells which piece is wrong.",
+    "Una serie de piezas: {\"kind\":\"field\",\"key\":\"extended.quantity\"}, {\"kind\":\"sign\",\"sign\":\"times\"}, {\"kind\":\"number\",\"value\":\"2\"}. Un rechazo indica qué pieza falla.",
+    "Eine Folge von Teilen: {\"kind\":\"field\",\"key\":\"extended.quantity\"}, {\"kind\":\"sign\",\"sign\":\"times\"}, {\"kind\":\"number\",\"value\":\"2\"}. Eine Ablehnung nennt das falsche Teil.",
+    "Una serie di pezzi: {\"kind\":\"field\",\"key\":\"extended.quantity\"}, {\"kind\":\"sign\",\"sign\":\"times\"}, {\"kind\":\"number\",\"value\":\"2\"}. Un rifiuto dice quale pezzo non va.",
+);
+const REPLACE_VALUES: Names = Names::new(
+    "Remplacer les valeurs déjà saisies par le résultat du calcul",
+    "Replace the values already typed with the result of the calculation",
+    "Sustituir los valores ya escritos por el resultado del cálculo",
+    "Bereits eingegebene Werte durch das Ergebnis der Berechnung ersetzen",
+    "Sostituire i valori già inseriti con il risultato del calcolo",
+);
 const LIST_NAMES: Names = Names::new("Liste", "List", "Lista", "Liste", "Elenco");
 const TO: Names = Names::new("Vers", "To", "Hacia", "Zielobjekt", "Verso");
 const PLACE: Names = Names::new("Place", "Place", "Posición", "Position", "Posizione");
@@ -870,6 +921,10 @@ pub async fn parameters_with(
             .choices(formats.map(format_choice).collect())
             .when(TYPE, &["text"]),
     );
+    let calculates = place.table.is_some() && !place.is_event && !is_group;
+    if calculates {
+        all.extend(calculated(known));
+    }
     let reached = reachable(tx, place, given, has).await?;
     all.push(
         Parameter::new(LIST, LIST_NAMES, GENERAL, Choice)
@@ -1001,7 +1056,55 @@ pub async fn parameters_with(
         };
         all.extend(approval(&roles, waiting));
     }
+    if calculates {
+        for one in all.iter_mut().filter(|one| is_for_typing(&one.key)) {
+            one.when.push(When {
+                key: FILLED_BY,
+                values: &[BY_HAND],
+            });
+        }
+    }
     Ok(all)
+}
+
+/// Who gives its value: someone, or the CRM from others.
+fn calculated(known: Option<&Known>) -> Vec<Parameter> {
+    let of = |one: Parameter| {
+        let one = one.required();
+        one.when(TYPE, &["text", "number", "date", "boolean"])
+    };
+    let choices = vec![
+        ParameterChoice::new(BY_HAND, BY_HAND_NAMES),
+        ParameterChoice::new(BY_FORMULA, BY_FORMULA_NAMES).help(BY_FORMULA_HELP),
+    ];
+    let filled = Parameter::new(FILLED_BY, FILLED, GENERAL, ParameterKind::Choice);
+    let formula = Parameter::new(FORMULA, FORMULA_NAMES, GENERAL, ParameterKind::Formula);
+    let mut all = vec![
+        of(filled.choices(choices)),
+        of(formula).when(FILLED_BY, &[BY_FORMULA]),
+    ];
+    if known.is_some_and(|known| known.used && !known.field.is_calculated()) {
+        let known = Parameter::new(FORMULA_KNOWN, REPLACE_VALUES, GENERAL, ParameterKind::Check);
+        all.push(of(known).when(FILLED_BY, &[BY_FORMULA]));
+    }
+    all
+}
+
+/// What is only asked of a value that someone types.
+fn is_for_typing(key: &str) -> bool {
+    let limits = LIMITS
+        .iter()
+        .any(|(kind, day)| [*kind, *day].contains(&key));
+    let others = [
+        REQUIRED,
+        MULTIPLE,
+        NORM,
+        NEEDS_APPROVAL,
+        ONLY_ONE,
+        ONLY_KNOWN,
+        ALWAYS_ONE,
+    ];
+    limits || others.contains(&key) || key.starts_with(APPROVERS)
 }
 
 /// Which members a field can name, and whether it shows them the record.
@@ -1237,6 +1340,12 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
         all.insert(PERSONAL.to_owned(), json!(personal));
     }
     all.insert(TYPE.to_owned(), json!(was));
+    let formula = now.and_then(|field| field.formula.as_ref());
+    let filled_by = formula.map_or(BY_HAND, |_| BY_FORMULA);
+    all.insert(FILLED_BY.to_owned(), json!(filled_by));
+    if let Some(formula) = formula {
+        all.insert(FORMULA.to_owned(), json!(formula));
+    }
     let before = place.before(now.map(|field| field.id));
     all.insert(AFTER.to_owned(), json!(before));
     let required = now.is_some_and(|field| field.required);
@@ -1336,6 +1445,7 @@ pub async fn form(
         one.help = match one.key.as_str() {
             TYPE => Some(HOW_TO.into()),
             LIST | TARGET => Some(WITHIN_REACH.into()),
+            FORMULA => Some(FORMULA_HOW.into()),
             _ => one.help.take(),
         };
     }
@@ -1419,6 +1529,16 @@ fn limit(values: &Given, kind: &str, key: &str) -> Result<Option<Value>> {
     }
 }
 
+/// What a field is worked out from.
+fn pieces(given: Option<&Value>) -> Result<Vec<Piece>> {
+    let given = given.cloned().unwrap_or_default();
+    match serde_json::from_value::<Vec<Piece>>(given) {
+        Ok(pieces) if !pieces.is_empty() => Ok(pieces),
+        Ok(_) => Err(Error::invalid(Common::Required).on(FORMULA)),
+        Err(_) => Err(Error::invalid(Reason::FormulaPieces).on(FORMULA)),
+    }
+}
+
 /// Changes a field, or adds it last, and returns its schema and its id.
 pub async fn write(
     tx: &mut TenantTx,
@@ -1428,6 +1548,21 @@ pub async fn write(
     of: Option<&Known>,
     values: &Given,
 ) -> Result<(Uuid, Uuid)> {
+    let formula = match text(values, FILLED_BY) {
+        Some(BY_FORMULA) => pieces(values.get(FORMULA))?,
+        _ => Vec::new(),
+    };
+    let waiting_changes = match formula.is_empty() {
+        true => read(values.get(approvals::SETTLED)),
+        // They would be replaced at once.
+        false => Some(Settled::Cancel),
+    };
+    let mut values = values.clone();
+    if !formula.is_empty() {
+        // What was said of a value that someone types no longer holds.
+        values.retain(|key, _| !is_for_typing(key));
+    }
+    let values = &values;
     let is = |name: &str| values.get(name) == Some(&json!(true));
     let said = |name: &str| text(values, name).map(str::to_owned);
     let [minimum, maximum] = LIMITS.map(|(kind, key)| limit(values, kind, key));
@@ -1491,6 +1626,7 @@ pub async fn write(
                 search_guard: said(SEARCH_GUARD),
                 accepts,
                 max_size,
+                formula: Some(formula),
                 position: field.position,
                 masked,
                 visible_characters: visible,
@@ -1501,8 +1637,10 @@ pub async fn write(
                 opens_record,
                 only_one,
                 always_one,
-                waiting_changes: read(values.get(approvals::SETTLED)),
-                confirmed: is(OPENS_KNOWN) || is(ONLY_KNOWN) || is(CONFIRMED),
+                waiting_changes,
+                confirmed: [OPENS_KNOWN, ONLY_KNOWN, FORMULA_KNOWN, CONFIRMED]
+                    .into_iter()
+                    .any(is),
             };
             store::update_field(tx, tables, field.schema_id, field.id, input).await?;
             (field.schema_id, field.id)
@@ -1534,6 +1672,7 @@ pub async fn write(
                 search_guard: said(SEARCH_GUARD),
                 accepts,
                 max_size,
+                formula,
                 nested_schema_id: None,
                 position: None,
                 masked,

@@ -14,17 +14,17 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::model::{
-    Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
-    check_file, check_format, check_link_guards, check_masked, check_multiple, check_norm,
-    check_visible, file_rules, visible_characters,
+    Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_calculated,
+    check_choice, check_file, check_format, check_link_guards, check_masked, check_multiple,
+    check_norm, check_visible, file_rules, visible_characters,
 };
 use crate::named::People;
 use crate::one::{self, One};
 use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::structure::{self, Place, Properties};
 use crate::{
-    Definition, Reason, Table, approvals, business, duplicates, links, lists, modules, named,
-    norms, objects, reach, reference,
+    Definition, Reason, Table, approvals, business, calculated, duplicates, links, lists, modules,
+    named, norms, objects, reach, reference,
 };
 
 /// The schema extending a type of record, if the tenant defined one.
@@ -370,9 +370,11 @@ pub async fn add_field(
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
               column_name, norm, minimum, maximum, target, guard, search_guard,
               format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
-              among_team, opens_record, accepts, max_size, only_one, always_one, position)
+              among_team, opens_record, accepts, max_size, only_one, always_one, formula,
+              position)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
              $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+             $31,
              COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
@@ -408,13 +410,35 @@ pub async fn add_field(
     .bind(max_size)
     .bind(one.only)
     .bind(one.always)
+    .bind((!input.formula.is_empty()).then_some(Json(&input.formula)))
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
     restructure(tx, tables, &before).await?;
     modules::check_reach(tx).await?;
+    let field = check_formula(tx, own_target.as_deref(), field).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
+}
+
+/// Refuses a formula that does not hold. What it gives is as personal as what it reads.
+/// `target`: the table that has the field right in it, if one does.
+async fn check_formula(tx: &mut TenantTx, target: Option<&str>, field: Field) -> Result<Field> {
+    if !field.is_calculated() {
+        return Ok(field);
+    }
+    let Some(target) = target.filter(|target| !business::is_event(Some(target))) else {
+        return Err(Error::invalid(Reason::FormulaNotHere).on("formula"));
+    };
+    let personal = calculated::check_field(tx, target, &field).await?;
+    if personal != field.personal {
+        sqlx::query("UPDATE schemas.fields SET personal = $2 WHERE id = $1")
+            .bind(field.id)
+            .bind(personal)
+            .execute(tx.conn())
+            .await?;
+    }
+    Ok(Field { personal, ..field })
 }
 
 /// What is told of the values of a field.
@@ -1048,6 +1072,27 @@ pub async fn update_field(
         let table = lock(tx, tables, schema_id).await?;
         check_labels(tx, table, schema_id, &changed, Some(id)).await?;
     }
+    let formula = match input.formula {
+        Some(formula) => Some(formula).filter(|formula| !formula.is_empty()),
+        None => before.formula.clone(),
+    };
+    if formula.is_some() {
+        check_calculated(
+            field_type,
+            [
+                (input.multiple, "multiple"),
+                (input.required, "required"),
+                (
+                    input.needs_approval.unwrap_or(before.needs_approval),
+                    "needs_approval",
+                ),
+                (input.only_one.unwrap_or(before.only_one), "only_one"),
+                (norm.is_some(), "norm"),
+                (minimum.is_some(), "minimum"),
+                (maximum.is_some(), "maximum"),
+            ],
+        )?;
+    }
     let now = match kind {
         Some(kind) => change_kind(tx, tables, &properties, before, kind, input.new_list).await?,
         None => before.clone(),
@@ -1110,6 +1155,21 @@ pub async fn update_field(
             return Err(Error::conflict(Reason::SeveralTicked { count }).on("only_one"));
         }
     }
+    if let Some(target) = target.as_deref()
+        && formula.is_some()
+        && !before.is_calculated()
+        && !input.confirmed
+    {
+        let after = Field {
+            formula: formula.clone(),
+            ..now.clone()
+        };
+        calculated::check_field(tx, target, &after).await?;
+        let count = calculated::replaced(tx, target, &after).await?;
+        if count > 0 {
+            return Err(Error::conflict(Reason::ValuesReplaced { count }).on("formula"));
+        }
+    }
     check_link_guards(field_type, &input.guard, &input.search_guard)?;
     if let Some(target) = &now.target {
         links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
@@ -1128,7 +1188,8 @@ pub async fn update_field(
              guard = $13, search_guard = $14, format = $15, personal = $16,
              masked = $17, visible_characters = $18, seen_by = $19,
              needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23,
-             accepts = $24, max_size = $25, only_one = $26, always_one = $27
+             accepts = $24, max_size = $25, only_one = $26, always_one = $27,
+             formula = $28
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -1158,6 +1219,7 @@ pub async fn update_field(
     .bind(max_size)
     .bind(one.only)
     .bind(one.always)
+    .bind(formula.as_ref().map(Json))
     .fetch_one(tx.conn())
     .await?;
     if input.multiple && !before.multiple {
@@ -1170,6 +1232,7 @@ pub async fn update_field(
     if !before.keeps_values(&field) {
         modules::check_reach(tx).await?;
     }
+    let field = check_formula(tx, target.as_deref(), field).await?;
     events::record(tx, objects::FIELD_UPDATED, schema_id).await?;
     Ok(field)
 }

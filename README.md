@@ -798,6 +798,26 @@ Un champ peut contenir des photos ou des documents. Dans sa grille : `accepts` (
 - **À l'écran** : la première image d'un champ « images seulement » sert d'image à la fiche. Une image ou un PDF s'ouvre sur place, le reste se télécharge (`web/src/modules/schemas/files/`).
 - **Pas dans** un groupe de champs, ni dans un évènement.
 
+### Champs calculés
+
+Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons.
+
+`formula` est la liste des morceaux du calcul, dans l'ordre où on les lit (`crates/modules/schemas/src/formula.rs`). Sans ce champ dans une modification, le calcul reste ; `[]` rend le champ à la saisie, avec ses dernières valeurs.
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/formulas/{table}` | Ce qu'un calcul peut lire là : champs, liens vers une fiche, guards |
+| `POST /api/schemas/formulas/{table}/try` | L'essai sur de vraies fiches, sans rien enregistrer |
+| `POST /api/schemas/formulas/{table}/results` | Les résultats pendant une saisie |
+
+- **Le résultat est dans la colonne du champ** : il se lit, se filtre et s'exporte comme un autre, et sert dans un guard ou une règle de dédoublonnage. Il est le même pour tout le monde.
+- **La base calcule** (`calculated.rs`), avec des nombres exacts. Une valeur qui manque donne un résultat vide, sauf « Vide vaut zéro ». Diviser par zéro donne vide.
+- **Quand** : à l'enregistrement de la fiche. Ce qui dépend d'une autre fiche suit en arrière-plan, comme toutes les fiches quand le calcul change ou, avec « aujourd'hui », chaque nuit. Ce qui reste à faire attend dans `schemas.to_compute`.
+- **Personne ne l'écrit** (`calculated`) : ni l'API, ni un import, ni un preset, ni un workflow. Renvoyer la valeur lue est accepté.
+- **Refusés** : un calcul qui dépend de lui-même (le refus montre le chemin), un guard qui dépend de la personne connectée, et supprimer un champ dont un calcul se sert.
+- **Donnée personnelle** : un tel champ ne sert que dans les calculs de sa propre fiche. Un champ masqué peut servir, et l'écran prévient que le résultat peut le laisser deviner.
+- **Limites** : une fiche ne lit pas les champs de ses spécialisations, mais l'inverse est possible. Pas dans un groupe de champs, ni dans un évènement.
+
 ### Champs qui désignent des personnes
 
 Un champ « Lien » peut mener à un membre de l'entreprise (`"target": "user"`) ou à une équipe (`"target": "team"`), avec une ou plusieurs réponses. Il a deux réglages : `among_team`, la seule équipe dont les personnes sont proposées, et `opens_record` : « Ces personnes voient la fiche ».

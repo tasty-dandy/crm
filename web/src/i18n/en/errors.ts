@@ -7,6 +7,7 @@ import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import formulas from "./formulas.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -482,6 +483,22 @@ export const reasons: ReasonTexts = {
   not_approver: "Your role does not allow you to approve this change.",
   change_decided: "This change is no longer waiting: someone has already answered.",
   own_change_alone: "You are the only person in the company: confirm that you approve your own change.",
+  calculated: "This field is calculated: it cannot be typed by hand.",
+  not_with_formula: "This setting does not go with a calculated field.",
+  formula_not_here: "Only a field placed directly in a record or a linked table can be calculated.",
+  formula_pieces: "This calculation cannot be read. Build it with the buttons.",
+  formula_sign_missing: "A sign is missing between two values.",
+  formula_value_missing: "A value is missing.",
+  formula_parenthesis: "A parenthesis is not opened or not closed.",
+  formula_too_deep: "Too many calculations inside one another.",
+  formula_not_numbers: ({ left, right }) => `Only numbers can be added, subtracted, multiplied and divided. Here: ${formulas.kinds[left]} and ${formulas.kinds[right]}.`,
+  formula_kind: ({ expected, found }) => `This takes ${formulas.kinds[expected]}, not ${formulas.kinds[found]}.`,
+  formula_result: ({ expected, found }) => `The calculation gives ${formulas.kinds[found]}, but the field expects ${formulas.kinds[expected]}.`,
+  formula_guard_personal: "This guard depends on who is signed in, but the result is the same for everyone.",
+  formula_loop: ({ path }) => `This calculation depends on itself: ${path.map(named).join(" → ")}.`,
+  formula_personal: ({ field }) => `The field “${named(field)}” tells who someone is: it can only be used in the calculations of its own record.`,
+  formula_broken: ({ field, why }) => `The calculation of “${named(field)}” would no longer work: ${why}`,
+  values_replaced: ({ count }) => plural(count, "value typed by hand would be replaced: to be confirmed.", "values typed by hand would be replaced: to be confirmed."),
   not_maskable: "Only a text field added to a record, with a single value, can be masked.",
   masked_in_reference: "A masked field cannot be in reference data.",
   unmasking: "The values of this field will no longer be masked: to be confirmed.",
