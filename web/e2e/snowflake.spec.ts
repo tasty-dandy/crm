@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { expect, PASSWORD, test } from "./company.ts";
 import { startEmpty } from "./server.ts";
 
-const ADDRESS = "127.0.0.1:3191";
+const ADDRESS = "127.0.0.1:3222";
 const SITE = `http://${ADDRESS}`;
 const GAELLE = "gaelle@crm.test";
 
