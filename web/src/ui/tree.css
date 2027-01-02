@@ -16,12 +16,6 @@
 .tree-choice ul:empty {
   display: none;
 }
-/* The buttons below stay in sight. */
-dialog .tree-choice ul {
-  max-height: min(300px, 38vh);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
 .tree-choice li {
   display: flex;
   align-items: center;
@@ -72,4 +66,67 @@ dialog .tree-choice ul {
   color: inherit;
   font-weight: 600;
   text-decoration: underline;
+}
+
+/* Folded under its field. */
+.tree-select {
+  position: relative;
+}
+.tree-select > input {
+  padding-right: 42px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.tree-select > input[aria-expanded="true"] {
+  cursor: text;
+}
+.tree-select > .icon {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.tree-panel {
+  position: fixed;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgb(21 27 46 / 18%);
+  outline: none;
+  overflow: hidden;
+}
+.tree-panel ul {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: none;
+  padding: 6px;
+}
+.tree-panel output {
+  padding: 12px 16px;
+  color: var(--muted);
+}
+.tree-foot {
+  flex: none;
+  padding: 6px;
+  border-top: 1px solid var(--line);
+}
+.tree-foot button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+.tree-foot button:hover {
+  background: var(--page);
 }
