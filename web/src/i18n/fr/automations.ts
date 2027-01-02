@@ -8,11 +8,9 @@ export default {
   none: "Aucun automatisme.",
   intro: "Un automatisme enchaîne des services : créer une fiche, envoyer un message, remplir un champ. Chaque case en lance un, et ses flèches disent ce qui vient ensuite.",
   create: "Nouvel automatisme",
-  submit: "Créer l'automatisme",
   kind: (module: string) => `Automatisme du module « ${module} »`,
   created: "L'automatisme est créé.",
   saved: "Modifications enregistrées.",
-  delete: "Supprimer l'automatisme",
   deleteHelp: "Il disparaît de ce module, avec toutes ses cases.",
 
   about: "Porte sur",

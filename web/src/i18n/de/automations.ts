@@ -9,11 +9,9 @@ const automations: Texts["automations"] = {
   none: "Keine Automatisierung.",
   intro: "Eine Automatisierung verkettet Dienste: einen Eintrag erstellen, eine Nachricht senden, ein Feld ausfüllen. Jedes Kästchen ruft einen auf, und seine Pfeile sagen, was danach kommt.",
   create: "Neue Automatisierung",
-  submit: "Automatisierung erstellen",
   kind: (module) => `Automatisierung des Moduls „${module}“`,
   created: "Die Automatisierung ist erstellt.",
   saved: "Änderungen gespeichert.",
-  delete: "Automatisierung löschen",
   deleteHelp: "Sie verschwindet mit allen Kästchen aus diesem Modul.",
 
   about: "Betrifft",

@@ -9,11 +9,9 @@ const automations: Texts["automations"] = {
   none: "Nessun automatismo.",
   intro: "Un automatismo concatena servizi: creare una scheda, inviare un messaggio, compilare un campo. Ogni casella ne lancia uno, e le sue frecce dicono che cosa viene dopo.",
   create: "Nuovo automatismo",
-  submit: "Crea l'automatismo",
   kind: (module) => `Automatismo del modulo «${module}»`,
   created: "L'automatismo è creato.",
   saved: "Modifiche salvate.",
-  delete: "Elimina l'automatismo",
   deleteHelp: "Scompare da questo modulo, con tutte le sue caselle.",
 
   about: "Riguarda",

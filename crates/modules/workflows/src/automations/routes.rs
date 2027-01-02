@@ -2,12 +2,14 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
+use crm_kernel::actions::Action;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Permission, Result};
 use crm_services::{Field, Given, Offer};
 use serde::Deserialize;
 use uuid::Uuid;
 
+use super::building::{self, AutomationDeed};
 use super::running;
 use super::shown::{self, Runs};
 use super::store::{self, Automation, AutomationInput, AutomationUpdate};
@@ -16,6 +18,7 @@ use super::store::{self, Automation, AutomationInput, AutomationUpdate};
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/module-automations", get(list))
+        .route("/module-automations/actions", get(actions))
         .route("/module-automations/{module}", post(create))
         .route(
             "/module-automations/{module}/{key}",
@@ -31,6 +34,12 @@ pub fn routes() -> Router<Db> {
 async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Automation>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(store::all(&mut tx).await?))
+}
+
+/// What can be done with them, for the screens.
+async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<AutomationDeed>>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(building::actions(&mut tx).await?))
 }
 
 async fn create(

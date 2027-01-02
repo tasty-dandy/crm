@@ -67,6 +67,13 @@ fn text_of(reason: &str) -> Option<Names> {
             "Dieses Modul benötigt „{module}“ nicht. Fügen Sie es zuerst mit „Modul ändern“ unter „Benötigt“ hinzu.",
             "Questo modulo non ha bisogno di «{module}». Lo aggiunga prima con «Modifica il modulo», in «Ha bisogno di».",
         ),
+        "box_missing" => Names::new(
+            "Il faut au moins une case.",
+            "At least one box is needed.",
+            "Hace falta al menos una casilla.",
+            "Mindestens ein Kästchen ist nötig.",
+            "Serve almeno una casella.",
+        ),
         "other_batch_open" => Names::new(
             "Les réglages sont déjà en cours de modification dans « {environment} ». Terminez d'abord là-bas.",
             "The settings are already being changed in “{environment}”. Finish there first.",
