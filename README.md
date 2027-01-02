@@ -1849,7 +1849,7 @@ Chaque nuit, le CRM sauvegarde toutes les entreprises et la base système, penda
 
 - **Au départ** : à 2 h, heure de Paris, gardées 30 jours. La dernière sauvegarde d'une entreprise n'est jamais effacée, même trop vieille. Si le CRM était arrêté à cette heure-là, il sauvegarde en redémarrant.
 - **Une entreprise qui échoue** n'arrête pas les autres. L'écran dit laquelle et pourquoi, et le CRM réessaie chaque heure.
-- **Le second emplacement** est un stockage en ligne au format S3. Chaque sauvegarde y part aussi, puis y est effacée en même temps que sur la machine. S'il ne répond pas, elles attendent et partent plus tard. Il en faut un par CRM : un espace déjà utilisé par un autre est refusé. Quand on en change, les sauvegardes encore sur la machine partent vers le nouveau ; celles de l'ancien y restent, à effacer chez l'hébergeur.
+- **Le second emplacement** est un stockage en ligne au format S3. Chaque sauvegarde y part aussi, puis y est effacée en même temps que sur la machine. S'il ne répond pas, ou si le CRM ne sait plus lire son secret, elles sont quand même faites sur la machine, base système comprise. L'écran dit pourquoi, et elles partent dès que c'est réparé. Il en faut un par CRM : un espace déjà utilisé par un autre est refusé. Quand on en change, les sauvegardes encore sur la machine partent vers le nouveau ; celles de l'ancien y restent, à effacer chez l'hébergeur.
 - **Elles ne sont pas chiffrées par le CRM** et contiennent de vraies données personnelles : choisir un espace privé, dans un pays qui convient, et activer le chiffrement chez l'hébergeur. Elles ne se téléchargent jamais depuis le CRM.
 - **`CRM_SECRET_KEY` n'est dans aucune sauvegarde.** En garder une copie ailleurs : sans elle, il faudra saisir de nouveau les mots de passe et les clés des services reliés.
 
@@ -1890,23 +1890,10 @@ Si l'ancienne machine marche encore, y arrêter le CRM d'abord : les deux écrir
    ```bash
    docker compose up -d
    ```
-6. **Vérifier la clé.** La commande ne dit rien si `SECRET_KEY` n'est pas celle d'avant : les données reviennent, mais plus aucune sauvegarde ne part au second emplacement, et l'écran « Sauvegardes » reste vert. Deux minutes après le démarrage, cette commande ne doit rien afficher :
 
-   ```bash
-   docker compose logs --since 2m app | grep 'wrong key'
-   ```
+**Si la commande s'arrête**, elle dit la cause probable. La corriger et relancer la même commande.
 
-   Sinon, remettre la bonne clé dans `.env` et relancer `docker compose up -d`. Si elle est perdue, saisir de nouveau le secret du stockage dans « Administration › Sauvegardes », puis ceux des services reliés.
-
-Si la commande s'arrête sur une erreur, corriger la cause et la relancer :
-
-| Message | Cause |
-|---|---|
-| `service_key_refused` | L'identifiant ou le secret de la clé du stockage est faux |
-| `service_refuses, status = 404` | Le nom de l'espace est faux |
-| `service_silent` | L'adresse est fausse ou ne répond pas, ou le stockage est sur le réseau interne sans `--allow-private-network` |
-| `erreur interne` | Souvent : aucune sauvegarde de la base système dans cet espace |
-| `CRM_SECRET_KEY invalide` | La clé n'a pas 64 caractères hexadécimaux |
+**La clé est vérifiée** avant de remettre la première entreprise. Si `SECRET_KEY` n'est pas celle d'avant, la commande s'arrête : mettre la bonne dans `.env`, puis relancer. Si elle est vraiment perdue, ajouter `--secret-key-lost` : les données reviennent, et la commande donne la liste de ce qu'il faut saisir de nouveau, à commencer par le secret du second emplacement. Une entreprise placée sur un autre serveur de bases attend alors que le mot de passe de ce serveur soit saisi de nouveau.
 
 Chacun se reconnecte comme avant et retrouve les données de la dernière nuit. Les copies d'environnement sont perdues, mais leurs versions restent. **Une personne anonymisée depuis cette nuit-là est à anonymiser de nouveau** : la base système vient de la même nuit et ne le sait pas.
 
