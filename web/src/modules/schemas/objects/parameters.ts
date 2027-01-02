@@ -10,7 +10,12 @@ import type { Group, Property, Value } from "../../../property-grid/index.ts";
 
 /** Whether it is asked, with these values for the others. */
 export const isAsked = ({ when }: Parameter, values: Record<string, Value>) =>
-  when.every((one) => one.values.includes(String(values[one.key])));
+  when.every((one) => {
+    const value = values[one.key];
+    // Nothing is no other value.
+    if (one.except && (value === undefined || value === null || value === "")) return false;
+    return one.values.includes(String(value)) !== one.except;
+  });
 
 /** `locked`: nothing can be changed, and nothing tells how to. `value`: the one shown. */
 export function propertyOf(one: Parameter, locked = false, value?: Value): Property {

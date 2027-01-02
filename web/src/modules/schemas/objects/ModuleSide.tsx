@@ -92,6 +92,7 @@ export function ModuleSide({ structure, modules, module, archived, object, curre
                 <ItsAutomations module={own} />
               </>
             )}
+            {own === null && <ItsServices module={null} />}
             <ItsEvents module={module} own={own !== null} />
           </Group>
         </>

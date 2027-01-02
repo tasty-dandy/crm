@@ -37,12 +37,16 @@ function primaryChange({ before, after }: { before?: Values; after?: Values }): 
   return [columnNames(ADDRESSES, ["is_primary"]).is_primary + t.common.colon + text];
 }
 
+/** Whether a service now knows an address: one that is new or withdrawn says nothing of it. */
+const verifiedChange = ({ before, after }: { before?: Values; after?: Values }): string[] =>
+  before && !before.is_verified && after?.is_verified ? [t.accounts.checking.verified] : [];
+
 /** An event of the history of an account, in plain words. */
 export function describe(event: Event, words: Words<AccountField>, names: Names): Line {
   const address = (verb: string): Line => {
     const { about, others, event: own } = aboutOne(event, ADDRESSES, words, ["is_primary"]);
     const told = ({ kind, city }: Values) => `${names.addressType(String(kind))}, ${String(city)}`;
-    const details = about ? [told((about.after ?? about.before)!), ...primaryChange(about)] : [];
+    const details = about ? [told((about.after ?? about.before)!), ...primaryChange(about), ...verifiedChange(about)] : [];
     details.push(...addedChanges(own, ADDRESSES, words));
     // The main address so far, when another one takes its place.
     const replaced = others.find(({ before, after }) => before?.is_primary && after && !after.is_primary);

@@ -123,6 +123,29 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+/* Also used beside the grid: its colour does not come from .pg. */
+.pg-required {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--pg-accent, #2350c9);
+  box-shadow: 0 0 0 3px var(--pg-accent-soft, #e1e9fb);
+  vertical-align: middle;
+  transition:
+    opacity 0.25s,
+    box-shadow 0.25s;
+}
+.pg-required.pg-filled {
+  box-shadow: none;
+  opacity: 0.35;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pg-required {
+    transition: none;
+  }
+}
 .pg-value {
   padding: 6px 12px 6px 10px;
   border-left: 1px solid var(--line);

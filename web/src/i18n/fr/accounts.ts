@@ -62,6 +62,20 @@ export default {
   replacesPrimary: (which: string) => `Elle prendra la place de « ${which} ».`,
   /** After an address, in the history. */
   notPrimary: (which: string) => `${which} n'est plus l'adresse principale`,
+  /** What a service says of an address. */
+  checking: {
+    check: "Valider l'adresse",
+    verified: "Adresse reconnue.",
+    unknown: "Adresse non reconnue. Vérifiez-la, ou enregistrez-la telle quelle.",
+    noNumber: "La rue existe, mais pas ce numéro. Vérifiez-le, ou enregistrez tel quel.",
+    numberUnknown: "numéro inconnu",
+    choose: "Choisissez la bonne adresse dans la liste, ou enregistrez la vôtre telle quelle.",
+    saveAnyway: "Vous pouvez enregistrer l'adresse telle quelle.",
+    source: (name: string) => `Source : ${name}`,
+    unverified: "Non vérifiée",
+    checkIt: "Vérifier",
+    checkThis: (line: string) => `Vérifier l'adresse ${line}`,
+  },
   saveAddress: "Enregistrer l'adresse",
   removingAddress: "Retirer cette adresse ?",
   addressAdded: "a ajouté une adresse",

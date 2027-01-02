@@ -8,7 +8,7 @@ import { expected } from "./expected.ts";
 import { FilesInput } from "./files/FilesInput.tsx";
 import { CalculatedField } from "./formula/Live.tsx";
 import { isCalculated } from "./formula/pieces.ts";
-import { LinkInput } from "./LinkInput.tsx";
+import { LinkInput, LinksInput } from "./LinkInput.tsx";
 import { MaskedRow } from "./Masked.tsx";
 import { isMask, MaskedInput } from "./MaskedInput.tsx";
 import { PeopleInput, peopleHelp } from "./People.tsx";
@@ -107,6 +107,9 @@ function Property({ field: whole, draft, onChange, path, ...common }: PropertyPr
   if (field.type === "link" && leadsToPeople(field)) {
     return <People {...common} field={field} draft={draft} onChange={onChange} path={path} />;
   }
+  if (field.type === "link") {
+    return <Records {...common} field={field} draft={draft} onChange={onChange} path={path} />;
+  }
   const items = Array.isArray(draft) ? draft : [];
   const replace = (index: number, item: Draft) =>
     onChange(items.map((current, i) => (i === index ? item : current)));
@@ -166,6 +169,16 @@ function People({ field, draft, onChange, path, schemas, error }: PropertyProps)
     <Group field={field} problem={problem ?? null}>
       <PeopleInput {...{ field, label: named(field.labels), chosen, onChange, schemas }} />
       {help && <span className="muted">{help}</span>}
+    </Group>
+  );
+}
+
+/** Several records. */
+function Records({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+  const { chosen, problem } = chosenIn({ draft, path, error });
+  return (
+    <Group field={field} problem={problem ?? null}>
+      <LinksInput {...{ field, label: named(field.labels), chosen, onChange, schemas }} />
     </Group>
   );
 }

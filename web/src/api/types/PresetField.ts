@@ -7,4 +7,8 @@ export type PresetField = { key: string, names: Names, kind: PresetFieldKind,
 /**
  * Key of the list of its values.
  */
-list: string | null, choices: Array<PresetChoice>, };
+list: string | null, choices: Array<PresetChoice>, 
+/**
+ * Only for what a service finds: no preset gives it.
+ */
+found: boolean, };

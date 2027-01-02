@@ -486,6 +486,7 @@ pub async fn create(
     let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
     let target = fillable::find(&tx.records().await?, tables, &input.target);
+    let target = target.map(Target::for_presets);
     let target = target.ok_or_else(|| Error::invalid(Reason::UnknownPresetObject).on("target"))?;
     check_labels(tx, &input.target, &labels, None).await?;
     let (fields, extended) =
@@ -517,6 +518,7 @@ pub async fn update(
     let labels = input.labels.validated("labels", language)?;
     let before = get(tx, id).await?.preset;
     let target = fillable::find(&tx.records().await?, tables, &before.target);
+    let target = target.map(Target::for_presets);
     let target = target.ok_or_else(|| Error::conflict(Reason::UnknownPresetObject))?;
     check_labels(tx, &before.target, &labels, Some(id)).await?;
     let (fields, extended) = checked(

@@ -10,7 +10,7 @@ import { ContactPage } from "./ContactPage.tsx";
 import { EditContact } from "./EditContact.tsx";
 import { CONTACTS } from "./kind.ts";
 import { NewContact } from "./NewContact.tsx";
-import { supplied } from "./supplied.tsx";
+import { supplied, Told } from "./supplied.tsx";
 
 /** The people of the client companies. */
 export const contacts: ScreenModule = {
@@ -35,4 +35,5 @@ export const contacts: ScreenModule = {
     phone_type: { icon: "phone", color: "green", ...addressesOfList("contact", "contacts.phone_types") },
   },
   supplied: { "contacts.contacts": AccountContacts, ...supplied },
+  told: { contact: Told },
 };

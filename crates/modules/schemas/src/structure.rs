@@ -587,7 +587,8 @@ impl Steps {
                 self.tie(table, &of, &column);
             }
             self.added.push(format!("ALTER TABLE {table} {add};"));
-            if field.names().is_some() {
+            // What leads to a record is found from it.
+            if field.field_type == FieldType::Link {
                 self.added
                     .push(format!("CREATE INDEX ON {table} (\"{column}\");"));
             }
@@ -639,7 +640,7 @@ impl Steps {
             quoted(name),
             owners.join(", ")
         ));
-        if field.names().is_some() {
+        if field.field_type == FieldType::Link {
             self.added.push(format!("CREATE INDEX ON {name} (value);"));
         }
         if Storage::of(field) == Storage::Group {
@@ -797,11 +798,15 @@ pub fn inner_tables(table: &Table, settings: &SettingsState) -> Vec<Inner> {
                 continue;
             }
             let grouped = !holder.inner.is_empty();
+            // Nothing tells a copy which records the rows of a linked table lead to.
+            let stays = field.names().is_some()
+                || (field.field_type == FieldType::Link && table.owner.is_some());
             tables.extend(holder.table(field).map(|inner| Inner {
                 name: inner.name().to_owned(),
-                people: field.names().is_some(),
+                people: stays,
+                target: field.target.clone(),
                 free: grouped
-                    || field.names().is_some()
+                    || stays
                     || matches!(field.field_type, FieldType::Text | FieldType::Object),
             }));
         }
@@ -971,6 +976,7 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
         field.entry("approvers").or_insert(nobody);
         field.entry("among_team").or_insert(Value::Null);
         field.entry("opens_record").or_insert(false.into());
+        field.entry("tells_history").or_insert(false.into());
         field.entry("only_one").or_insert(false.into());
         field.entry("always_one").or_insert(false.into());
     }

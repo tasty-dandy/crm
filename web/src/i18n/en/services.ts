@@ -109,6 +109,7 @@ const services: Texts["services"] = {
     `${what} First time: ${when.charAt(0).toLowerCase()}${when.slice(1)}.`,
 
   fill: "Fill in with a service",
+  addressesLeave: "What is typed in an address is sent to a French public service (Géoplateforme, IGN), for France only. The name of the customer is never sent.",
   noService: "None",
   receivesNothing: "Receives nothing",
   plugOne: "Choose at least one field to fill in.",

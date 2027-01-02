@@ -5,24 +5,105 @@
 use std::collections::{HashMap, HashSet};
 
 use crm_kernel::culture::Labels;
+use crm_kernel::services::Caller;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Context, Error, Reason as Common, Result, SettingsState, TenantTx, events};
+use crm_kernel::{Context, Db, Error, Reason as Common, Result, SettingsState, TenantTx, events};
 use crm_presets::fillable::{self, Fillable, Kind};
 use crm_schemas::{Field, FieldType, Table};
 use serde_json::{Map, Value};
 use sqlx::types::Json;
 use uuid::Uuid;
 
+use crate::call::{self, Inputs};
 use crate::model::{
     Definition, FillInput, FillView, Filled, Found, Proposal, Service, ServiceFill,
 };
-use crate::{FILL, FILLS, Reason, SERVICE, objects, store};
+use crate::{FILL, FILLS, Reason, SERVICE, addresses, objects, store};
 
 /// In front of the key of a property.
 const EXTENDED: &str = "extended.";
 /// Kind of a property among what others use.
 const PROPERTY: &str = "schema.field";
+
+/// What can fill a table: the service of the CRM that finds addresses, or one of a module.
+#[derive(Clone, Debug)]
+pub enum Filler {
+    Addresses,
+    Outside(Box<Service>),
+}
+
+impl Filler {
+    /// The one with this full name among `services`.
+    fn among(services: &[Service], name: &str) -> Option<Self> {
+        if name == addresses::name() {
+            return Some(Self::Addresses);
+        }
+        let mut services = services.iter();
+        let service = services.find(|service| service.name() == name)?;
+        Some(Self::Outside(Box::new(service.clone())))
+    }
+
+    async fn named(tx: &mut TenantTx, name: &str) -> Result<Option<Self>> {
+        if name == addresses::name() {
+            return Ok(Some(Self::Addresses));
+        }
+        let service = store::named(tx, name).await?;
+        Ok(service.map(|service| Self::Outside(Box::new(service))))
+    }
+
+    fn suits_a_table(&self) -> bool {
+        match self {
+            Self::Addresses => true,
+            Self::Outside(service) => service.definition.suits_a_table(),
+        }
+    }
+
+    fn gives(&self, output: &str) -> bool {
+        match self {
+            Self::Addresses => addresses::GIVES.contains(&output),
+            Self::Outside(service) => service.definition.gives.iter().any(|one| one == output),
+        }
+    }
+
+    fn suits(&self, fill: &ServiceFill) -> bool {
+        self.suits_a_table() && fill.fields.iter().all(|one| self.gives(&one.output))
+    }
+
+    fn view(self, fill: ServiceFill) -> Option<FillView> {
+        Some(match self {
+            Self::Addresses => FillView {
+                fill,
+                labels: addresses::NAMES.into(),
+                input: addresses::INPUT.into(),
+                countries: addresses::COUNTRIES.map(str::to_owned).to_vec(),
+            },
+            Self::Outside(service) => FillView {
+                fill,
+                input: service.definition.inputs.first()?.labels.clone(),
+                labels: service.labels,
+                countries: Vec::new(),
+            },
+        })
+    }
+
+    /// Whoever asks has no transaction open.
+    pub async fn search(
+        &self,
+        db: &Db,
+        caller: &Caller,
+        ctx: &Context,
+        text: &str,
+    ) -> Result<Vec<Found>> {
+        let service = match self {
+            Self::Addresses => return Ok(addresses::search(caller, ctx, text).await?),
+            Self::Outside(service) => service,
+        };
+        let input = service.definition.inputs.first().ok_or(Error::NotFound)?;
+        let inputs = Inputs::from_iter([(input.key.clone(), text.trim().into())]);
+        call::call(db, caller, ctx, service, &inputs).await
+    }
+}
 
 /// Not those of what is archived, be it the table or the service.
 async fn all(tx: &mut TenantTx) -> Result<Vec<ServiceFill>> {
@@ -37,19 +118,8 @@ async fn all(tx: &mut TenantTx) -> Result<Vec<ServiceFill>> {
 
 /// For everyone: the screens that add something need them.
 pub async fn views(tx: &mut TenantTx) -> Result<Vec<FillView>> {
-    let services: HashMap<_, _> = store::all(tx)
-        .await?
-        .into_iter()
-        .map(|s| (s.name(), s))
-        .collect();
-    let view = |fill: ServiceFill| {
-        let service = services.get(&fill.service)?;
-        Some(FillView {
-            labels: service.labels.clone(),
-            input: service.definition.inputs.first()?.labels.clone(),
-            fill,
-        })
-    };
+    let services = store::all(tx).await?;
+    let view = |fill: ServiceFill| Filler::among(&services, &fill.service)?.view(fill);
     Ok(all(tx).await?.into_iter().filter_map(view).collect())
 }
 
@@ -78,9 +148,9 @@ pub async fn save(
     let tables = &crm_schemas::tables(tx, tables).await?;
     let known = fillable::find(&tx.records().await?, tables, target);
     let known = known.ok_or_else(|| Error::invalid(Reason::UnknownFillTarget).on("target"))?;
-    let service = store::named(tx, &input.service).await?;
+    let service = Filler::named(tx, &input.service).await?;
     let service = service.ok_or_else(|| Error::invalid(Reason::UnknownService).on("service"))?;
-    if !service.definition.suits_a_table() {
+    if !service.suits_a_table() {
         return Err(Error::invalid(Reason::ServiceUnsuited).on("service"));
     }
     store::check_reach(tx, target, &input.service).await?;
@@ -92,7 +162,7 @@ pub async fn save(
     let mut filled = HashSet::new();
     for Filled { output, field } in &input.fields {
         let on = |error: Error| error.on(format!("fields.{field}"));
-        if !service.definition.gives.contains(output) {
+        if !service.gives(output) {
             let key = output.clone();
             return Err(on(Error::invalid(Reason::UnknownOutput { key })));
         }
@@ -142,7 +212,7 @@ pub async fn usable(
     ctx: &Context,
     tables: &'static [Table],
     target: &str,
-) -> Result<(ServiceFill, Service)> {
+) -> Result<(ServiceFill, Filler)> {
     let fill = find(tx, target).await?;
     let tables = crm_schemas::tables(tx, tables).await?;
     let table = tables.into_iter().find(|table| table.target == target);
@@ -152,7 +222,7 @@ pub async fn usable(
     let record = records.find(|record| record.object.table == table.object);
     let write = record.and_then(|record| record.write);
     ctx.require(write.ok_or(Error::NotFound)?)?;
-    let service = store::named(tx, &fill.service).await?;
+    let service = Filler::named(tx, &fill.service).await?;
     Ok((fill, service.ok_or(Error::NotFound)?))
 }
 
@@ -179,7 +249,9 @@ pub async fn proposals(
             let Some(raw) = values.get(output) else {
                 continue;
             };
-            if !title.contains(&raw.as_str()) {
+            // Whether it exists and where it is do not tell it from the others.
+            let is_found = target.field(field).is_some_and(|field| field.found);
+            if !is_found && !title.contains(&raw.as_str()) {
                 title.push(raw);
             }
             if let Some(key) = field.strip_prefix(EXTENDED) {
@@ -208,6 +280,13 @@ pub async fn proposals(
             }
         }
         if !one.fields.is_empty() || !one.extended.is_empty() {
+            // A service that does not say whether it is sure found it all the same.
+            for field in &target.fields {
+                let is_told = fill.fields.iter().any(|one| one.field == field.key);
+                if field.found && field.kind == Kind::Boolean && !is_told {
+                    one.fields.insert(field.key.to_owned(), true.into());
+                }
+            }
             one.title = title.join(", ");
             proposals.push(one);
         }
@@ -356,10 +435,8 @@ pub async fn unsound(tx: &mut TenantTx, tables: &'static [Table]) -> Result<Vec<
     let services = store::all(tx).await?;
     let known = crm_schemas::tables(tx, tables).await?;
     fills.retain(|fill| {
-        let service = services
-            .iter()
-            .find(|service| service.name() == fill.service);
-        !service.is_some_and(|service| suits(fill, &service.definition))
+        let service = Filler::among(&services, &fill.service);
+        !service.is_some_and(|service| service.suits(fill))
             || !known.iter().any(|table| table.target == fill.target)
     });
     usages(tx, tables, fills).await
@@ -368,6 +445,16 @@ pub async fn unsound(tx: &mut TenantTx, tables: &'static [Table]) -> Result<Vec<
 fn kept(settings: &SettingsState) -> Result<Vec<ServiceFill>> {
     let rows = settings.get(FILLS).cloned().unwrap_or_default();
     Ok(serde_json::from_value(Value::Array(rows))?)
+}
+
+/// What the migration gave to every tenant: a version from before it says nothing of it.
+/// Since then, one without it does not want it.
+pub fn complete(settings: &mut SettingsState, from: i64) {
+    let fills = settings.entry(FILLS.to_owned()).or_default();
+    let has_one = fills.iter().any(|row| row["target"] == addresses::TABLE);
+    if from < addresses::SINCE && !has_one {
+        fills.push(addresses::fill());
+    }
 }
 
 /// The module of each one: that of its table or, on those of the base one, that of its
@@ -387,11 +474,9 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
     let services = store::kept(settings)?;
     let needs = crm_schemas::needs_in(settings)?;
     for fill in fills {
-        let service = services
-            .iter()
-            .find(|service| service.name() == fill.service);
+        let service = Filler::among(&services, &fill.service);
         let service = service.ok_or_else(|| Error::invalid(Reason::UnknownService))?;
-        if !suits(&fill, &service.definition) {
+        if !service.suits(&fill) {
             return Err(Error::invalid(Reason::ServiceUnsuited));
         }
         if let Some((by, module)) = crm_schemas::link(&fill.target, &fill.service) {
@@ -402,4 +487,26 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_version_from_before_the_addresses_has_their_service() {
+        let completed = |fills: Value, from: i64| {
+            let rows = fills.as_array().unwrap().clone();
+            let mut settings = SettingsState::from([(FILLS.to_owned(), rows)]);
+            complete(&mut settings, from);
+            json!(settings[FILLS])
+        };
+        assert_eq!(completed(json!([]), 5), json!([addresses::fill()]));
+        let own = json!([{ "target": addresses::TABLE, "service": "m_postal:find" }]);
+        assert_eq!(completed(own.clone(), 5), own);
+        // Since then, nobody wants it where it is not.
+        assert_eq!(completed(json!([]), addresses::SINCE), json!([]));
+    }
 }

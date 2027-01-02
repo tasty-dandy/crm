@@ -37,6 +37,19 @@ step() {
   "$@" 2>&1 | tee "$logs/$name.log" || failed+=("$name")
   echo "--- $name : $((SECONDS - start)) s"
 }
+# Les bases des tests du navigateur restent jusqu'à l'arrêt du serveur : jouées
+# d'un trait, elles remplissaient le disque. Chaque lot rend donc sa place.
+BROWSER_PARTS=4
+browser() {
+  local code=0 part
+  for ((part = 1; part <= BROWSER_PARTS; part++)); do
+    npm run e2e -- --shard="$part/$BROWSER_PARTS" || code=1
+    echo "Lot $part/$BROWSER_PARTS : il reste $(df --output=avail -m /src | tail -1) Mo avant nettoyage"
+    clean bases
+    rm -rf /tmp/crm-e2e-files
+  done
+  return "$code"
+}
 types_up_to_date() {
   git status --short web/src/api/types
   [ -z "$(git status --porcelain web/src/api/types)" ]
@@ -71,10 +84,9 @@ step "build écrans" npm run build
 cd ..
 step "programme" cargo build --locked
 cd web || exit 1
-step "navigateur" npm run e2e
+step "navigateur" browser
 kill "$cleaner"
 echo "Place libre au plus bas : $(cat "$lowest") Mo"
-clean bases
 clean compilation
 df -h /src
 

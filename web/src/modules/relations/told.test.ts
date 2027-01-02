@@ -19,7 +19,7 @@ const event = (kind: string, action: string): Event => ({
   connection: null,
   origin: null,
   origin_name: null,
-  brought: null,
+  brought: null, of: null,
   merged_with: null,
   kind,
   labels: null,

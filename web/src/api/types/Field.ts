@@ -61,6 +61,11 @@ among_team: string | null,
  */
 opens_record: boolean, 
 /**
+ * For a link to a record: the history of what it leads to is told with that of the record
+ * that has it. See [`crate::sources`].
+ */
+tells_history: boolean, 
+/**
  * For a yes or no of a linked table: a single row of each record has it at yes. See
  * [`crate::one`].
  */

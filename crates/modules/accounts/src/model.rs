@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
-use crm_kernel::Result;
 use crm_kernel::text::{optional, required};
+use crm_kernel::{Error, Reason as Common, Result};
 use crm_schemas::Specialization;
 use crm_schemas::formats::{Kind, Written};
 use serde::{Deserialize, Serialize};
@@ -152,6 +152,14 @@ pub struct Address {
     // The past ones from before this column do not have it.
     #[serde(default)]
     pub is_primary: bool,
+    /// It is as a service found it.
+    #[serde(default)]
+    pub is_verified: bool,
+    /// Where it is, if the service said it.
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
 }
 
 /// An address with the values of its custom properties.
@@ -184,7 +192,31 @@ impl ExtendedAddress {
     }
 }
 
+/// What a service said of an address: whether it is as it found it, and where it is then.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Checked {
+    pub is_verified: bool,
+    /// The latitude, then the longitude.
+    pub place: Option<(f64, f64)>,
+}
+
 impl Address {
+    fn checked(&self) -> Checked {
+        Checked {
+            is_verified: self.is_verified,
+            place: self.latitude.zip(self.longitude),
+        }
+    }
+
+    /// Whether it is written the same way: what it is for and its second line do not tell
+    /// where it is.
+    fn is_written_as(&self, input: &AddressInput, postal_code: Option<&str>) -> bool {
+        self.line1 == input.line1
+            && self.postal_code.as_deref() == postal_code
+            && self.city == input.city
+            && self.country == input.country
+    }
+
     /// Its postal code, with the country that tells how to write it.
     pub fn postal(&self) -> Written<'_> {
         Written {
@@ -209,6 +241,18 @@ pub struct AddressInput {
     /// The one that was the main one no longer is.
     #[serde(default)]
     pub is_primary: bool,
+    /// It is as a service found it. Without it, the address stays as it was, and is no longer
+    /// verified once it is written otherwise.
+    #[serde(default)]
+    #[ts(optional)]
+    pub is_verified: Option<bool>,
+    /// Where it is then. Only kept with `is_verified`, and with `longitude`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub longitude: Option<f64>,
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
@@ -219,7 +263,37 @@ pub struct AddressInput {
 }
 
 impl AddressInput {
+    /// What is known of it. `postal_code`: as it is written in the end. `before`: what it was.
+    pub fn checked(&self, postal_code: Option<&str>, before: Option<&Address>) -> Checked {
+        let same = before.is_none_or(|before| before.is_written_as(self, postal_code));
+        let before = before.map(Address::checked).unwrap_or_default();
+        match self.is_verified {
+            None if same => before,
+            Some(true) => {
+                let place = self.latitude.zip(self.longitude);
+                // Whoever read it and sends it back with another street has not checked it.
+                match !same && place.is_some() && place == before.place {
+                    true => Checked::default(),
+                    false => Checked {
+                        is_verified: true,
+                        place,
+                    },
+                }
+            }
+            _ => Checked::default(),
+        }
+    }
+
     pub fn validated(self) -> Result<Self> {
+        for (field, value, most) in [
+            ("latitude", self.latitude, 90),
+            ("longitude", self.longitude, 180),
+        ] {
+            if value.is_some_and(|value| value.abs() > f64::from(most)) {
+                let (min, max) = (-i64::from(most), i64::from(most));
+                return Err(Error::invalid(Common::OutOfRange { min, max }).on(field));
+            }
+        }
         Ok(Self {
             kind: self.kind,
             line1: required("line1", self.line1)?,
@@ -228,6 +302,9 @@ impl AddressInput {
             city: required("city", self.city)?,
             country: required("country", self.country)?.to_ascii_uppercase(),
             is_primary: self.is_primary,
+            is_verified: self.is_verified,
+            latitude: self.latitude,
+            longitude: self.longitude,
             extended: self.extended,
             specializations: self.specializations,
         })
@@ -246,5 +323,57 @@ mod tests {
                            "postal_code": null, "city": "Lyon", "country": "FR" });
         let address: Address = serde_json::from_value(past).unwrap();
         assert!(!address.is_primary);
+        assert_eq!(address.checked(), Checked::default());
+    }
+
+    #[test]
+    fn an_address_stays_verified_as_long_as_it_is_written_the_same_way() {
+        let there = json!({ "kind": "billing", "line1": "12 Rue X", "line2": null,
+                            "postal_code": "75001", "city": "Paris", "country": "FR" });
+        let with = |changes: Value| {
+            let mut all = there.clone();
+            all.as_object_mut()
+                .unwrap()
+                .extend(changes.as_object().unwrap().clone());
+            all
+        };
+        let found = json!({ "is_verified": true, "latitude": 48.86, "longitude": 2.33 });
+        let mut before = with(found.clone());
+        before["id"] = json!(Uuid::nil());
+        let before: Address = serde_json::from_value(before).unwrap();
+        let after = |changes: Value| {
+            let input: AddressInput = serde_json::from_value(with(changes)).unwrap();
+            input.checked(input.postal_code.as_deref(), Some(&before))
+        };
+        let there = Checked {
+            is_verified: true,
+            place: Some((48.86, 2.33)),
+        };
+        let none = Checked::default();
+        // Whoever says nothing of it.
+        assert_eq!(
+            after(json!({ "line2": "Bât. B", "kind": "delivery" })),
+            there
+        );
+        assert_eq!(after(json!({ "line1": "13 Rue X" })), none);
+        assert_eq!(after(json!({ "city": "Lyon" })), none);
+        // Whoever sends back what they read.
+        let again = |key: &str, value: &str| {
+            let mut all = found.clone();
+            all[key] = json!(value);
+            after(all)
+        };
+        assert_eq!(after(found.clone()), there);
+        assert_eq!(again("line1", "13 Rue X"), none);
+        // Another result of a service, and someone who withdraws it.
+        let other = json!({ "line1": "13 Rue X", "is_verified": true, "latitude": 48.9,
+                            "longitude": 2.33 });
+        assert_eq!(after(other).place, Some((48.9, 2.33)));
+        let without = json!({ "line1": "13 Rue X", "is_verified": true });
+        assert!(after(without).is_verified);
+        assert_eq!(
+            after(json!({ "is_verified": false, "latitude": 1.0 })),
+            none
+        );
     }
 }

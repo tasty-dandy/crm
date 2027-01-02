@@ -63,6 +63,20 @@ const accounts: Texts["accounts"] = {
   replacesPrimary: (which: string) => `It will take the place of “${which}”.`,
   /** After an address, in the history. */
   notPrimary: (which: string) => `${which} is no longer the main address`,
+  /** What a service says of an address. */
+  checking: {
+    check: "Validate the address",
+    verified: "Address recognised.",
+    unknown: "Address not recognised. Check it, or save it as it is.",
+    noNumber: "The street exists, but not this number. Check it, or save it as it is.",
+    numberUnknown: "unknown number",
+    choose: "Choose the right address in the list, or save yours as it is.",
+    saveAnyway: "You can save the address as it is.",
+    source: (name: string) => `Source: ${name}`,
+    unverified: "Not verified",
+    checkIt: "Check",
+    checkThis: (line: string) => `Check the address ${line}`,
+  },
   saveAddress: "Save the address",
   removingAddress: "Remove this address?",
   addressAdded: "added an address",

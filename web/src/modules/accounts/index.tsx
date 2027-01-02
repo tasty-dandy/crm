@@ -10,7 +10,7 @@ import { AccountPage } from "./AccountPage.tsx";
 import { EditAccount } from "./EditAccount.tsx";
 import { NewAccount } from "./NewAccount.tsx";
 import { ACCOUNTS } from "./kind.ts";
-import { supplied } from "./supplied.tsx";
+import { supplied, Told } from "./supplied.tsx";
 
 /** Client companies. */
 export const accounts: ScreenModule = {
@@ -38,4 +38,5 @@ export const accounts: ScreenModule = {
     legal_form: { icon: "building", color: "blue", ...addressesOfList("account", "accounts.legal_forms") },
   },
   supplied,
+  told: { account: Told },
 };

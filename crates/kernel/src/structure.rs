@@ -119,6 +119,8 @@ pub struct Shown {
     usual: Option<&'static str>,
     /// It tells who someone is. Tenants can say it of others, and never take this away.
     personal: bool,
+    /// It comes with what a service found: no preset gives it, and nobody is asked for it.
+    found: bool,
     /// For a [`FieldKind::Choice`]: what the column can have.
     pub choices: &'static [Choice],
 }
@@ -192,6 +194,7 @@ impl Shown {
             asked: false,
             usual: None,
             personal: false,
+            found: false,
             choices: &[],
         }
     }
@@ -237,6 +240,15 @@ impl Shown {
 
     pub const fn is_personal(&self) -> bool {
         self.personal
+    }
+
+    pub const fn found(mut self) -> Self {
+        self.found = true;
+        self
+    }
+
+    pub const fn is_found(&self) -> bool {
+        self.found
     }
 
     pub const fn usually(mut self, value: &'static str) -> Self {

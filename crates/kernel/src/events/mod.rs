@@ -50,8 +50,8 @@ pub(crate) use dispatch::register;
 pub use dispatch::{CalledOut, Dispatcher, Listener, Running, is_waiting, retry_in};
 pub(crate) use failures::routes;
 pub use history::{
-    Brought, ByProgram, Change, Event, Origin, Together, by_program, changed_after, changed_apart,
-    changes, happened_since, history, history_page, origins,
+    Brought, ByProgram, Change, Event, Origin, Source, Together, by_program, changed_after,
+    changed_apart, changes, happened_since, history, history_of, history_page, origins,
 };
 pub use identifiers::{
     Identifier, MAX_FULL_IDENTIFIER, MAX_IDENTIFIER, NotNow, identify, last_received,
@@ -80,6 +80,10 @@ pub use versions::{VersionReceived, versions_received};
 
 /// Who does what no person asked for directly.
 pub(crate) const SYSTEM: &str = "system";
+
+/// Who changes what is worked out from other records. Workflows and other programs are told, but
+/// the history of a record is not filled with it: it has the value, at any time.
+pub const WORKED_OUT: &str = "system:worked_out";
 
 /// Longest chain of events leading to one another. Beyond, the last one is set
 /// aside: two processes are answering each other without end.
@@ -254,6 +258,14 @@ pub async fn cause(tx: &mut TenantTx) -> Result<Option<Uuid>> {
 pub async fn follow(tx: &mut TenantTx, cause: Uuid) -> Result<()> {
     sqlx::query("SELECT set_config('app.cause_id', $1, true)")
         .bind(cause.to_string())
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// What this transaction does from now on comes from no event.
+pub async fn follow_nothing(tx: &mut TenantTx) -> Result<()> {
+    sqlx::query("SELECT set_config('app.cause_id', '', true)")
         .execute(tx.conn())
         .await?;
     Ok(())

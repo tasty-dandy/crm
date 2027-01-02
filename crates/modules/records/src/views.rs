@@ -105,17 +105,19 @@ pub async fn listing(tx: &mut TenantTx, own: &'static Own) -> Result<Listing> {
     all.extend(moments());
     let mut filters = vec![in_charge];
     filters.extend(crm_schemas::people_filters(tx, &own.table).await?);
+    let mut sorts = SORTS.map(|(key, _, names)| Told::new(key, names)).to_vec();
+    sorts.extend(crm_schemas::calculated_sorts(tx, &own.table).await?);
     Ok(Listing {
         columns: all,
         filters,
-        sorts: SORTS.map(|(key, _, names)| Told::new(key, names)).into(),
+        sorts,
         head: moments().into(),
     })
 }
 
 pub async fn lines(tx: &mut TenantTx, own: &'static Own, asked: &Asked) -> Result<Lines> {
     let sort = asked.sort.as_deref();
-    let (sort, descending) = match SORTS.iter().find(|(key, ..)| Some(*key) == sort) {
+    let (order, descending) = match SORTS.iter().find(|(key, ..)| Some(*key) == sort) {
         Some((key, sort, _)) => (*sort, key.starts_with('-')),
         None => (Sort::Name, false),
     };
@@ -123,10 +125,12 @@ pub async fn lines(tx: &mut TenantTx, own: &'static Own, asked: &Asked) -> Resul
         search: asked.search.clone(),
         assigned_user_id: asked.id(IN_CHARGE.key)?,
         off_rule: asked.off_rule,
+        counted_by: asked.counted_by.clone(),
+        by: crm_schemas::by_field(sort, false),
         narrowing: Narrowing::of(asked),
         people: crm_schemas::people_asked(&asked.filters),
         archived: asked.archived,
-        sort,
+        sort: order,
         descending,
         limit: asked.page.limit,
         offset: asked.page.offset,

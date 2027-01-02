@@ -422,6 +422,10 @@ fn state_of(settings: &Settings, files: &Files) -> Result<SettingsState> {
             state.entry(table.to_owned()).or_default().extend(rows);
         }
     }
+    let made = files
+        .get(REQUIREMENTS)
+        .map(|made| serde_json::from_str(made));
+    settings.complete(&mut state, &made.transpose()?.unwrap_or_default());
     // As the database gives them, whichever files they come from.
     for rows in state.values_mut() {
         rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));

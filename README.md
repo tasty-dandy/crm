@@ -528,8 +528,8 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
 | `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne de la fiche avant et après, sans celles des autres fiches changées en même temps. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
-| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise. `is_primary` en fait l'adresse principale, à la place de celle qui l'était. Un compte en a une au plus, et sans ce champ elle ne l'est pas |
-| `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
+| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise. `is_primary` en fait l'adresse principale, à la place de celle qui l'était. Un compte en a une au plus, et sans ce champ elle ne l'est pas. `is_verified`, avec `latitude` et `longitude` si on les a : elle est telle qu'un service l'a trouvée |
+| `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse. Sans `is_verified`, elle reste vérifiée tant que la rue, le code postal, la ville et le pays ne changent pas |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Retirer, remettre : les adresses qui ont ce type le gardent. Il en reste toujours un. Un type ne s'efface jamais |
@@ -802,7 +802,7 @@ Un champ peut contenir des photos ou des documents. Dans sa grille : `accepts` (
 
 ### Champs calculés
 
-Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons.
+Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce n'est pas un type à part : il reste un nombre, une date, un texte ou oui/non. Dans sa grille, « Se remplit » le rend calculé, et une fenêtre sert à composer le calcul avec des boutons. « Avec les fiches reliées » se règle dans la grille : voir plus bas.
 
 `formula` est la liste des morceaux du calcul, dans l'ordre où on les lit (`crates/modules/schemas/src/formula.rs`). Sans ce champ dans une modification, le calcul reste ; `[]` rend le champ à la saisie, avec ses dernières valeurs.
 
@@ -820,6 +820,21 @@ Personne ne remplit un champ calculé : le CRM le fait, avec d'autres champs. Ce
 - **Refusés** : un calcul qui dépend de lui-même (le refus montre le chemin), un guard qui dépend de la personne connectée, et supprimer un champ dont un calcul se sert.
 - **Donnée personnelle** : un tel champ ne sert que dans les calculs de sa propre fiche. Un champ masqué peut servir, et l'écran prévient que le résultat peut le laisser deviner.
 - **Limites** : une fiche ne lit pas les champs de ses spécialisations, mais l'inverse est possible. Pas dans un groupe de champs, ni dans un évènement.
+
+#### Avec les fiches reliées
+
+Un nombre ou une date peut venir des fiches dont un champ « Lien » mène à celle-ci (les commandes d'un compte) ou de ses propres lignes (les lignes d'une commande). Le calcul est alors un seul morceau, `related` : `from` (la table), `link` (le lien, ou `record` pour ses propres lignes), `guard` (« Seulement celles où »), `gathering` (`count`, `sum`, `average`, `smallest`, `largest`, `first`, `last`) et `of` (le champ lu).
+
+- **Sans aucune fiche**, compter et additionner donnent zéro, le reste est vide. Une fiche archivée ne compte pas.
+- **Toujours en arrière-plan** : créer, modifier, déplacer, archiver, restaurer, supprimer ou fusionner une fiche reliée fait refaire le calcul des deux côtés. En attendant, la fiche montre « Calcul en cours ».
+- **À la chaîne** : la ligne change le total de la commande, qui change celui du compte. Cinq calculs au plus se suivent (`formula_chain`).
+- **Le total est le même pour tout le monde**, même pour qui ne voit pas toutes ces fiches. « Les voir » ouvre leur liste, `?counted_by=<champ>:<fiche>`, limitée à celles que la personne voit.
+- **Un résultat qui change** fait démarrer un workflow ou une automatisation comme une modification de la fiche (acteur `system:worked_out`). L'historique de la fiche ne le montre pas, et sa version ne change pas. Changer le réglage ne prévient personne.
+- **Trier** : chaque champ calculé d'un objet, nombre, date ou texte non masqué, trie sa liste (`?sort=extended.<champ>`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/schemas/formulas/records/{objet}/{fiche}` | Pour chaque champ calculé de la fiche : s'il attend un nouveau résultat, et combien de fiches il compte |
 
 ### Champs qui désignent des personnes
 
@@ -1121,11 +1136,25 @@ Tout service a la même base, qu'il soit proposé par le CRM ou par un module de
 | `crm:assign_owner` « Désigner un responsable » | `object` | `record`, `user` |
 | `crm:wait` « Attendre » | rien | `amount`, un nombre entier, et `unit` : `minutes`, `hours` ou `days`. Un an au plus. Seulement dans un automatisme |
 | `crm:start_automation` « Lancer un automatisme » | `automation` : `m_support.automation:welcome` | `record`, une fiche du type sur lequel il porte |
+| `crm:find_address` « Base Adresse Nationale » | rien | `text`, l'adresse cherchée. Il sort du CRM (`call.send`), comme ceux des modules |
 | `crm:send_event` « Déclencher un évènement » | `object` et `event` : `m_installation.event:installation_done` | `record`, d'où il part, puis ceux de l'évènement : `extended.wished_date`… |
 
 Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` dit la permission qu'il faudrait pour le faire à la main, et celui qui appelle décide. Pour écrire, il demande au module de l'objet (`Module::write_record`), qui applique ses propres règles.
 
 `GET /api/services/offers?module=` liste les services et qui les propose, `GET /api/services/offers/{nom}/fields?object=…&field=…&event=…` leurs champs. Les deux demandent `schemas.write`.
+
+### Validation d'adresse (RNVP)
+
+Le CRM propose un service qui redresse une adresse, vérifie qu'elle existe et donne sa position : `crm:find_address`, rangé dans « Validation d'adresse (RNVP) » (`crates/modules/services/src/addresses.rs`). Il interroge la Base Adresse Nationale, par le service public de la Géoplateforme (IGN), sans clé et pour la France seulement.
+
+- **Il fait partie du module de base**, où « Services » le montre avec ceux du CRM. Un clic mène à son réglage.
+- **Il remplit les adresses dès le départ.** Dans « Modules », sur la table « Adresses », le groupe « Remplir avec un service » permet de le garder, de n'en prendre aucun ou d'en choisir un autre, réglé d'après un contrat externe. C'est un réglage comme un autre : il se copie et se met en production.
+- **À la saisie**, l'écran propose des adresses sous la rue. Un clic remplit la rue, le code postal et la ville. « Valider l'adresse » contrôle une adresse tapée à la main. Rien ne change sans un clic, et rien n'empêche d'enregistrer.
+- **« Non vérifiée »** s'affiche sur une adresse que le service n'a pas reconnue, dans un pays qu'il connaît. « Vérifier » ouvre l'adresse pour la contrôler. Les adresses d'avant, celles des imports et celles reçues par l'API commencent ainsi. Un autre service, qui ne dit pas les pays qu'il connaît, vaut pour tous.
+- **Une rue sans le numéro tapé** est proposée, mais reste « Non vérifiée », sans position.
+- **Seule l'adresse part** : ni le nom du client, ni celui de l'entreprise, ni celui de la personne.
+- **La position** (`latitude`, `longitude`) est gardée avec l'adresse, sans être affichée. Elle s'efface dès que l'adresse change.
+- `CRM_ADDRESS_URL` remplace l'adresse du service public, pour une installation qui a le sien. Il doit répondre comme lui à `/search?q=…&limit=…`.
 
 ### Contrats externes
 
@@ -1667,6 +1696,14 @@ Dans un de ses modules, une entreprise crée un objet (« Opportunité ») et s'
     - La faire suivre de nouveau la fiche demande confirmation, avec les rôles qui retrouvent ou perdent un droit (`follows_again`).
   - Le code : `crates/modules/schemas/src/specializations.rs`, `SpecializationCard.tsx` pour sa carte et `web/src/modules/records/specializations.tsx` pour la saisie.
 - **Liens** : un champ de type « Lien vers un objet » (`link`) mène d'un objet ou d'une table liée du module vers un objet du même module ou d'un module coché dans « A besoin de ». Les comptes et les contacts mènent aussi l'un vers l'autre, ou vers eux-mêmes : un compte et son compte parent. Jamais l'inverse : un objet du CRM ne mène pas vers celui d'une entreprise. Un groupe de champs ne contient pas de lien. L'objet se choisit dans « Vers », ou d'un clic dans le diagramme. La colonne garde l'id de la fiche, sans clé étrangère : le programme vérifie qu'elle existe, qu'on peut la voir et qu'elle n'est pas archivée. Son nom ne part qu'à ceux qui ont le droit de la voir. Une copie prend aussi les fiches visées, et une donnée de référence ne mène qu'à une autre donnée de référence.
+- **Plusieurs réponses** : un lien peut mener à plusieurs fiches (`multiple`), par exemple tous les leads d'un compte. Chacune est vérifiée comme une seule. Un widget ou un guard les suit comme les autres liens. Deux fiches fusionnées n'y comptent plus qu'une fois.
+- **Montrer aussi son historique** (`tells_history`, non par défaut) : la fiche montre, avec son historique, celui des fiches où mène ce lien. Chaque ligne dit de quelle fiche elle parle et y mène ; « Cette fiche seulement » les cache. Un devis et son opportunité, un compte et ses leads, un contrat et celui qu'il remplace.
+  - **Rien n'est recopié** : ce qui arrive ensuite sur la fiche d'origine se voit aussi. Retirer le lien ou le réglage retire ses lignes, ici seulement. Celles d'une fiche archivée restent.
+  - **De proche en proche**, jusqu'à 200 fiches, les plus proches d'abord. Une boucle s'arrête d'elle-même.
+  - **Mêmes droits que sur la fiche d'origine** : sans le droit de la voir, rien ne dit qu'elle existe. Un champ masqué reste masqué, une personne anonymisée le reste.
+  - Sur la fiche d'origine, « A donné » liste les fiches qui viennent d'elle.
+  - `GET …/{id}/history?sources=true` donne le tout, avec `of` sur chaque ligne venue d'ailleurs. `GET /api/schemas/sources/{table}/{id}` dit d'où vient une fiche (`from`) et ce qu'elle a donné (`gave`). Un programme ouvre une fiche avec `sources=true`.
+  - Le code : `crates/modules/schemas/src/sources.rs` et `crates/kernel/src/events/history.rs`. Un nouvel objet du programme dit comment se racontent ses lignes avec `told`, dans son `ScreenModule`.
 - **Guards d'un lien** : un lien peut avoir deux guards sur l'objet visé, indépendants, qui se choisissent sur la liaison ou sur son champ. « Contrainte » (`guard`) est évalué à chaque enregistrement de la fiche qui porte le lien, même si le lien n'a pas changé : s'il n'est pas rempli, rien ne s'enregistre (`linked_record_off_guard`). « Filtre de recherche » (`search_guard`) ne change que les fiches proposées. Les données de référence d'un module n'y sont pas soumises. `schemas` ne connaît pas `guards` : il passe par `crm_kernel::conditions`.
 - **Liaisons** : « Apporté par », « Partenaire de » relient deux fiches de n'importe quels objets, du même ou non. Ce n'est pas un champ : un type de liaison a un nom dans chaque sens, se voit sur les deux fiches, et s'ajoute aussi **en production**, sans copie ni version. Deux tables fixes : `relations.types` et `relations.relations`.
   - « Une seule » est garanti par la base, même si deux personnes relient en même temps. « Possible si » (`guard`) et « Fiches proposées » (`search_guard`) sont vérifiés par le serveur ; « Proposée si » (`offer_guard`) ne change que l'écran.

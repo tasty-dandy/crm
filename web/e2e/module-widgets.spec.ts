@@ -104,7 +104,7 @@ test("a module brings its widgets, which leave the screens and come back with it
   await page.goto(module);
   await shows(page, "Opportunités");
   await opened(page, "Widgets");
-  await expect(its(page).getByText("Un widget montre des données")).toBeVisible();
+  await expect(its(page).getByText("Rien pour l'instant")).toBeVisible();
   await its(page).getByRole("link", { name: "Nouveau widget" }).click();
   await radio(page, "Chiffre").check(SLOW);
   await button(page, "Continuer").click();
