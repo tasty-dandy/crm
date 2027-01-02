@@ -5,9 +5,8 @@ use sqlx::PgPool;
 
 use crate::backups::join;
 use crate::batches::open;
-use crate::common::inside;
 use crate::imports::{IMPORTS, PRODUCT, Shop, catalogue, column, counts, row, run_path};
-use crate::objects::{field, id, schema_of};
+use crate::objects::{field, schema_of};
 use crate::removal::{ended_batch, get};
 
 /// Hugo is in the team « Ventes », and Max in « Support ».
@@ -15,6 +14,7 @@ struct Staff {
     shop: Shop,
     import: Value,
     hugo: Value,
+    max: Value,
     /// Ids of the teams, and of the profiles of those who are there.
     teams: [Value; 2],
     profiles: [Value; 2],
@@ -44,7 +44,7 @@ impl Staff {
         }
         let [sales, support] = <[_; 2]>::try_from(all).unwrap();
         let hugo = join(claire, "hugo", &sales.1).await;
-        join(claire, "max", &support.1).await;
+        let max = join(claire, "max", &support.1).await;
         let fields = schema_of(claire, "m_shop.product").await;
         let to = |key: &str, name: &str, target: &str| {
             let mut field = field(key, name, "link");
@@ -71,6 +71,7 @@ impl Staff {
         Self {
             import,
             hugo: get(&hugo, "/auth/me").await["user"]["id"].clone(),
+            max: get(&max, "/auth/me").await["user"]["id"].clone(),
             teams: [sales.0, support.0],
             profiles: [sales.1, support.1],
             shop,
@@ -188,16 +189,10 @@ async fn who_left_the_team_stays_and_who_left_the_company_is_not_named(pool: PgP
     let it = Staff::ready(&pool).await;
     let chair = "Chaise;CH-1;hugo@example.com;";
     it.send(false, &[chair]).await;
-    let inside = inside(&pool, "Recette").await;
-    let change = async |query: &str, value: &Value| {
-        let value: uuid::Uuid = value.as_str().unwrap().parse().unwrap();
-        let hugo: uuid::Uuid = it.hugo.as_str().unwrap().parse().unwrap();
-        let query = sqlx::query(sqlx::AssertSqlSafe(query.to_owned()));
-        let done = query.bind(hugo).bind(value).execute(&inside).await;
-        assert_eq!(done.unwrap().rows_affected(), 1);
-    };
-    let team = "UPDATE kernel.members SET profile_id = $2 WHERE user_id = $1";
-    change(team, &it.profiles[1]).await;
+    let claire = &it.shop.claire;
+    let user = |who: &Value| format!("/users/{}", who.as_str().unwrap());
+    let moved = json!({ "profile_id": it.profiles[1] });
+    assert_eq!(claire.send("PUT", &user(&it.hugo), moved).await.0, 200);
     let run = it
         .send(false, &[chair, "Table;TA-1;hugo@example.com;"])
         .await;
@@ -210,9 +205,10 @@ async fn who_left_the_team_stays_and_who_left_the_company_is_not_named(pool: PgP
         )]
     );
 
-    change(team, &it.profiles[0]).await;
-    let gone = "UPDATE kernel.members SET active = false WHERE user_id = $1 AND $2 IS NOT NULL";
-    change(gone, &it.profiles[0]).await;
-    let run = it.send(false, &["Table;TA-1;hugo@example.com;"]).await;
-    assert_eq!(counts(&run), [0, 0, 0, 1]);
+    let (status, answer) = claire.send("DELETE", &user(&it.max), Value::Null).await;
+    assert_eq!(status, 204, "{answer}");
+    let run = it.send(false, &["Lampe;LA-1;max@example.com;"]).await;
+    let nobody =
+        "Vendeur : aucun membre actif de l'entreprise n'a l'adresse e-mail « max@example.com »";
+    assert_eq!(it.shop.refused(&run).await, [row(2, &[nobody])]);
 }
