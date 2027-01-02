@@ -45,6 +45,8 @@ export default {
   personalGroup: "Oui, comme le groupe qui contient ce champ.",
   /** In a diagram. */
   personalShort: "RGPD",
+  searchable: "Trouvable dans la recherche globale",
+  searchableHelp: "Ce qu'on tape avec Ctrl+K est aussi cherché dans ce champ.",
 
   addTo: (name: string) => `Ajouter : ${name}`,
   addRow: "Ajouter une ligne",

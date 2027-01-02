@@ -370,6 +370,12 @@ impl Place {
         }
     }
 
+    /// The query for its values, each as a text after the id of the row that has it.
+    pub fn texts(&self) -> String {
+        let column = self.column.as_deref().unwrap_or("value");
+        self.select(&format!(", t0.\"{column}\"::text"), &self.filled("t0"))
+    }
+
     /// Whether each record can only have one.
     pub fn is_column(&self) -> bool {
         self.column.is_some()
@@ -968,6 +974,7 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
             *personal = false.into();
         }
         field.entry("masked").or_insert(false.into());
+        field.entry("searchable").or_insert(false.into());
         let usual = crate::model::visible_characters();
         field.entry("visible_characters").or_insert(usual.into());
         field.entry("seen_by").or_insert(Value::Array(Vec::new()));

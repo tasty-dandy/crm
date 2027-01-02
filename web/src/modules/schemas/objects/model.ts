@@ -2,6 +2,7 @@ import type { Field } from "../../../api/types/Field.ts";
 import type { Names } from "../../../api/types/Names.ts";
 import type { NativeField } from "../../../api/types/NativeField.ts";
 import type { PersonalFields } from "../../../api/types/PersonalFields.ts";
+import type { SearchableFields } from "../../../api/types/SearchableFields.ts";
 import type { ExtendedSchema } from "../schema.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureLink } from "../../../api/types/StructureLink.ts";
@@ -320,14 +321,16 @@ export function withTargets(scope: Scope, targets: string[]): Scope {
   return { ...scope, tables: [...scope.tables, ...passing], passing };
 }
 
-/** `personal`: marks the fields that tell who someone is. */
+/** `personal`, `searchable`: marks the fields that tell who someone is, and those that are searched. */
 export function diagramOf(
   scope: Scope,
   personal?: PersonalFields,
   /** Name of the guard of each specialization that has one, by key of its table. */
   guards?: ReadonlyMap<string, string>,
+  searchable?: SearchableFields,
 ): { tables: DiagramTable[]; links: DiagramLink[] } {
   const mark = (is: boolean | undefined) => is && { mark: t.schemas.personalShort };
+  const sign = (is: boolean | undefined) => is && { searched: t.schemas.searchable };
   const kinds = {
     object: t.objects.object,
     part: t.objects.part,
@@ -355,6 +358,7 @@ export function diagramOf(
           label: ownName(field.names),
           detail: nativeType(field),
           ...mark(personal?.supplied[home]?.[field.key]?.personal),
+          ...sign(searchable?.supplied[home]?.[field.key]?.searchable),
         })),
         ...addedFields(scope, table).map((field) => ({
           key: field.id,
@@ -362,6 +366,7 @@ export function diagramOf(
           detail: addedType(scope, field),
           added: true,
           ...mark(personal?.added.includes(field.id)),
+          ...sign(searchable?.added.includes(field.id)),
         })),
       ],
     }),
