@@ -311,6 +311,9 @@ export default {
   followedOne: (object: string) => `${object} du workflow`,
   actionNumber: (rank: number, what: string) => `Action ${rank} · ${what}`,
   eventRecord: (object: string) => `La fiche de l'évènement (${object})`,
+  person: "La personne qui fait le passage",
+  nobody:
+    "Cette étape peut aussi être atteinte sans personne : un délai, un évènement ou un départ. Le champ garde alors sa valeur, et un texte prend ce qui est prévu pour un trou vide.",
 
   /** Texts with holes, whatever they are for. */
   texts: {
@@ -505,6 +508,7 @@ export default {
     passedOver: (action: string, workflow: string) => `a passé une action de « ${workflow} » : ${action}`,
     notActed: (action: string, workflow: string) => `n'a pas pu faire une action de « ${workflow} » : ${action}`,
     dropped: (count: number) => plural(count, "action programmée supprimée", "actions programmées supprimées"),
+    kept: (field: string) => `Personne n'a fait ce passage : « ${field} » garde sa valeur`,
     guard: (guard: string) => `Guard rempli : « ${guard} »`,
     made: (workflow: string, step: string) => `a créé cette fiche depuis le workflow « ${workflow} », à l'étape « ${step} »`,
     stayed: (workflow: string) => `n'a rien fait avancer dans « ${workflow} »`,

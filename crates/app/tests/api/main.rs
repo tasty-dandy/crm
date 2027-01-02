@@ -141,6 +141,7 @@ mod workflow_cases;
 mod workflow_events;
 mod workflow_expiry;
 mod workflow_origins;
+mod workflow_person;
 mod workflow_records;
 mod workflow_rescue;
 mod workflow_services;

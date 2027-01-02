@@ -14,7 +14,7 @@ use crm_kernel::deeds::{self, Deed, ScreenAction};
 use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent};
 use crm_kernel::records::RecordType;
 use crm_kernel::{
-    Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, uses,
+    Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, auth, uses,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -34,6 +34,7 @@ use crate::model::{Action, Change, Definition, Step, Transition};
 use crate::moving::{self, Moved};
 use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, RUN_STARTED, START_REFUSED, STARTED};
 use crate::origin::{self, Aimed, Arrival, Known, Left, Reach, Unstarted, Why};
+use crate::person;
 use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
 use crate::timing::{self, Expires, Planned};
@@ -117,6 +118,11 @@ pub struct Passage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sent_events: Option<Vec<EventSent>>,
+    /// Names of the fields that were to have the person who makes the passage, and stay as
+    /// they were: nobody did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub kept: Option<Vec<Labels>>,
     /// How many actions of the step that it left were still to come, and never will.
     #[serde(default, skip_serializing_if = "is_none")]
     #[ts(as = "Option<u32>", optional)]
@@ -139,6 +145,8 @@ pub struct Cause {
     pub sent: Option<Sent>,
     /// Id of the event, whichever it is. None for what comes later, or by itself.
     pub event: Option<Uuid>,
+    /// Who did it: see [`person`].
+    pub person: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -210,12 +218,14 @@ pub struct Instance {
     pub made: AllMade,
     /// The one that it started with, if the tenant made it.
     pub event_id: Option<Uuid>,
+    /// Who had it enter its step.
+    pub person_id: Option<Uuid>,
 }
 
 const FOUND: &str =
     "SELECT i.id, v.workflow_id, i.version_id, v.number, v.module, v.labels, i.object, i.record_id,
             v.definition, i.step, i.passed, i.started_at, i.entered_at, i.ended_at, i.made,
-            i.event_id
+            i.event_id, i.person_id
      FROM workflows.instances i JOIN workflows.versions v ON v.id = i.version_id";
 
 impl Instance {
@@ -453,6 +463,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     if let Some(By::Event { from, .. }) = &mut by {
         *from = sending::sender(tx, event, &changes).await?;
     }
+    let person = person::behind(tx, event.id).await?;
     let cause = by.map(|by| Cause {
         by,
         at: event.occurred_at,
@@ -460,6 +471,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
         operation: Some(event.operation_id),
         sent: origin::told(event),
         event: Some(event.id),
+        person,
     });
     let sent = cause.as_ref().and_then(|cause| cause.sent.as_ref());
     let aimed = match sent {
@@ -512,7 +524,7 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
             reacted.extend(moved.iter().copied());
         }
         if waiting.contains(&place) {
-            settled(tx, &ctx, &catalogue, &place, event, &moved).await?;
+            settled(tx, &ctx, &catalogue, &place, (event, person), &moved).await?;
         }
     }
     let Some(cause) = &cause else {
@@ -706,7 +718,7 @@ async fn settled(
     ctx: &Context,
     catalogue: &Catalogue,
     (object, id): &(String, Uuid),
-    event: &Occurrence,
+    (event, person): (&Occurrence, Option<Uuid>),
     moved: &HashSet<Uuid>,
 ) -> Result<()> {
     for instance in open(tx, object, *id).await? {
@@ -724,6 +736,7 @@ async fn settled(
             operation: Some(event.operation_id),
             sent: None,
             event: None,
+            person,
         };
         let refused = Failure::of(&instance);
         point(tx, "SAVEPOINT advancing").await?;
@@ -854,8 +867,8 @@ impl Failure {
         sqlx::query(
             "INSERT INTO workflows.failures
                  (id, workflow_id, instance_id, object, record_id, labels, by, reason, about,
-                  failed_at, operation_id, event_id, action)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                  failed_at, operation_id, event_id, action, person_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(id)
         .bind(self.workflow)
@@ -870,6 +883,7 @@ impl Failure {
         .bind(cause.operation)
         .bind(cause.sent.as_ref().map(|sent| sent.id))
         .bind(&self.action)
+        .bind(cause.person)
         .execute(tx.conn())
         .await?;
         events::record_about(tx, FAILED, id, &[(&self.object, self.record)]).await?;
@@ -1220,6 +1234,7 @@ async fn start(
             at,
             made: None,
             sent_events: None,
+            kept: None,
             dropped: 0,
         };
         sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
@@ -1245,6 +1260,7 @@ async fn start(
         at,
         made: None,
         sent_events: None,
+        kept: None,
         dropped: 0,
     };
     let id = Uuid::now_v7();
@@ -1252,8 +1268,8 @@ async fn start(
     sqlx::query(
         "INSERT INTO workflows.instances
              (id, version_id, object, record_id, step, started_at, entered_at, ended_at, last,
-              event_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)",
+              event_id, person_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10)",
     )
     .bind(id)
     .bind(version)
@@ -1264,6 +1280,7 @@ async fn start(
     .bind(step.is_end().then_some(at))
     .bind(Json(passage))
     .bind(cause.sent.as_ref().map(|sent| sent.id))
+    .bind(cause.person)
     .execute(tx.conn())
     .await?;
     Failure::to_start(&workflow, record).clear(tx).await?;
@@ -1290,6 +1307,7 @@ async fn start(
         at,
         about: &cause.about,
         sent: cause.sent.as_ref(),
+        person: cause.person,
     };
     acting::act(tx, &going, &moved, &mut AllMade::new()).await?;
     Ok(true)
@@ -1467,11 +1485,13 @@ pub async fn advance(
         at,
         made: None,
         sent_events: None,
+        kept: None,
         dropped: timing::leave(tx, instance.id, instance.record_id).await?,
     };
     sqlx::query(
         "UPDATE workflows.instances
-         SET step = $2, passed = $3, entered_at = $4, ended_at = $5, last = $6, made = $7
+         SET step = $2, passed = $3, entered_at = $4, ended_at = $5, last = $6, made = $7,
+             person_id = $8
          WHERE id = $1",
     )
     .bind(instance.id)
@@ -1481,6 +1501,7 @@ pub async fn advance(
     .bind(to.is_end().then_some(at))
     .bind(Json(passage))
     .bind(Json(&made))
+    .bind(cause.person)
     .execute(tx.conn())
     .await?;
     let about: &[(&str, Uuid)] = &[(&instance.object, instance.record_id)];
@@ -1512,6 +1533,7 @@ pub async fn advance(
         at,
         about: &cause.about,
         sent: sent.as_ref(),
+        person: cause.person,
     };
     acting::act(tx, &going, &moved, &mut made).await?;
     Ok(true)
@@ -1902,6 +1924,7 @@ pub async fn press(tx: &mut TenantTx, id: Uuid, press: Press) -> Result<()> {
         operation: None,
         sent: None,
         event: None,
+        person: auth::someone(tx).await?,
     };
     match advance(tx, &ctx, &catalogue, one, has, &cause).await? {
         true => Ok(()),
@@ -1977,8 +2000,10 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         Option<Uuid>,
         Option<Uuid>,
         Option<String>,
+        Option<Uuid>,
     );
-    let sql = "SELECT workflow_id, instance_id, by, about, operation_id, event_id, action
+    let sql = "SELECT workflow_id, instance_id, by, about, operation_id, event_id, action,
+                      person_id
                FROM workflows.failures WHERE id = $1";
     let found: Option<Row> = sqlx::query_as(sql)
         .bind(id)
@@ -1986,7 +2011,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         .await?;
     // Someone else did it since.
     let gone = || Error::conflict(Reason::StepChanged { step: None });
-    let (workflow, instance, Json(by), Json(about), operation, event, action) =
+    let (workflow, instance, Json(by), Json(about), operation, event, action, person) =
         found.ok_or_else(gone)?;
     let sent = origin::of(tx, event).await?;
     let at = now(tx).await?;
@@ -2023,6 +2048,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
                 operation: None,
                 sent: None,
                 event: None,
+                person,
             };
             advance(tx, &ctx, &catalogue, one, Has::Expired, &cause).await?;
             return Ok(());
@@ -2041,6 +2067,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
                 operation,
                 sent: None,
                 event: None,
+                person,
             };
             advance(tx, &ctx, &catalogue, one, Has::Settled(rank), &cause).await?;
             return Ok(());
@@ -2078,6 +2105,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
         operation,
         sent: sent.clone(),
         event: None,
+        person,
     };
     if instance.is_some() {
         let open = open(tx, &object, record).await?.into_iter();
