@@ -79,6 +79,10 @@ async fn lock(tx: &mut TenantTx) -> Result<()> {
     Ok(())
 }
 
+/// The rules stay until the end of the transaction. Taken before anything that goes away
+/// with them: whoever removes one takes it first too, or each would wait for the other.
+const KEPT: &str = "FOR KEY SHARE OF r";
+
 /// Something happened to a record with a date, or to one that tells a time zone.
 async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     let Some(id) = event.object_id else {
@@ -88,7 +92,8 @@ async fn happened(tx: &mut TenantTx, event: &Occurrence) -> Result<()> {
     let object = event.object_type.as_str();
     let rules: Vec<Rule> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM agenda.rules r
-         WHERE agenda.is_live(module, object) AND $1 IN (object, timezone_of) ORDER BY id"
+         WHERE agenda.is_live(module, object) AND $1 IN (object, timezone_of) ORDER BY id
+         {KEPT}"
     )))
     .bind(object)
     .fetch_all(tx.conn())
@@ -141,6 +146,15 @@ pub async fn fill(tx: &mut TenantTx) -> Result<bool> {
     let Some(id) = id else {
         return Ok(false);
     };
+    let sql = format!("SELECT {COLUMNS} FROM agenda.rules r WHERE id = $1 {KEPT}");
+    let rule: Option<Rule> = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    // Removed meanwhile.
+    let Some(rule) = rule else {
+        return Ok(true);
+    };
     // Starts again if the rule changed.
     let started: Option<(Option<Uuid>, bool)> = sqlx::query_as(
         "INSERT INTO agenda.fills AS f (rule_id, basis, done)
@@ -157,11 +171,6 @@ pub async fn fill(tx: &mut TenantTx) -> Result<bool> {
     let Some((after, live)) = started else {
         return Ok(true);
     };
-    let sql = format!("SELECT {COLUMNS} FROM agenda.rules r WHERE id = $1");
-    let rule: Rule = sqlx::query_as(AssertSqlSafe(sql))
-        .bind(id)
-        .fetch_one(tx.conn())
-        .await?;
     let catalogue = Catalogue::load(tx).await?;
     let company = timezone::of_company(tx).await?;
     let work = match live {
