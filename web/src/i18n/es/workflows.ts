@@ -8,7 +8,7 @@ const workflows: Texts["workflows"] = {
   itsWorkflows: "Sus workflows",
   seeAll: "Ver la tabla",
   none: "Ningún workflow.",
-  intro: "Un workflow hace avanzar una ficha etapa por etapa: empieza cuando ocurre algo y, después, un botón o un evento la lleva a la etapa siguiente.",
+  intro: "Un workflow hace avanzar una ficha etapa por etapa: empieza cuando ocurre algo y, después, un evento la lleva a la etapa siguiente.",
   create: "Nuevo workflow",
   kind: (module) => `Workflow del módulo «${module}»`,
   workflow: "Workflow",

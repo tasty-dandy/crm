@@ -8,7 +8,7 @@ const workflows: Texts["workflows"] = {
   itsWorkflows: "Its workflows",
   seeAll: "See the table",
   none: "No workflow.",
-  intro: "A workflow moves a record forward step by step: it starts when something happens, then a button or an event takes the record to the next step.",
+  intro: "A workflow moves a record forward step by step: it starts when something happens, then an event takes the record to the next step.",
   create: "New workflow",
   kind: (module) => `Workflow of the module “${module}”`,
   workflow: "Workflow",

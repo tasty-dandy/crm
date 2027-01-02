@@ -16,6 +16,7 @@ import { named } from "../../i18n/names.ts";
 import { Button, LoadFailure, Loading, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
+import { RequiredMark } from "../../property-grid/index.ts";
 import { useLists } from "../schemas/queries.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import {
@@ -193,7 +194,12 @@ export function FieldFill({ field, fill, moment, places, sources, dates, problem
     <fieldset className={`workflow-fill ${isComposed(fill) || fill?.mode === "team" ? "wide" : ""}`} aria-label={name}>
       <strong>
         {name}
-        {field.required && " *"}
+        {field.required && (
+          <>
+            <RequiredMark filled={missing === null} title={t.common.required} />
+            <span className="visually-hidden"> {t.common.required}</span>
+          </>
+        )}
       </strong>
       <Select
         label={texts.comesFrom}

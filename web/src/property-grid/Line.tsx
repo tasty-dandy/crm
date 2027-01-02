@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { RequiredMark } from "./RequiredMark.tsx";
 import type { Choice, Control, Property, Texts, Value } from "./types.ts";
 
 interface Props {
@@ -25,15 +26,19 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
       [error && `${id}-error`, help && `${id}-help`].filter(Boolean).join(" ") || undefined,
     "aria-invalid": error ? true : undefined,
   };
+  const needed = neededIn(property, value);
+  const mark = needed && <RequiredMark filled={needed.filled} title={texts.required} />;
   return (
     <div className="pg-line" data-property={property.key}>
       {entered && type !== "segmented" ? (
         <label id={`${id}-label`} htmlFor={id} className="pg-label">
           {label}
+          {mark}
         </label>
       ) : (
         <span id={`${id}-label`} className="pg-label">
           {label}
+          {mark}
         </span>
       )}
       <div className="pg-value">
@@ -74,6 +79,15 @@ export function Line({ property, value, onChange, error, texts, locale }: Props)
       </div>
     </div>
   );
+}
+
+/** Nothing to recall of a list that always has a choice, or of what is only read. */
+function neededIn(property: Exclude<Property, { type: "check" }>, value: Value) {
+  if (property.type === "custom") return property.needs;
+  if (!property.required || property.readOnly) return undefined;
+  const filled = value !== null && value !== "";
+  const canBeEmptied = ["text", "number", "date"].includes(property.type);
+  return filled && !canBeEmptied ? undefined : { filled };
 }
 
 type Entered = Exclude<Property, { type: "custom" | "check" }>;

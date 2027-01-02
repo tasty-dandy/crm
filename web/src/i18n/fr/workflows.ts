@@ -8,7 +8,7 @@ export default {
   itsWorkflows: "Ses workflows",
   seeAll: "Voir le tableau",
   none: "Aucun workflow.",
-  intro: "Un workflow fait avancer une fiche étape par étape : il démarre quand quelque chose arrive, puis un bouton ou un évènement la fait passer à l'étape suivante.",
+  intro: "Un workflow fait avancer une fiche étape par étape : il démarre quand quelque chose arrive, puis un évènement la fait passer à l'étape suivante.",
   create: "Nouveau workflow",
   kind: (module: string) => `Workflow du module « ${module} »`,
   workflow: "Workflow",

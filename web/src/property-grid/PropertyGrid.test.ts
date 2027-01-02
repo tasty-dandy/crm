@@ -13,7 +13,7 @@ function show(props: Partial<PropertyGridProps>): string {
       groups: GROUPS,
       properties: [],
       values: {},
-      texts: { yes: "Oui", no: "Non", choose: "Choisir" },
+      texts: { yes: "Oui", no: "Non", choose: "Choisir", required: "Obligatoire" },
       locale: "fr",
       ...props,
     }),
@@ -32,6 +32,24 @@ test("a label, a help and an error are tied to their input", () => {
   expect(html).toContain('aria-invalid="true"');
   expect(html).toContain(`<p id="${id}-error" class="pg-error">Déjà pris</p>`);
   expect(html).toContain(`<p id="${id}-help" class="pg-help">Aide</p>`);
+});
+
+test("what must be filled in has a dot, pale once it is", () => {
+  const dot = '<span class="pg-required" title="Obligatoire" aria-hidden="true"></span>';
+  const pale = dot.replace("pg-required", "pg-required pg-filled");
+  expect(one({ required: true }, null)).toContain(`Nom${dot}</label>`);
+  expect(one({ required: true }, "Salon")).toContain(`Nom${pale}</label>`);
+  const list: Partial<Property> = { type: "choice", choices: [{ value: "a", label: "A" }] };
+  expect(one({ ...list, required: true }, null)).toContain(dot);
+  // It always has a choice from now on.
+  for (const html of [
+    one({ ...list, required: true }, "a"),
+    one({ required: true, readOnly: true }, null),
+    one({}, null),
+  ])
+    expect(html).not.toContain("pg-required");
+  const own: Partial<Property> = { type: "custom", needs: { filled: false }, render: () => null };
+  expect(one(own, null)).toContain(dot);
 });
 
 test("something can be done about a property, under its help", () => {
