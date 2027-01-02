@@ -9,7 +9,9 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | Dossier | Rôle |
 |---|---|
 | `crates/kernel` | Le noyau : entreprises utilisatrices (*tenants*), personnes, rôles, connexion, base de données, journal des événements, branchement des modules |
+| `crates/sandbox` | L'exécution des services écrits en Rust (WebAssembly), dans une boîte fermée : ni réseau, ni fichiers, ni heure. Pas un module. Moteur : `wasmi` |
 | `crates/scripts` | L'exécution des scripts JSLT écrits par une entreprise, chacun dans un processus à part. Pas un module. Moteur : `urban-json` |
+| `sdk` | De quoi écrire un service en Rust : la bibliothèque, l'outil d'essai, un exemple à copier et [le guide](sdk/GUIDE.md). Compilé à part du CRM ; `sdk/test.sh` essaie le tout |
 | `crates/openapi` | La lecture des contrats OpenAPI : ce qu'un logiciel envoie, et ce qu'on peut lui demander. Pas un module |
 | `crates/modules/schemas` | Les structures de données personnalisées, réutilisables par tous les modules |
 | `crates/modules/guards` | Les guards : des conditions qui ont un nom, utilisables par tous les modules |
@@ -18,6 +20,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/widgets` | Les widgets et le rangement des écrans : ce que chaque entreprise montre sur ses fiches, sans code |
 | `crates/modules/filling` | Ce que les réglages ont en commun pour remplir et demander : copies d'une fiche, textes composés, boutons. Pas un module : il ne garde rien |
 | `crates/modules/records` | Les fiches des objets que chaque entreprise crée dans ses modules, sans code |
+| `crates/modules/search` | La recherche globale : retrouve les fiches par les champs que l'entreprise a choisis, leur aperçu, et les dernières que chacun a ouvertes |
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise règle dans ses modules d'après un contrat OpenAPI, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
@@ -674,6 +677,8 @@ accounts.accounts          schemas.schemas (target = "accounts")
 | `DELETE /api/schemas/norms/{norme}` | La supprimer. Refusé (`norm_used`) tant qu'une propriété l'utilise, même archivée ou dans un groupe |
 | `GET /api/schemas/personal` | Quels champs sont des données personnelles (RGPD) : ceux du CRM (`supplied`, par table puis par clé, chacun avec son action `change`), et les identifiants des champs ajoutés qui le sont, par eux-mêmes ou par leur groupe (`added`). Ouvert à chaque membre |
 | `PUT /api/schemas/personal/{table}/{champ}` | Marquer un champ du CRM, comme `accounts.accounts/industry`, ou retirer la marque : `{ "personal": true }`. Demande le droit sur les propriétés. Retirer une marque posée par le module est refusé (`personal_by_module`). Un champ ajouté se change avec le reste du champ (`personal`) |
+| `GET /api/schemas/searchable` | Quels champs se cherchent dans la recherche globale, dit de la même façon : `supplied` et `added`. Un champ du CRM qui n'y est pas ne peut pas l'être, comme un oui ou non |
+| `PUT /api/schemas/searchable/{table}/{champ}` | Rendre un champ du CRM trouvable, ou non : `{ "searchable": true }`. Demande le droit sur les propriétés. Un champ ajouté se change avec le reste du champ (`searchable`) |
 | `POST /api/schemas/norms/try` | Essayer une valeur : `{ "norm": "schemas.siret", "value": "…" }`, ou `pattern` au lieu de `norm`. Répond `{ "accepted": true }` |
 | `GET /api/schemas/tables/{table}/off_rule/{id}` | Combien de fiches non archivées ne respectent pas la norme ou les limites d'une propriété : `count`, et `partial` si le compte s'est arrêté avant la fin |
 | `GET /api/schemas/duplicate_rules` | Toutes les règles de dédoublonnage. Ouvert à chaque membre |
@@ -731,6 +736,7 @@ Un compte donne ses valeurs dans `extended` :
   - L'entreprise l'ajoute sur les autres, et peut la retirer. C'est un réglage : elle suit les versions et apparaît dans l'historique. Si le code marque plus tard le même champ, celle de l'entreprise reste derrière.
   - Un champ ajouté est à Non au départ, sauf sur un contact et dans un évènement, où il est à Oui. Un groupe marqué rend personnel tout ce qu'il contient.
   - Un module lit les marques avec `crm_schemas::Personal::read(tx)`, sans connaître les champs à l'avance.
+- **Trouvable dans la recherche globale** (`searchable.rs`) : se choisit champ par champ, sur tous les objets et leurs tables liées. Aucun ne l'est au départ. C'est un réglage, qui suit les versions. Voir « Recherche globale ».
 - Deux propriétés ne portent pas le même nom, ni celui d'un champ de la table, même avec d'autres majuscules ou accents.
 - Archiver une propriété la masque sans perdre ses valeurs. Une propriété qu'aucune fiche n'utilise, même archivée, peut être supprimée : sa colonne ou sa sous-table disparaît.
 - **Une valeur retirée d'une liste** (`archived_at`, `archived_by`) n'est jamais effacée, même inutilisée, et garde sa clé. Seule la suppression d'une liste entière emporte ses valeurs.
@@ -741,6 +747,27 @@ Un compte donne ses valeurs dans `extended` :
 - Le nom de la colonne ou de la sous-table vient de la clé et ne change jamais. Une nouvelle propriété qui reprend la clé d'une propriété supprimée a un autre nom, comme `x_effectif_2` : l'historique ne les confond pas.
 - Ajouter ou supprimer une propriété, ou changer « Plusieurs », demande un court instant sans autre travail sur la table. Si elle reste occupée 3 secondes, la demande est refusée (`table_busy`), sans rien changer.
 - Si un schéma évolue, les valeurs déjà enregistrées restent acceptées tant qu'on ne les modifie pas. Une propriété devenue obligatoire est demandée à la prochaine modification de la fiche.
+
+### Recherche globale
+
+Ctrl+K ou Alt+K (⌘K sur Mac), ou « Rechercher » en haut du menu, ouvre la recherche depuis n'importe quel écran. Elle trouve les fiches (`crates/modules/search`) et les écrans (`web/src/core/search`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/search?text=morel` | Les fiches qui ont tous les mots, dix à la fois : `skip`, `take` (10 au plus), et `object` pour un seul type. `types` compte celles de chaque type, `spots` dit où chaque mot a été trouvé. `is_set` est faux si aucun champ n'est choisi, `complete` tant que des fiches se préparent encore |
+| `GET /api/search/preview/{objet}/{id}` | L'aperçu d'une fiche : son nom, ses premiers champs remplis, sa dernière modification |
+| `GET /api/search/opened` | Les dix dernières fiches ouvertes par la personne connectée. Personne d'autre ne les voit |
+| `POST /api/search/opened/{objet}/{id}` | Noter qu'on ouvre une fiche. Ce n'est ni une activité du contact, ni une ligne d'historique |
+
+- **Ce qui se trouve** : une partie de mot suffit, dans n'importe quel ordre, sans accents ni majuscules. Un téléphone ou un numéro d'entreprise se trouve avec ou sans espaces. Les fiches archivées ne sortent pas.
+- **Les droits** : chacun ne trouve et ne compte que les fiches et les champs qu'il voit. Une valeur masquée ne se trouve que tapée en entier, par qui peut la voir.
+- **Ce qui est préparé** : les noms et les valeurs cherchées sont rangés dans deux tables (`names`, `entries`), découpés en morceaux de deux et trois lettres, avec un index de PostgreSQL. Aucun autre moteur de recherche.
+  - Un changement y est dès qu'il est enregistré, dans la même transaction (`settle`). Une fiche anonymisée ou supprimée n'y laisse rien.
+  - Quand un réglage change, `work` reprend les fiches par paquets. La recherche marche pendant ce temps et dit que des résultats peuvent manquer.
+  - Ces tables se refont à partir des fiches : elles ne sont ni suivies, ni copiées.
+- **Vitesse** : sur 200 000 fiches, une page arrive en moins d'une demi-seconde, même pour un mot qu'elles ont toutes.
+- **Un nouveau module** n'a rien à écrire : ses champs viennent de `structure()`, ses fiches de `records()`, son aperçu de sa vue, et ses écrans de son menu.
+- **Les écrans** viennent du menu de la personne et des onglets de « Réglages » (`web/src/core/settingsTabs.ts`) : un écran qu'elle ne peut pas ouvrir n'y est jamais.
 
 ### Guards
 
@@ -1076,7 +1103,7 @@ Un widget montre des données, et n'en modifie jamais. C'est un composant (Chiff
 
 - **Sections** : quatre niveaux au plus, l'un dans l'autre. Une section range son contenu à gauche, en haut ou en onglets. Ce qui est caché ne laisse pas de trou, et une section dont tout est caché disparaît.
 - **Nom d'une section** : il se voit en titre au-dessus d'elle, dans la langue de chacun (`labels`, facultatif). Sans nom, rien ne se voit.
-- **Composer sur place** : dans l'éditeur, le nom d'une section se change d'un double-clic, sa largeur avec le crayon, et « + » propose d'y ajouter une section, un widget ou un lien. Chaque type de widget y a son icône (`web/src/modules/widgets/icons.ts`). Un composant ou une section se tire par toute sa surface, et se supprime d'un clic droit ; « ⋯ », en haut de sa grille, fait la même chose sans souris. Ctrl+Z annule et Ctrl+R rétablit, tant que rien n'est enregistré (`web/src/modules/widgets/arrange/history.ts`).
+- **Composer sur place** : dans l'éditeur, le nom d'une section se change d'un double-clic, sa largeur avec le crayon, et « + » propose d'y ajouter une section, un widget ou un lien. Chaque type de widget y a son icône (`web/src/modules/widgets/icons.ts`). Un composant ou une section se tire par toute sa surface, et se supprime d'un clic droit ; « ⋯ », en haut de sa grille, fait la même chose sans souris. Ctrl+Z annule et Ctrl+R rétablit (Cmd sur Mac), tant que rien n'est enregistré. Les workflows et les automatismes font pareil (`web/src/ui/useUndoing.ts`) ; l'écran appelle `remember()` avant chaque changement. Avec Maj, Ctrl+R et Cmd+R rechargent toujours la page.
 - **Régler un widget sur son aperçu**, dans « Modules » : un clic droit le renomme ou le supprime, un double-clic change son titre, « + » coche ses colonnes et elles se glissent par leur titre (`web/src/modules/widgets/Arranging.tsx`). Ailleurs, un aperçu se regarde seulement.
 - **Enregistrer dans « Modules »** : le bouton est toujours en haut à droite, dans le bandeau d'une copie ou dans une barre sans elle, et Ctrl+S ou Cmd+S font pareil. Un écran écrit `SaveButton` ou `SavingButton` là où il veut : `web/src/ui/Saving.tsx` l'y amène. Sur un téléphone, il reste en bas.
 - **Chemin** : trois relations au plus, depuis la fiche de l'écran. Une fiche atteinte par deux chemins ne compte qu'une fois.

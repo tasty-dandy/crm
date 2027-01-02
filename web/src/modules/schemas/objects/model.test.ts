@@ -93,7 +93,7 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   list: null,
   nested_schema_id: nested, target: null,
   format: null,
-  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false,
+  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false,
   norm: null,
   minimum: null,
   maximum: null, guard: null, search_guard: null,
@@ -131,6 +131,16 @@ test("the fields that tell who someone is are marked", () => {
   // What a link holds is drawn in the table that it starts from.
   expect(marked("contact")).toEqual(["job_title RGPD", "sites RGPD"]);
   expect(marked("account")).toEqual(["sites RGPD", "job_title RGPD"]);
+});
+
+test("the fields that are searched are marked", () => {
+  const change = { key: "change_searchable", names: names(""), off: null } as const;
+  const supplied = { jobs: { job_title: { searchable: true, change } } };
+  const marked = (object: string) =>
+    diagramOf(scope(object)!, undefined, undefined, { supplied, added: ["sites"] }).tables.flatMap(
+      ({ fields }) => fields.flatMap(({ key, searched }) => (searched ? [key] : [])),
+    );
+  expect(marked("contact")).toEqual(["job_title", "sites"]);
 });
 
 test("an object comes with what is linked to it", () => {

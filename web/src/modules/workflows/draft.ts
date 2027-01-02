@@ -712,6 +712,15 @@ export type Subject =
   /** `at`: where its box goes on the schema, among those that are seen there. */
   | { type: "new step"; at?: { place: Places[string]; places: Places } };
 
+/** What to show again with a change that is undone: not the form of what is no longer there. */
+export function settledIn({ steps }: WorkflowDraft, subject: Subject): Subject {
+  if (subject.type === "new step") return { type: "step", step: steps[0]!.id };
+  if (subject.type === "new event" || subject.type === "new action") {
+    return { type: "step", step: subject.step };
+  }
+  return subject;
+}
+
 /** Where the server has a problem: `definition.steps[1].transitions[0].event`. */
 export function subjectOf(field: string, { steps }: WorkflowDraft): Subject {
   const [, place, list, rank] =

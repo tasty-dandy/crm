@@ -479,7 +479,8 @@ async fn the_whole_crm_comes_back_on_a_new_machine(pool: PgPool) {
     // Again, it changes nothing.
     backups::make_report_tool_database(&site.db).await.unwrap();
     let mut reports = enter_tool(&pool).await;
-    let made = "CREATE TABLE dashboards (title text); INSERT INTO dashboards VALUES ('Sales')";
+    // A run that failed may have left one.
+    let made = "DROP TABLE IF EXISTS dashboards; CREATE TABLE dashboards (title text); INSERT INTO dashboards VALUES ('Sales')";
     sqlx::raw_sql(made).execute(&mut reports).await.unwrap();
     reports.close().await.unwrap();
     site.ada.ok("PUT", STORAGE, site.storage()).await;
