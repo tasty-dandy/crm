@@ -120,7 +120,7 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 |---|---|
 | `GET /api/auth/setup` | Savoir si le CRM est vide, sans jeton : `needed` |
 | `POST /api/auth/setup` | Créer le premier compte, une seule fois. Il administre le CRM : `name`, `email`, `password`. Répond comme la connexion |
-| `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`. L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
+| `POST /api/auth/sign-up` | S'inscrire, sans jeton : `name`, `email`, `password`, et `terms` si des conditions d'utilisation sont publiées (voir [Textes légaux](#textes-légaux)). L'accès créé n'ouvre aucune entreprise. Répond comme la connexion |
 | `POST /api/auth/customers` | Créer son compte client, un par personne : `name`. La personne en devient l'administrateur. Répond comme `GET /api/auth/me`, où il est dans `customers`, avec ses limites (`limits`, vide tant qu'il attend ses ressources) et ses entreprises (`tenants`), même celles où la personne n'entre pas |
 | `GET /api/auth/customers/{id}/use` | L'espace occupé par les entreprises de son compte client : `used`, le détail par entreprise (`tenants`) et l'alerte en cours (`level` : `soon_full`, `full`, `blocked`, ou rien) |
 | `GET /api/auth/customers/{id}/admins`, `DELETE …/admins/{personne}` | Les administrateurs de son compte client et les invitations en attente, en retirer un |
@@ -132,9 +132,9 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `POST /api/auth/creations/{entreprise}/retry` | Réessayer une création échouée (`failure` : `unreachable` ou `unexpected`). Réservé à la personne qui l'a demandée |
 | `DELETE /api/auth/creations/{entreprise}` | Abandonner une création échouée : sa base est supprimée et son nom court libéré |
 | `POST /api/auth/login` | Se connecter : `email`, `password`, et `code` pour qui en a un (la réponse `code_expected` le demande). Donne le jeton (7 jours) et la liste des entreprises |
-| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`. Si le compte existe déjà, donner son mot de passe actuel, et son `code` |
+| `POST /api/auth/invitation` | Accepter une invitation : `token`, `password`, `name`, et `terms` comme pour s'inscrire. Si le compte existe déjà, donner son mot de passe actuel, et son `code` |
 | `POST /api/auth/invitation/preview` | Voir une invitation avant de l'accepter, sans jeton : `token` |
-| `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter |
+| `GET /api/auth/me`, `POST /api/auth/logout` | Son compte, se déconnecter. `terms_to_accept` donne la version des conditions que la personne doit encore accepter |
 | `POST /api/auth/password/forgotten` | Demander un lien pour un nouveau mot de passe : `email`, `language`, et `slug` si c'est depuis la page d'une entreprise. Répond 204 même si personne n'a cette adresse |
 | `POST /api/auth/password/reset`, `POST …/preview` | Choisir ce mot de passe : `token`, `password`. Ferme toutes les connexions, puis en ouvre une, sauf pour qui a un code : il se connecte avec. Ou voir pour qui est le lien |
 | `GET /api/auth/site` | Host commun et adresse générale, et si le CRM envoie des e-mails (`sends_emails`), sans jeton |
@@ -146,6 +146,13 @@ Une personne a un seul compte, et peut accéder à plusieurs entreprises avec un
 | `GET`, `PUT`, `DELETE /api/auth/translation` | La clé DeepL qui sert à proposer les noms dans les autres langues : `key`. Elle est essayée avant d'être gardée, et n'est jamais rendue. `usage` donne les caractères utilisés, `failure` ce qui ne va pas. Réservé à l'administrateur général |
 | `GET`, `PUT`, `DELETE /api/auth/mailer` | Le Listmonk qui envoie les e-mails : `address`, `api_user`, `key`, `sender_name`, `sender_email`. Il est essayé avant d'être gardé, et la clé n'est jamais rendue. `unsent` donne les e-mails qui ne sont pas partis. Réservé à l'administrateur général |
 | `POST /api/auth/mailer/trial`, `POST …/unsent/retry` | S'envoyer un e-mail d'essai, réessayer ceux qui ne sont pas partis |
+| `GET /api/auth/legal` | Les textes légaux publiés (`terms`, `notice` : `number`, `published_at`, ou rien), sans jeton |
+| `GET /api/auth/legal/{terms\|notice}?version=&language=` | Lire un texte, sans jeton : `body`, sa `language`, et toutes ses `versions`. Sans `version`, la dernière |
+| `POST /api/auth/legal/terms/acceptance` | Accepter les conditions : `version`, `language`. Répond comme `GET /api/auth/me` |
+| `GET /api/auth/legal/settings` | Les brouillons, les versions, les informations de l'éditeur et celles qui manquent (`missing`). Réservé à l'administrateur général, comme les trois suivants |
+| `PUT /api/auth/legal/settings/publisher` | Les informations de l'éditeur : `company`, `address`, `registration`, `director`, `contact`, `host`, `host_address`, `data_country`, `jurisdiction` |
+| `PUT`, `DELETE /api/auth/legal/settings/{terms\|notice}/{language}` | Le brouillon d'une langue : `body`, et `before`, le texte qu'on avait sous les yeux. Supprimer revient au texte du CRM en français, et retire le texte dans une autre langue |
+| `POST /api/auth/legal/{terms\|notice}/publication` | Publier le brouillon : `revision`, celle qu'on a lue, et `asks` pour demander à chacun d'accepter |
 | `GET`, `PUT /api/auth/backups` | Les sauvegardes de la nuit : `hour`, `timezone`, `days` (combien de jours elles sont gardées). `last` décrit la dernière nuit, `failed` les bases qui n'ont pas pu être sauvegardées. Réservé à l'administrateur général |
 | `PUT`, `DELETE /api/auth/backups/storage` | Leur second emplacement, au format S3 : `address`, `bucket`, `region`, `key_id`, `secret`. Il est essayé avant d'être gardé, et le secret n'est jamais rendu. `waiting` dit combien de sauvegardes restent à y envoyer |
 | `POST /api/auth/handoff`, `…/open` | Transmettre sa session à une autre adresse du CRM (voir `handoff.rs`) |
@@ -230,6 +237,18 @@ Le CRM envoie les invitations et les liens de mot de passe oublié avec un [List
 - **Mot de passe oublié** : l'écran répond la même chose que l'adresse soit connue ou non. Qui n'a pas de mot de passe reçoit un e-mail qui le renvoie vers son service de connexion. Les textes d'une entreprise ne servent que pour ses membres.
 - **Une copie** n'envoie rien.
 - **Un e-mail de plus** : l'ajouter à `Message` et à `standard.rs`, dans `crates/kernel/src/emails/`, puis donner un `Outgoing` à la file dans la transaction de ce qu'il annonce.
+
+### Textes légaux
+
+Les conditions d'utilisation et les mentions légales valent pour tout le CRM. L'administrateur général les écrit dans **Administration > Textes légaux**, à partir d'un texte fourni, à faire relire par un juriste. Tant que rien n'est publié, rien n'apparaît nulle part.
+
+- **Écrire** : du texte simple, jamais du HTML. Une ligne qui commence par `#` est un titre. Le nom de la société, l'hébergeur et les autres informations se remplissent une fois et sont repris dans les deux textes. S'il en manque une, le texte ne se publie pas.
+- **Langues** : le français est obligatoire. Une langue sans texte montre le français. Rien n'est traduit tout seul.
+- **Publier** crée une version qui ne change plus, avec les informations du moment. La base le garantit. Les anciennes versions restent lisibles par tous.
+- **Accepter** : on coche une case pour créer son compte. Qui avait déjà un compte, ou entre par un service de connexion, accepte à sa prochaine ouverture. En publiant, on choisit de redemander à chacun ou non ; la première version le demande toujours. Les mentions légales se lisent, elles ne s'acceptent pas.
+- **Tant qu'une personne n'a pas accepté**, le serveur refuse tout à sa session (403, `terms_to_accept`), sauf lire, accepter, se déconnecter, et corriger ces textes pour l'administrateur général. Les clés d'API, les agents, les messages reçus et les tâches de fond continuent.
+- **Preuve** : qui, quelle version, dans quelle langue, quand (`system.legal_acceptances`). Elle ne se modifie pas et ne s'efface pas, même quand la personne perd ses accès.
+- **Adresses** : `/conditions-utilisation` et `/mentions-legales`, que `?version=` ouvre sur une ancienne version. Aucune entreprise ne peut prendre ces noms courts.
 
 ### Connexion avec un service externe (OpenID Connect)
 
