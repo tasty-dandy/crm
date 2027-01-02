@@ -101,7 +101,8 @@ const FIXED: Names = Names::new(
 const ONE: Names = Names::new("Une seule", "Only one", "Una sola", "Nur eine", "Una sola");
 const MANY: Names = Names::new("Plusieurs", "Several", "Varias", "Mehrere", "Diverse");
 
-const RULES: &str = "rules";
+/// Not one of those that every object has.
+const CONDITIONS: &str = "guards";
 
 /// What the grid knows already, which the rest depends on.
 #[derive(Debug, Default)]
@@ -212,7 +213,7 @@ pub async fn parameters(
         ("search_guard", SEARCH, SEARCH_HELP, about(target, source)),
     ] {
         all.push(
-            Parameter::new(key, names, RULES, Choice)
+            Parameter::new(key, names, CONDITIONS, Choice)
                 .choices(choices)
                 .help(help),
         );
@@ -224,9 +225,9 @@ pub async fn parameters(
 /// Those of the parameters, in the order shown.
 pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
     let mut all = crm_schemas::asked_groups(parameters);
-    if parameters.iter().any(|one| one.group == RULES) {
+    if parameters.iter().any(|one| one.group == CONDITIONS) {
         let conditions = ParameterGroup {
-            key: RULES,
+            key: CONDITIONS,
             names: Names::new(
                 "Conditions",
                 "Conditions",
@@ -245,4 +246,24 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
         all.insert(1.min(all.len()), conditions);
     }
     all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_is_only_there_once() {
+        let asked = [
+            Parameter::new(
+                "module",
+                MODULE_NAME,
+                crm_schemas::GENERAL,
+                ParameterKind::Choice,
+            ),
+            Parameter::new("guard", GUARD, CONDITIONS, ParameterKind::Choice),
+        ];
+        let keys: Vec<_> = groups(&asked).iter().map(|group| group.key).collect();
+        assert_eq!(keys, [crm_schemas::GENERAL, CONDITIONS]);
+    }
 }
