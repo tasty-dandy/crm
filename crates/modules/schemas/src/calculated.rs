@@ -947,15 +947,11 @@ pub async fn after(tx: &mut TenantTx) -> Result<()> {
     .await?
     .into_iter()
     .collect();
+    let mut plans = Vec::new();
     for target in book.targets() {
-        let plan = match Plan::of(tx, &book, target).await {
-            Ok(Some(plan)) => plan,
-            Ok(None) => continue,
-            Err(error) => {
-                broken(target, error)?;
-                continue;
-            }
-        };
+        plans.extend(plan_of(tx, &book, target).await?);
+    }
+    for plan in &plans {
         if changed.contains(plan.table) {
             let ids: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
                 "SELECT c.id FROM schemas.changed_rows($1, NULL) c (id)
@@ -970,9 +966,12 @@ pub async fn after(tx: &mut TenantTx) -> Result<()> {
             allow_twins(tx, false).await?;
             if !plan.elsewhere.is_empty() {
                 // What it read may be changing at the same time.
-                wait_for(tx, target, None, "SELECT unnest($3::uuid[])", &ids).await?;
+                wait_for(tx, plan.target, None, "SELECT unnest($3::uuid[])", &ids).await?;
             }
         }
+    }
+    // Once all of them are right: one can read what another one just gave.
+    for plan in &plans {
         for read in &plan.elsewhere {
             plan.note(tx, &changed, read).await?;
         }
