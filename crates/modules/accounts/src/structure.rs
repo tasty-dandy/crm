@@ -206,6 +206,24 @@ pub const STRUCTURE: Structure = Structure {
             parts: &[],
         },
         ObjectTable {
+            object: "legal_form",
+            names: Names::new(
+                "Formes juridiques",
+                "Legal forms",
+                "Formas jurídicas",
+                "Rechtsformen",
+                "Forme giuridiche",
+            ),
+            adds: None,
+            read: READ,
+            fields: &[Shown::text("labels").required()],
+            values: Some(Values {
+                path: "/accounts/legal-forms",
+                tree: false,
+            }),
+            parts: &[],
+        },
+        ObjectTable {
             object: "industry",
             names: Names::new(
                 "Secteurs d'activité",

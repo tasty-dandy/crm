@@ -12,7 +12,9 @@ use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, note_view_rea
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::contract::{Action, ArchivedDuplicate, Doing, Done, Record, Records, View, Views};
+use crate::contract::{
+    Action, ArchivedDuplicate, Doing, Done, Record, Records, SimilarRecord, View, Views,
+};
 use crate::deeds::{self, Outcome, wrongs_told};
 use crate::menu::{self, Listed, Shows};
 use crate::requests::{self, Request};
@@ -326,12 +328,20 @@ async fn told(
         name: twin.name,
         archived_at: twin.archived_at,
     });
+    let similar = crm_schemas::similar_of(tx, &done.object, done.id).await?;
+    let similar = similar.into_iter().map(|(one, archived)| SimilarRecord {
+        view: view.clone(),
+        key: one.id,
+        name: one.name,
+        archived,
+    });
     Ok(Done {
         name: None,
         parts: None,
         note: None,
         tried: None,
         archived_duplicates: archived.collect(),
+        similar: similar.collect(),
         view,
         key: done.id,
         shown: done.shown,

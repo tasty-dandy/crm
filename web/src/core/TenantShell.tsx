@@ -25,6 +25,7 @@ import { CurrentTenant, isAllowed, useTenant } from "./tenant.ts";
 import { t } from "../i18n/index.ts";
 import { browserCulture, cultureIn } from "./culture.ts";
 import { LanguageChoice } from "./LanguageChoice.tsx";
+import { WithSimilarWarning } from "../modules/records/SimilarRecords.tsx";
 import { WithViewsWarning } from "./ViewReaders.tsx";
 import { WithCulture } from "./WithCulture.tsx";
 import { WithSavePlace } from "../ui/Saving.tsx";
@@ -208,7 +209,9 @@ function Frame({ modules }: { modules: ScreenModule[] }) {
           <TenantSpaceNote />
           <EntryBlocked value={tenant.space?.level === "blocked"}>
             <Modules value={known}>
-              <Outlet />
+              <WithSimilarWarning>
+                <Outlet />
+              </WithSimilarWarning>
             </Modules>
           </EntryBlocked>
         </WithSavePlace>

@@ -1,5 +1,5 @@
 /** The rules that refuse the same record twice, and the archived records like a new one. */
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 export default {
   /** Group of the rules in the grid of an object. */
@@ -11,7 +11,7 @@ export default {
   delete: "Elimina la regola",
   deleted: (name: string) => `La regola «${name}» è stata eliminata.`,
   deleting: "I duplicati saranno di nuovo possibili. Nessuna scheda cambia.",
-  together: "Campi identici insieme",
+  together: "Campi confrontati insieme",
   togetherHelp: "Un campo vuoto non viene mai confrontato.",
   /** Name of each line, from 1. */
   field: (index: number) => `Campo ${index}`,
@@ -53,4 +53,26 @@ export default {
   notRestored: "Questa scheda non può essere ripristinata.",
   /** In a history, before the name of the record. */
   twin: "Scheda archiviata identica",
+  /** A field of a rule can also be only alike: then the rule tells people, and refuses nothing. */
+  alike: {
+    warned: "Si avvisa",
+    warnedHelp: "Una somiglianza può sbagliare: non rifiuta mai nulla.",
+    /** What the rule finds among the records there are. */
+    found: "Somiglianze",
+    some: (count: number, more: boolean, records: number) => `${plural(count, "somiglianza", "somiglianze")}${more ? " o più" : ""} su ${plural(records, "scheda", "schede")}.`,
+    none: (records: number) => `Nessuna somiglianza su ${plural(records, "scheda", "schede")}.`,
+    among: (count: number) => `Qui si guardano solo le ultime ${number(count)} schede. La regola vale per tutte.`,
+    record: "Scheda",
+    looksLike: "Somiglia a",
+    /** Before a record that looks like others is saved. */
+    title: (several: boolean): string => (several ? "Alcune schede somigliano alla Sua" : "Una scheda somiglia alla Sua"),
+    help: "È la stessa? Non è ancora stato salvato nulla.",
+    archived: "archiviata",
+    open: "Apri",
+    openBeside: (name: string) => `Apri «${name}» in una nuova scheda del browser`,
+    back: "Torna a quanto ho scritto",
+    save: "Salva comunque",
+    /** In a history, before the name of the record. */
+    made: "Scheda simile",
+  },
 };

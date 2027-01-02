@@ -4,7 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
 use axum::{Extension, Router};
-use crm_kernel::culture::{self, Labels};
+use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::duplicates::Duplicates;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterKind};
@@ -16,6 +16,7 @@ use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::alike::{self, AlikeFields, AlikeToday};
 use crate::asked::{self, GENERAL};
 use crate::duplicates::{DuplicateRule, FIELDS_TOGETHER, LOOSE, Watch};
 use crate::menus::{Locks, ModuleAction, Told};
@@ -27,6 +28,51 @@ use crate::{Reason, Table, WRITE, objects, store};
 
 /// More would mean nothing to anyone.
 const MAX_FIELDS: usize = 10;
+
+/// The choice of a field that is not alike.
+const SAME: &str = "same";
+const COMPARISON: Names = Names::new(
+    "Comparaison",
+    "Comparison",
+    "Comparación",
+    "Vergleich",
+    "Confronto",
+);
+const IDENTICAL: Names = Names::new(
+    "Identique",
+    "Identical",
+    "Idéntico",
+    "Identisch",
+    "Identico",
+);
+const STRICT: Names = Names::new(
+    "Ressemblant, strict",
+    "Alike, strict",
+    "Parecido, estricto",
+    "Ähnlich, streng",
+    "Simile, rigoroso",
+);
+const NORMAL: Names = Names::new(
+    "Ressemblant, normal",
+    "Alike, normal",
+    "Parecido, normal",
+    "Ähnlich, normal",
+    "Simile, normale",
+);
+const FLEXIBLE: Names = Names::new(
+    "Ressemblant, souple",
+    "Alike, flexible",
+    "Parecido, flexible",
+    "Ähnlich, locker",
+    "Simile, flessibile",
+);
+const IGNORED: Names = Names::new(
+    "Mots à ignorer",
+    "Words to ignore",
+    "Palabras que ignorar",
+    "Zu ignorierende Wörter",
+    "Parole da ignorare",
+);
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -60,6 +106,9 @@ struct DuplicateRuleForm {
     delete: Option<Told>,
     /// The fields that can be compared are the choices of `fields`.
     parameters: Vec<Parameter>,
+    /// Those of its fields that can only be alike. How each one is compared is `level`, and the
+    /// words that it ignores are `ignored`.
+    texts: Vec<String>,
 }
 
 /// The fields of a table that a rule can compare: those with a single value.
@@ -100,6 +149,32 @@ async fn form_of(
         GENERAL,
         ParameterKind::YesNo,
     ));
+    parameters.push(
+        Parameter::new("level", COMPARISON, GENERAL, ParameterKind::Choice)
+            .required()
+            .choices(vec![
+                ParameterChoice::new(SAME, IDENTICAL),
+                ParameterChoice::new("strict", STRICT),
+                ParameterChoice::new("normal", NORMAL),
+                ParameterChoice::new("flexible", FLEXIBLE),
+            ]),
+    );
+    let lists: Vec<(String, Jsonb<Labels>)> = sqlx::query_as(
+        "SELECT key, labels FROM schemas.lists
+         WHERE own_module IS NULL OR NOT schemas.is_archived('m_' || own_module || '.')
+         ORDER BY module, key",
+    )
+    .fetch_all(tx.conn())
+    .await?;
+    let lists = lists.into_iter();
+    parameters.push(
+        Parameter::new("ignored", IGNORED, GENERAL, ParameterKind::Choice).choices(
+            lists
+                .map(|(key, Jsonb(labels))| ParameterChoice::new(key, labels))
+                .collect(),
+        ),
+    );
+    let texts = alike::texts(tx, table, &properties).await?;
     let action = match new {
         true => ModuleAction::AddDuplicateRule,
         false => ModuleAction::Update,
@@ -108,6 +183,7 @@ async fn form_of(
         action: action.told(lock),
         delete: (!new).then(|| ModuleAction::Delete.told(lock)),
         parameters,
+        texts: texts.into_iter().collect(),
     }))
 }
 
@@ -146,6 +222,8 @@ struct Tried {
     /// Separated by commas.
     fields: String,
     loose: bool,
+    /// [`AlikeFields`], as a JSON text.
+    alike: Option<String>,
 }
 
 /// What a rule finds today.
@@ -156,6 +234,8 @@ struct DuplicatesToday {
     #[ts(type = "number")]
     records: i64,
     duplicates: Option<Duplicates>,
+    /// For a rule that has fields that are only alike.
+    alike: Option<AlikeToday>,
 }
 
 /// What a rule would find today, before adding it.
@@ -164,24 +244,37 @@ async fn attempt(
     Extension(tables): Tables,
     ctx: Context,
     Path(target): Path<String>,
-    Query(Tried { fields, loose }): Query<Tried>,
+    Query(tried): Query<Tried>,
 ) -> Result<Json<DuplicatesToday>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let table = find(&mut tx, tables, &target).await?;
     let properties = store::properties(&mut tx).await?;
-    let fields: Vec<_> = fields.split(',').map(str::to_owned).collect();
+    let fields: Vec<_> = tried.fields.split(',').map(str::to_owned).collect();
+    let alike = tried.alike.as_deref().unwrap_or("{}");
+    let alike = serde_json::from_str(alike)
+        .map_err(|_| Error::invalid(Reason::NotComparable).on("fields"))?;
     let rule = DuplicateRule {
         id: Uuid::nil(),
         target,
         key: String::new(),
         labels: Labels::default(),
         fields,
-        loose,
+        loose: tried.loose,
+        alike,
     };
-    let watch = watch(&rule, table, &properties)?;
-    Ok(Json(DuplicatesToday {
-        records: watch.count(&mut tx).await?,
-        duplicates: watch.found(&mut tx).await?,
+    let watch = watch(&mut tx, &rule, table, &properties).await?;
+    let records = watch.count(&mut tx).await?;
+    Ok(Json(match rule.is_sure() {
+        true => DuplicatesToday {
+            records,
+            duplicates: watch.found(&mut tx).await?,
+            alike: None,
+        },
+        false => DuplicatesToday {
+            records,
+            duplicates: None,
+            alike: Some(alike::tried(&mut tx, &watch, records).await?),
+        },
     }))
 }
 
@@ -195,6 +288,9 @@ struct DuplicateRuleInput {
     /// `registration_number`, or `extended.size` for a property.
     fields: Vec<String>,
     loose: bool,
+    /// Those of its fields that are only alike, by field.
+    #[serde(default)]
+    alike: AlikeFields,
 }
 
 /// What may change once it exists.
@@ -205,10 +301,18 @@ struct DuplicateRuleUpdate {
     labels: Labels,
     fields: Vec<String>,
     loose: bool,
+    /// Those of its fields that are only alike, by field.
+    #[serde(default)]
+    alike: AlikeFields,
 }
 
 /// What a rule looks at, if it can.
-fn watch(rule: &DuplicateRule, table: &'static Table, properties: &Properties) -> Result<Watch> {
+async fn watch(
+    tx: &mut TenantTx,
+    rule: &DuplicateRule,
+    table: &'static Table,
+    properties: &Properties,
+) -> Result<Watch> {
     let refused = |error: Error| Err(error.on("fields"));
     let choices = comparable(table, properties);
     let mut seen = std::collections::HashSet::new();
@@ -226,6 +330,7 @@ fn watch(rule: &DuplicateRule, table: &'static Table, properties: &Properties) -
             return refused(Error::invalid(Reason::NotComparable));
         }
     }
+    alike::check(tx, rule, table, properties).await?;
     Watch::of(rule, &[table], properties)
         .ok_or_else(|| Error::invalid(Reason::NotComparable).on("fields"))
 }
@@ -234,6 +339,10 @@ fn watch(rule: &DuplicateRule, table: &'static Table, properties: &Properties) -
 /// until the end of the transaction.
 async fn start(tx: &mut TenantTx, watch: &Watch) -> Result<()> {
     store::run(tx, &[watch.start()]).await?;
+    // What is only alike can be there already.
+    if !watch.alike.is_empty() {
+        return Ok(());
+    }
     match watch.found(tx).await? {
         None => Ok(()),
         Some(duplicates) => {
@@ -285,11 +394,12 @@ async fn add(
         labels,
         fields: input.fields,
         loose: input.loose,
+        alike: input.alike,
     };
-    let watch = watch(&rule, table, &properties)?;
+    let watch = watch(&mut tx, &rule, table, &properties).await?;
     sqlx::query(
-        "INSERT INTO schemas.duplicate_rules (id, target, key, labels, fields, loose)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO schemas.duplicate_rules (id, target, key, labels, fields, loose, alike)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(rule.id)
     .bind(&rule.target)
@@ -297,6 +407,7 @@ async fn add(
     .bind(Jsonb(&rule.labels))
     .bind(&rule.fields)
     .bind(rule.loose)
+    .bind(Jsonb(&rule.alike))
     .execute(tx.conn())
     .await?;
     start(&mut tx, &watch).await?;
@@ -324,16 +435,19 @@ async fn update(
         labels,
         fields: input.fields,
         loose: input.loose,
+        alike: input.alike,
         ..before.clone()
     };
-    let new = watch(&after, table, &properties)?;
+    let new = watch(&mut tx, &after, table, &properties).await?;
     sqlx::query(
-        "UPDATE schemas.duplicate_rules SET labels = $2, fields = $3, loose = $4 WHERE id = $1",
+        "UPDATE schemas.duplicate_rules 
+         SET labels = $2, fields = $3, loose = $4, alike = $5 WHERE id = $1",
     )
     .bind(id)
     .bind(Jsonb(&after.labels))
     .bind(&after.fields)
     .bind(after.loose)
+    .bind(Jsonb(&after.alike))
     .execute(tx.conn())
     .await?;
     let old = Watch::of(&before, &[table], &properties);

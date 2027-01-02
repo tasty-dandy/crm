@@ -172,10 +172,24 @@ pub struct Done {
     /// rule. The last one archived comes first. Not there if there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub archived_duplicates: Vec<ArchivedDuplicate>,
+    /// These records look like what was just saved, for a duplicate rule: it may be one of
+    /// them. The nearest comes first, and there are five at most. Not there if there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub similar: Vec<SimilarRecord>,
     /// The whole value of a masked field, for the action `reveal`: the history of the record
     /// says who asked for it. Not there when the same `request` is given again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shown: Option<String>,
+}
+
+/// A record that looks like the one that was saved.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SimilarRecord {
+    /// The view to open it with. Null if none shows such records.
+    pub view: Option<String>,
+    pub key: Uuid,
+    pub name: String,
+    pub archived: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]

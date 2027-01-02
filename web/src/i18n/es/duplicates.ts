@@ -1,5 +1,5 @@
 /** The rules that refuse the same record twice, and the archived records like a new one. */
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 export default {
   /** Group of the rules in the grid of an object. */
@@ -11,7 +11,7 @@ export default {
   delete: "Eliminar la regla",
   deleted: (name: string) => `La regla «${name}» está eliminada.`,
   deleting: "Los duplicados volverán a ser posibles. Ninguna ficha cambia.",
-  together: "Campos idénticos a la vez",
+  together: "Campos comparados a la vez",
   togetherHelp: "Un campo vacío nunca se compara.",
   /** Name of each line, from 1. */
   field: (index: number) => `Campo ${index}`,
@@ -53,4 +53,26 @@ export default {
   notRestored: "Esta ficha no se puede restaurar.",
   /** In a history, before the name of the record. */
   twin: "Ficha archivada idéntica",
+  /** A field of a rule can also be only alike: then the rule tells people, and refuses nothing. */
+  alike: {
+    warned: "Se avisa",
+    warnedHelp: "Un parecido puede equivocarse: nunca rechaza nada.",
+    /** What the rule finds among the records there are. */
+    found: "Parecidos",
+    some: (count: number, more: boolean, records: number) => `${plural(count, "parecido", "parecidos")}${more ? " o más" : ""} en ${plural(records, "ficha", "fichas")}.`,
+    none: (records: number) => `Ningún parecido en ${plural(records, "ficha", "fichas")}.`,
+    among: (count: number) => `Aquí solo se miran las últimas ${number(count)} fichas. La regla vale para todas.`,
+    record: "Ficha",
+    looksLike: "Se parece a",
+    /** Before a record that looks like others is saved. */
+    title: (several: boolean): string => (several ? "Algunas fichas se parecen a la suya" : "Una ficha se parece a la suya"),
+    help: "¿Es la misma? Todavía no se ha guardado nada.",
+    archived: "archivada",
+    open: "Abrir",
+    openBeside: (name: string) => `Abrir «${name}» en una pestaña nueva`,
+    back: "Volver a lo que he escrito",
+    save: "Guardar de todos modos",
+    /** In a history, before the name of the record. */
+    made: "Ficha parecida",
+  },
 };

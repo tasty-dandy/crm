@@ -20,7 +20,7 @@
 use std::collections::BTreeSet;
 
 use crm_kernel::events::{
-    BoxFuture, IncomingError, Processing, Received, StepFailure, StepWarnings,
+    BoxFuture, IncomingError, Processing, Received, StepFailure, StepSimilar, StepWarnings,
 };
 use crm_kernel::records::{EXTENDED, Values};
 use crm_kernel::{Db, Error, Reason as Common, Result, TenantTx};
@@ -64,7 +64,7 @@ pub enum Stop {
         error: IncomingError,
         /// What the steps before would do.
         before: Vec<Planned>,
-        warnings: StepWarnings,
+        warnings: Box<StepWarnings>,
     },
     /// The CRM could not do it now.
     Later,
@@ -227,7 +227,7 @@ pub async fn receive(db: &Db, tables: &'static [Table], message: &Received) -> R
         Ok(played) => played,
         Err(Stop::Failed {
             error, warnings, ..
-        }) => return Ok(Processing::Failed(error, warnings)),
+        }) => return Ok(Processing::Failed(error, *warnings)),
         Err(Stop::Later) => return Ok(Processing::Later),
     };
     // Its steps may have changed meanwhile.
@@ -258,6 +258,8 @@ pub async fn play(
             let opened = opens.open().await;
             let mut tx = opened.map_err(|error| at(0, None, error))?;
             write(&mut tx, tables, &planned).await?;
+            let similar = similar(&mut tx, tables, &planned).await;
+            warnings.similar = similar.map_err(|error| at(0, None, error))?;
             Ok(tx)
         };
         let Halted { step, row, why } = match done.await {
@@ -288,7 +290,7 @@ pub async fn play(
                 return Err(Stop::Failed {
                     error,
                     before,
-                    warnings,
+                    warnings: Box::new(warnings),
                 });
             }
         }
@@ -781,6 +783,43 @@ async fn write(
         check_now(tx).await.map_err(|error| at(rank, None, error))?;
     }
     Ok(())
+}
+
+/// The records that look like those that were written, once for each.
+async fn similar(
+    tx: &mut TenantTx,
+    tables: &'static [Table],
+    planned: &[Planned],
+) -> Result<Vec<StepSimilar>> {
+    let mut written = crm_schemas::written_alike(tx).await?;
+    let mut all = Vec::new();
+    for (rank, one) in planned.iter().enumerate() {
+        if written.is_empty() {
+            break;
+        }
+        let target = Target::find(tx, tables, &one.step).await?;
+        for (row, values) in one.rows.iter().enumerate() {
+            let (table, id) = match &target {
+                Target::Own(own) => (own.table.target, values.id),
+                Target::Linked(place) => (place.table.object, one.parent),
+            };
+            let Some(id) = id.filter(|id| written.remove(id)) else {
+                continue;
+            };
+            let object = object_of(table);
+            let similar = crm_schemas::similar_of(tx, &object, id).await?;
+            if !similar.is_empty() {
+                all.push(StepSimilar {
+                    step: rank + 1,
+                    table: one.step.table.clone(),
+                    row: one.listed.then_some(row + 1),
+                    object,
+                    records: similar.into_iter().map(|(one, _)| one.id).collect(),
+                });
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// Removes the rows that the record has and that its message does not give, if they are

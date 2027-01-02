@@ -1,5 +1,5 @@
 /** The rules that refuse the same record twice, and the archived records like a new one. */
-import { plural } from "../words.ts";
+import { number, plural } from "../words.ts";
 
 export default {
   /** Group of the rules in the grid of an object. */
@@ -11,7 +11,7 @@ export default {
   delete: "Supprimer la règle",
   deleted: (name: string) => `La règle « ${name} » est supprimée.`,
   deleting: "Les doublons seront de nouveau possibles. Aucune fiche ne change.",
-  together: "Champs identiques ensemble",
+  together: "Champs comparés ensemble",
   togetherHelp: "Un champ vide n'est jamais comparé.",
   /** Name of each line, from 1. */
   field: (index: number) => `Champ ${index}`,
@@ -53,4 +53,26 @@ export default {
   notRestored: "Cette fiche ne peut pas être restaurée.",
   /** In a history, before the name of the record. */
   twin: "Fiche archivée identique",
+  /** A field of a rule can also be only alike: then the rule tells people, and refuses nothing. */
+  alike: {
+    warned: "On prévient",
+    warnedHelp: "Une ressemblance peut se tromper : elle ne refuse jamais.",
+    /** What the rule finds among the records there are. */
+    found: "Ressemblances",
+    some: (count: number, more: boolean, records: number) => `${plural(count, "ressemblance", "ressemblances")}${more ? " ou plus" : ""} sur ${plural(records, "fiche", "fiches")}.`,
+    none: (records: number) => `Aucune ressemblance sur ${plural(records, "fiche", "fiches")}.`,
+    among: (count: number) => `Seules les ${number(count)} dernières fiches sont regardées ici. La règle, elle, vaut pour toutes.`,
+    record: "Fiche",
+    looksLike: "Ressemble à",
+    /** Before a record that looks like others is saved. */
+    title: (several: boolean): string => (several ? "Des fiches ressemblent à la vôtre" : "Une fiche ressemble à la vôtre"),
+    help: "Est-ce la même ? Rien n'est encore enregistré.",
+    archived: "archivée",
+    open: "Ouvrir",
+    openBeside: (name: string) => `Ouvrir « ${name} » dans un nouvel onglet`,
+    back: "Revenir à ma saisie",
+    save: "Enregistrer quand même",
+    /** In a history, before the name of the record. */
+    made: "Fiche ressemblante",
+  },
 };

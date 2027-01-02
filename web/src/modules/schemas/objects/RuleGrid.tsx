@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { ApiError } from "../../../api/error.ts";
 import type { Action } from "../../../api/types/Action.ts";
+import type { AlikeToday } from "../../../api/types/AlikeToday.ts";
 import type { DuplicateGroup } from "../../../api/types/DuplicateGroup.ts";
 import type { DuplicateRule } from "../../../api/types/DuplicateRule.ts";
 import type { DuplicateRuleForm } from "../../../api/types/DuplicateRuleForm.ts";
@@ -47,28 +48,64 @@ import { keyOf, namesToSend } from "./naming.ts";
 import { propertyOf } from "./parameters.ts";
 import { pathTo, type Place } from "./place.ts";
 import { useObject } from "./scope.ts";
-import { linesOf, NO_FIELD, sent, withLine } from "./ruleFields.ts";
+import {
+  type AlikeFields,
+  linesOf,
+  NO_FIELD,
+  SAME,
+  sent,
+  sentAlike,
+  withIgnored,
+  withLevel,
+  withLine,
+} from "./ruleFields.ts";
 
 /** What can be typed for a rule. A field not chosen yet is empty. */
 type Draft = DuplicateRuleUpdate;
 
 const LINE = "fields.";
+/** How the field of a line is compared, and the words that it ignores. */
+const LEVEL = "level.";
+const IGNORED = "ignored.";
 
-const valuesOf = ({ labels, fields, loose }: Draft): Record<string, Value> => ({
+const isAlike = ({ fields, alike }: Draft) => fields.some((field) => alike[field]);
+
+const valuesOf = ({ labels, fields, loose, alike }: Draft): Record<string, Value> => ({
   ...nameValues(labels),
   ...Object.fromEntries(fields.map((field, index) => [LINE + index, field || null])),
+  ...Object.fromEntries(
+    fields.flatMap((field, index) => [
+      [LEVEL + index, alike[field]?.level ?? SAME],
+      [IGNORED + index, alike[field]?.ignored ?? null],
+    ]),
+  ),
   loose,
-  refused: t.duplicates.refused,
+  refused: fields.some((field) => alike[field])
+    ? t.duplicates.alike.warned
+    : t.duplicates.refused,
 });
 
 function changed(draft: Draft, key: string, value: Value): Draft {
   const labels = renamed(draft.labels, key, value);
   if (labels) return { ...draft, labels };
   if (key === "loose") return { ...draft, loose: value === true };
+  const fieldOf = (start: string) => draft.fields[Number(key.slice(start.length))] ?? NO_FIELD;
+  if (key.startsWith(LEVEL)) {
+    return { ...draft, alike: withLevel(draft.alike, fieldOf(LEVEL), String(value ?? SAME)) };
+  }
+  if (key.startsWith(IGNORED)) {
+    return { ...draft, alike: withIgnored(draft.alike, fieldOf(IGNORED), String(value ?? "")) };
+  }
   if (!key.startsWith(LINE)) return draft;
   const line = Number(key.slice(LINE.length));
   return { ...draft, fields: withLine(draft.fields, line, String(value ?? "")) };
 }
+
+/** Without what is not chosen. */
+const toSend = (draft: Draft): Draft => {
+  const fields = sent(draft.fields);
+  return { ...draft, fields, alike: sentAlike(draft.alike, fields) };
+};
 
 /** What a rule asks, as the server tells it. */
 function useForm(path: string) {
@@ -82,17 +119,20 @@ function useForm(path: string) {
 
 /** The lines of the grid: one for each field, then what the rule finds today. */
 function propertiesOf(
-  { parameters }: DuplicateRuleForm,
-  { fields, loose }: Draft,
+  { parameters, texts }: DuplicateRuleForm,
+  draft: Draft,
   table: StructureTable,
   locked: boolean,
   add: () => void,
 ): Property[] {
+  const { fields, loose, alike } = draft;
   const all = parameters.map((one) => propertyOf(one, locked));
+  const compared = (key: string, start: string, index: number) =>
+    all.filter((one) => one.key === key).map((one) => ({ ...one, key: start + index, group: "fields" }));
   const asked = all.find(({ key }) => key === "fields");
   const choices = asked?.type === "choice" ? asked.choices : [];
-  const lines = linesOf(choices, fields, t.duplicates.removeField).map(
-    (choices, index): Property => ({
+  const lines = linesOf(choices, fields, t.duplicates.removeField).flatMap(
+    (choices, index): Property[] => [{
       key: LINE + index,
       label: t.duplicates.field(index + 1),
       group: "fields",
@@ -108,28 +148,39 @@ function propertiesOf(
               action: { label: t.duplicates.addField, onClick: add },
             }),
         }),
-    }),
+    },
+    // Only texts can be alike.
+    ...(texts.includes(fields[index] ?? NO_FIELD) ? compared("level", LEVEL, index) : []),
+    ...(alike[fields[index] ?? NO_FIELD] ? compared("ignored", IGNORED, index) : []),
+    ],
   );
   return [
-    ...all.flatMap((one) =>
-      one.key === "fields"
-        ? lines
-        : one.key === "loose"
-          ? [{ ...one, group: "comparison" }]
-          : [one],
-    ),
-    { ...READ_ONLY, key: "refused", label: t.duplicates.ifDuplicate, group: "comparison" },
+    ...all.flatMap((one) => {
+      if (one.key === "fields") return lines;
+      if (one.key === "level" || one.key === "ignored") return [];
+      if (one.key !== "loose") return [one];
+      // What is alike never minds them.
+      const isAsked = fields.some((field) => !alike[field]);
+      return isAsked ? [{ ...one, group: "comparison" }] : [];
+    }),
+    {
+      ...READ_ONLY,
+      key: "refused",
+      label: t.duplicates.ifDuplicate,
+      group: "comparison",
+      ...(isAlike(draft) && { help: t.duplicates.alike.warnedHelp }),
+    },
     ...(locked
       ? []
       : [
           {
             key: "today",
-            label: t.duplicates.found,
+            label: isAlike(draft) ? t.duplicates.alike.found : t.duplicates.found,
             group: "today",
             type: "custom",
             render: ({ id }) => (
               <output id={id}>
-                <Today table={table} fields={sent(fields)} loose={loose} />
+                <Today table={table} fields={sent(fields)} loose={loose} alike={toSend(draft).alike} />
               </output>
             ),
           } satisfies Property,
@@ -151,15 +202,21 @@ function Today({
   table,
   fields,
   loose,
+  alike,
 }: {
   table: StructureTable;
   fields: string[];
   loose: boolean;
+  alike: AlikeFields;
 }) {
   const { tenant, api } = useTenant();
-  const query = new URLSearchParams({ fields: fields.join(","), loose: String(loose) });
+  const query = new URLSearchParams({
+    fields: fields.join(","),
+    loose: String(loose),
+    alike: JSON.stringify(alike),
+  });
   const { data, error } = useQuery({
-    queryKey: [tenant.id, "schemas", "duplicates", table.target, fields, loose],
+    queryKey: [tenant.id, "schemas", "duplicates", table.target, fields, loose, alike],
     queryFn: () =>
       api<DuplicatesToday>("GET", `/schemas/tables/${table.target}/duplicate_rules?${query}`),
     enabled: fields.length > 0,
@@ -171,6 +228,7 @@ function Today({
   if (error) return <span className="pg-status pg-status-error">{messageOf(error)}</span>;
   if (!data) return t.common.loading;
   const { records, duplicates } = data;
+  if (data.alike) return <LooksLike found={data.alike} records={records} />;
   if (!duplicates) {
     return <span className="pg-status pg-status-success">{t.duplicates.none(records)}</span>;
   }
@@ -185,6 +243,48 @@ function Today({
       </ul>
       {told < duplicates.count && <span className="pg-help">{t.duplicates.more}</span>}
       <span className="pg-help">{t.duplicates.correct}</span>
+    </>
+  );
+}
+
+/** The records that look like each other, the nearest first. */
+function LooksLike({ found, records }: { found: AlikeToday; records: number }) {
+  const texts = t.duplicates.alike;
+  const { count, more, among, pairs } = found;
+  const looked = among ?? records;
+  return (
+    <>
+      <span className="pg-status">
+        {count > 0 ? texts.some(count, more, looked) : texts.none(looked)}
+      </span>
+      {pairs.length > 0 && (
+        <table aria-label={texts.found}>
+          <thead>
+            <tr>
+              <th scope="col">{texts.record}</th>
+              <th scope="col">{texts.looksLike}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pairs.map(({ one, other }) => (
+              <tr key={one.id + other.id}>
+                <td data-label={texts.record}>
+                  <ToRecord target={one.target} id={one.id}>
+                    {one.name}
+                  </ToRecord>
+                </td>
+                <td data-label={texts.looksLike}>
+                  <ToRecord target={other.target} id={other.id}>
+                    {other.name}
+                  </ToRecord>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {pairs.length < count && <span className="pg-help">{t.duplicates.more}</span>}
+      {among !== null && <span className="pg-help">{texts.among(among)}</span>}
     </>
   );
 }
@@ -286,12 +386,12 @@ function Known({ table, rule, form }: Props & { rule: DuplicateRule; form: Dupli
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
-  const { labels, fields, loose } = rule;
-  const draft = typed ?? { labels, fields, loose };
+  const { labels, fields, loose, alike } = rule;
+  const draft = typed ?? { labels, fields, loose, alike };
   const url = `/schemas/duplicate_rules/${rule.id}`;
   const home: Place = { kind: "table", table: table.key };
   const save = useSchemaChange(
-    (input: Draft) => perform(form.action, "PUT", url, { ...input, fields: sent(input.fields) }),
+    (input: Draft) => perform(form.action, "PUT", url, toSend(input)),
     () => {
       setTyped(null);
       setDone(t.objects.saved);
@@ -383,6 +483,7 @@ function New({ table, form, taken }: Props & { form: DuplicateRuleForm; taken: s
     labels: {} as Labels,
     fields: [NO_FIELD],
     loose: true,
+    alike: {},
   });
   const [touched, setTouched] = useState(false);
   const toSave = useRef<HTMLFormElement>(null);
@@ -391,12 +492,12 @@ function New({ table, form, taken }: Props & { form: DuplicateRuleForm; taken: s
   const { object } = scope.main;
   const key = keyOf(draft.labels, taken, ruleKeyFor);
   const add = useSchemaChange(
-    async ({ labels, fields, loose }: Draft) => {
+    async (draft: Draft) => {
+      const { labels, ...compared } = toSend(draft);
       const input: DuplicateRuleInput = {
         key,
         labels: namesToSend(tenant, labels, LABELS),
-        fields: sent(fields),
-        loose,
+        ...compared,
       };
       const url = `/schemas/tables/${table.target}/duplicate_rules`;
       return perform<DuplicateRule>(form.action, "POST", url, input);

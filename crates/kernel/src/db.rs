@@ -831,6 +831,12 @@ impl TenantTx {
         if self.trial {
             return Err(Error::Internal("a trial is never saved".to_owned()));
         }
+        // What was made up for someone who is anonymised looks like the others.
+        if self.ctx.is_asked && self.anonymised.is_empty() {
+            for module in self.settings().modules() {
+                module.ask(&mut self).await?;
+            }
+        }
         if self.ctx.is_warned {
             view_reads::check(&mut self).await?;
         }

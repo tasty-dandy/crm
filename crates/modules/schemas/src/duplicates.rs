@@ -2,7 +2,8 @@
 //! together. The database guarantees it, with `schemas.compared`: here is what leads to it,
 //! and what is told to people.
 //!
-//! An archived record keeps nobody from making a new one: it is only told.
+//! An archived record keeps nobody from making a new one: it is only told. A rule that has
+//! fields that are only alike never does either: see [`crate::alike`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -14,12 +15,14 @@ use crm_kernel::records::RecordType;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Reason as Common, Result, SettingsState, TenantTx, actor_name, quoted};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::alike::{self, Alike, AlikeFields};
+use crate::lists::LISTS;
 use crate::model::Field;
 use crate::structure::{Holder, Properties, Storage};
 use crate::{Reason, Table, copying, links, own, store, wholes};
@@ -46,7 +49,7 @@ pub const LOOSE: Names = Names::new(
 );
 
 /// Starts the name of a property, among the fields of a rule.
-const EXTENDED: &str = "extended.";
+pub const EXTENDED: &str = "extended.";
 
 /// At most, among those shown.
 const GROUPS: i64 = 20;
@@ -65,17 +68,36 @@ pub struct DuplicateRule {
     pub fields: Vec<String>,
     /// Capitals, accents and spaces make no difference.
     pub loose: bool,
+    /// Those of its fields that are only alike. With any, the rule refuses nothing: it tells
+    /// people.
+    #[serde(default)]
+    #[sqlx(json)]
+    pub alike: AlikeFields,
+}
+
+impl DuplicateRule {
+    /// Whether it tells which records are the same one. Otherwise they are only alike.
+    pub fn is_sure(&self) -> bool {
+        self.alike.is_empty()
+    }
 }
 
 /// Those of a table, by its name in the schemas.
 pub async fn rules_of(tx: &mut TenantTx, target: &str) -> Result<Vec<DuplicateRule>> {
     Ok(sqlx::query_as(
-        "SELECT id, target, key, labels, fields, loose FROM schemas.duplicate_rules
+        "SELECT id, target, key, labels, fields, loose, alike FROM schemas.duplicate_rules
          WHERE target = $1 ORDER BY key",
     )
     .bind(target)
     .fetch_all(tx.conn())
     .await?)
+}
+
+/// Those that tell which records are the same one.
+pub async fn sure_rules_of(tx: &mut TenantTx, target: &str) -> Result<Vec<DuplicateRule>> {
+    let mut rules = rules_of(tx, target).await?;
+    rules.retain(DuplicateRule::is_sure);
+    Ok(rules)
 }
 
 /// Those of some settings.
@@ -102,11 +124,14 @@ pub struct Watch {
     id: Uuid,
     /// The table that has the fields, and its object.
     table: &'static str,
-    object: &'static str,
+    pub object: &'static str,
     /// Its column that leads to the object, for a linked table.
     owner: Option<&'static str>,
     loose: bool,
+    /// Those that have to be the same.
     columns: Vec<String>,
+    /// Those that only have to be alike.
+    pub alike: Vec<(String, Alike)>,
 }
 
 /// A property of this table that a rule can compare.
@@ -117,7 +142,7 @@ fn property<'a>(properties: &'a Properties, table: &Table, key: &str) -> Option<
 }
 
 /// The column that has this field. None for one with several values, or a group.
-fn column(properties: &Properties, table: &Table, field: &str) -> Option<String> {
+pub fn column(properties: &Properties, table: &Table, field: &str) -> Option<String> {
     let Some(key) = field.strip_prefix(EXTENDED) else {
         let mut own = table.columns.iter();
         return own.find(|own| own.key == field).map(|own| own.key.into());
@@ -134,17 +159,22 @@ impl Watch {
         properties: &Properties,
     ) -> Option<Self> {
         let table = tables.iter().find(|table| table.target == rule.target)?;
-        let columns = rule.fields.iter();
-        let columns: Option<Vec<_>> = columns
-            .map(|field| column(properties, table, field))
-            .collect();
+        let (mut columns, mut alike) = (Vec::new(), Vec::new());
+        for field in &rule.fields {
+            let column = column(properties, table, field)?;
+            match rule.alike.get(field) {
+                Some(how) => alike.push((column, how.clone())),
+                None => columns.push(column),
+            }
+        }
         Some(Self {
             id: rule.id,
             table: table.name,
             object: table.object,
             owner: table.owner.as_ref().map(|owner| owner.key),
             loose: rule.loose,
-            columns: columns?,
+            columns,
+            alike,
         })
     }
 
@@ -153,7 +183,21 @@ impl Watch {
         format!("ARRAY[{}]::text[]", columns.join(", "))
     }
 
+    /// What the database needs to know of a rule that looks for what is alike.
+    pub fn looks(&self) -> Value {
+        let alike = self.alike.iter();
+        let alike: Vec<_> = alike
+            .map(|(column, how)| alike::look(column, how))
+            .collect();
+        json!({ "loose": self.loose, "owner": self.owner, "same": self.columns, "alike": alike })
+    }
+
     pub fn start(&self) -> String {
+        if !self.alike.is_empty() {
+            let looks = quoted(&self.looks().to_string());
+            let Self { id, table, .. } = self;
+            return format!("SELECT schemas.look_for_alike('{id}', '{table}', {looks}::jsonb);");
+        }
         let Self {
             id, table, loose, ..
         } = self;
@@ -175,7 +219,7 @@ impl Watch {
     }
 
     /// The rows of the records that are not archived: `id`, `owner` and `data`.
-    fn rows(&self) -> String {
+    pub fn rows(&self) -> String {
         let Self { table, object, .. } = self;
         match self.owner {
             None => format!(
@@ -250,13 +294,13 @@ impl Watch {
 }
 
 /// The type of the records in this table.
-async fn record_of(tx: &mut TenantTx, table: &str) -> Result<Option<RecordType>> {
+pub async fn record_of(tx: &mut TenantTx, table: &str) -> Result<Option<RecordType>> {
     let all = tx.records().await?;
     Ok(all.iter().find(|one| one.object.table == table).cloned())
 }
 
 /// Those that whoever asks sees, in the same order.
-async fn records(
+pub async fn records(
     tx: &mut TenantTx,
     record: Option<&RecordType>,
     ids: &[Uuid],
@@ -327,7 +371,8 @@ pub async fn between(
     let mut found = Vec::new();
     for watch in watches(tables, after, &[after]) {
         // A table to come has no record. Neither has a column to come any value.
-        if old.contains(&watch) || !known.contains(watch.table) {
+        // One that only looks for what is alike refuses nothing.
+        if !watch.alike.is_empty() || old.contains(&watch) || !known.contains(watch.table) {
             continue;
         }
         if let Some(duplicates) = watch.found(tx).await? {
@@ -344,6 +389,14 @@ pub fn check(tables: &'static [Table], settings: &SettingsState) -> Result<()> {
     for rule in rules_in(settings) {
         if Watch::of(&rule, &tables, &properties).is_none() {
             return Err(Error::conflict(Reason::RuleFieldMissing {
+                rule: rule.labels,
+            }));
+        }
+        // Those of the modules of the program are always there: their keys have a dot.
+        let mut ignored = rule.alike.values().filter_map(|one| one.ignored.as_deref());
+        let lists = || settings.get(LISTS).into_iter().flatten();
+        if ignored.any(|key| !key.contains('.') && !lists().any(|list| list["key"] == *key)) {
+            return Err(Error::conflict(Reason::RuleListMissing {
                 rule: rule.labels,
             }));
         }
@@ -390,7 +443,7 @@ pub async fn check_free(tx: &mut TenantTx, field: &Field) -> Result<()> {
 }
 
 /// Names of these fields of a table of this object.
-async fn names_of(
+pub async fn names_of(
     tx: &mut TenantTx,
     record: &RecordType,
     target: &str,

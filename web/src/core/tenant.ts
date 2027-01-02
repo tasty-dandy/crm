@@ -7,6 +7,7 @@ import type { Production } from "../api/types/Production.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
 import type { ReadView } from "../api/types/ReadView.ts";
 import type { Role } from "../api/types/Role.ts";
+import type { Similar } from "../api/types/Similar.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
 import { t } from "../i18n/index.ts";
@@ -28,6 +29,11 @@ export const AskAboutViews = createContext<(views: ReadView[]) => Promise<boolea
   Promise.resolve(false),
 );
 
+/** Asks whether what is being saved is another record than those that look like it. */
+export const AskAboutSimilar = createContext<(similar: Similar) => Promise<boolean>>(() =>
+  Promise.resolve(false),
+);
+
 /** The CRM names itself the two roles that every tenant has, and their profiles. */
 export const roleName = ({ is_admin, is_default, name }: Role) =>
   is_admin ? t.common.administrator : is_default ? t.common.member : name;
@@ -45,6 +51,9 @@ export const profileOf = ({
 const viewsRead = (error: unknown) =>
   error instanceof ApiError && error.reason?.reason === "views_read" ? error.reason.views : null;
 
+const similarTo = (error: unknown) =>
+  error instanceof ApiError && error.reason?.reason === "similar_records" ? error.reason : null;
+
 /** For display only: the server checks again. */
 export function isAllowed(tenant: TenantAccess, permission: string) {
   return tenant.is_admin || tenant.permissions.includes(permission);
@@ -57,16 +66,25 @@ export function useTenant() {
   const { tenant, user, production, base } = context;
   const queryClient = useQueryClient();
   const askAboutViews = useContext(AskAboutViews);
+  const askAboutSimilar = useContext(AskAboutSimilar);
   async function api<T>(method: string, path: string, body?: unknown, { file = false } = {}) {
-    const send = (accepted: boolean) =>
-      request<T>(method, path, { body, tenant: tenant.id, accepted, file });
+    const send = (agreed: { accepted?: boolean; another?: boolean }): Promise<T> =>
+      request<T>(method, path, { body, tenant: tenant.id, file, ...agreed }).catch(
+        async (error: unknown) => {
+          // Nothing is saved yet, whatever it changes.
+          const views = viewsRead(error);
+          if (views && !agreed.accepted && (await askAboutViews(views))) {
+            return send({ ...agreed, accepted: true });
+          }
+          const similar = similarTo(error);
+          if (similar && !agreed.another && (await askAboutSimilar(similar))) {
+            return send({ ...agreed, another: true });
+          }
+          throw error;
+        },
+      );
     try {
-      return await send(false).catch(async (error: unknown) => {
-        // Nothing is saved yet, whatever it changes.
-        const views = viewsRead(error);
-        if (!views || !(await askAboutViews(views))) throw error;
-        return send(true);
-      });
+      return await send({});
     } catch (error) {
       // Blocked or gone meanwhile: every screen must tell it.
       if (

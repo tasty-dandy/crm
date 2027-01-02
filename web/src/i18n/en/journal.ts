@@ -114,6 +114,8 @@ const journal: Texts["journal"] = {
   warned: "Warning",
   warnings: "Warnings",
   warning: (message, cut) => message === null ? "a check of the script is not satisfied." : `${message}${cut ? "… (text cut)" : ""}`,
+  alike: "the record looks like another one.",
+  seeAlike: "See the record that looks like it",
   moreWarnings: (count) => `${plural(count, "other warning is not shown", "other warnings are not shown")}.`,
   onlyWarned: "With a warning",
   anyWarned: "With or without a warning",

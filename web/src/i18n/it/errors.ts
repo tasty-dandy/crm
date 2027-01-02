@@ -438,6 +438,8 @@ export const reasons: ReasonTexts = {
   not_comparable: "Questo campo non può essere confrontato.",
   duplicate_rule_exists: ({ name }) => `Una regola si chiama già «${name}». Scelga un altro nome.`,
   rule_field_missing: ({ rule }) => `La regola «${named(rule)}» confronta un campo che non esiste.`,
+  rule_list_missing: ({ rule }) => `La regola «${named(rule)}» ignora le parole di un elenco che non esiste.`,
+  similar_records: () => "Alcune schede somigliano a questa: non è stato salvato nulla.",
   list_out_of_reach: ({ name, module }) =>
     module === "base"
       ? `Il campo «${named(name)}» usa un elenco del modulo di base: lo selezioni in «Ha bisogno di».`

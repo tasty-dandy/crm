@@ -24,7 +24,9 @@ use crate::norms::NORMS;
 use crate::own::{self, OBJECTS, Object};
 use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
-use crate::{Table, approvals, field_building, held, masked, named, reference_building, store};
+use crate::{
+    Table, alike, approvals, field_building, held, masked, named, reference_building, store,
+};
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
     let mut all = of_program(tx).await?;
@@ -765,6 +767,7 @@ fn rules_section(rules: &[DuplicateRule]) -> Section {
     let lines = rules.iter().map(|rule| {
         let values = json!({
             "key": rule.key, "name": rule.labels, "fields": rule.fields, "loose": rule.loose,
+            "alike": rule.alike,
         });
         line(None, values)
     });
@@ -773,6 +776,7 @@ fn rules_section(rules: &[DuplicateRule]) -> Section {
         Column::new("name", NAME, Kind::Labels),
         Column::new("fields", duplicates::FIELDS_TOGETHER, Kind::Raw),
         Column::new("loose", duplicates::LOOSE, Kind::Boolean),
+        Column::new("alike", alike::ALIKE, Kind::Raw),
     ];
     let names = Names::new(
         "Règles de dédoublonnage",

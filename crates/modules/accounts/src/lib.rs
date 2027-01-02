@@ -50,6 +50,15 @@ static ADDRESS_TYPES: ValueList = ValueList {
     read: READ,
 };
 
+/// The words that the duplicate rules can ignore in the names of companies. No record has one.
+static LEGAL_FORMS: ValueList = ValueList {
+    list: "accounts.legal_forms",
+    column: "",
+    never_empty: false,
+    events: value_events!("legal_form"),
+    read: READ,
+};
+
 /// The industries: a tree, whose names are those of the tenant.
 static INDUSTRIES: ValueList = ValueList {
     list: "accounts.industries",
@@ -296,6 +305,10 @@ impl Module for Accounts {
             Migration {
                 version: 8,
                 sql: include_str!("../migrations/0008_primary_address.sql"),
+            },
+            Migration {
+                version: 9,
+                sql: include_str!("../migrations/0009_legal_forms.sql"),
             },
         ]
     }
