@@ -285,6 +285,7 @@ export default {
     "crm:fill_field": "Remplir un champ",
     "crm:assign_owner": "Désigner un responsable",
     "crm:send_event": "Déclencher un évènement",
+    "crm:find_address": "Base Adresse Nationale",
     "crm:wait": "Attendre",
     "crm:start_automation": "Lancer un automatisme",
   } as Record<string, string>,

@@ -236,7 +236,8 @@ pub async fn row_fields(tx: &mut TenantTx, table: &Table) -> Result<Vec<Field>> 
             Some((part, shown.find(|shown| shown.field == part.field)?))
         });
         shown.into_iter().flat_map(move |(part, shown)| {
-            let fields = shown.fields.iter();
+            // Only a service knows what it found.
+            let fields = shown.fields.iter().filter(|one| !one.is_found());
             fields.filter_map(move |one| {
                 own_field(record, (part.table, part.columns, part.links), one)
             })

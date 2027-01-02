@@ -15,6 +15,10 @@ name: string, key: string, labels: Labels,
  */
 module: string | null, 
 /**
+ * What it is for, such as « Validation d'adresse »: the names of its category.
+ */
+category: Labels | null, 
+/**
  * All of it is needed.
  */
 context: Array<ServiceContext>, 

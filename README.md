@@ -528,8 +528,8 @@ Un logiciel de rapports (Excel, Power BI ou un autre) lit les données du CRM pa
 | `PUT /api/accounts/{id}` | Remplacer la fiche : `{ "version": 1, "account": { … } }`. Un champ absent est vidé. Refusé (409) si quelqu'un l'a modifiée depuis |
 | `POST /api/accounts/{id}/archive`, `/restore` | Archiver, restaurer |
 | `GET /api/accounts/{id}/history` | Derniers changements, avec chaque ligne de la fiche avant et après, sans celles des autres fiches changées en même temps. `limit` : 100 au plus. `before` : ceux qui précèdent cet événement |
-| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise. `is_primary` en fait l'adresse principale, à la place de celle qui l'était. Un compte en a une au plus, et sans ce champ elle ne l'est pas |
-| `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse |
+| `POST /api/accounts/{id}/addresses` | Ajouter une adresse. `kind` est la clé d'un type d'adresse, `extended` les champs ajoutés par l'entreprise. `is_primary` en fait l'adresse principale, à la place de celle qui l'était. Un compte en a une au plus, et sans ce champ elle ne l'est pas. `is_verified`, avec `latitude` et `longitude` si on les a : elle est telle qu'un service l'a trouvée |
+| `PUT`, `DELETE /api/accounts/{id}/addresses/{id}` | Modifier, retirer une adresse. Sans `is_verified`, elle reste vérifiée tant que la rue, le code postal, la ville et le pays ne changent pas |
 | `GET /api/accounts/address-types` | Les types d'adresse de l'entreprise. Au départ : `billing`, `shipping`, `other` |
 | `POST /api/accounts/address-types`, `PUT …/{id}`, `PUT …/order` | Ajouter (`labels`, et `key` pour choisir sa clé), renommer (`labels`), ranger (`values`). Réservé aux administrateurs, comme les deux suivants |
 | `POST /api/accounts/address-types/{id}/archive`, `…/restore` | Retirer, remettre : les adresses qui ont ce type le gardent. Il en reste toujours un. Un type ne s'efface jamais |
@@ -1119,11 +1119,25 @@ Tout service a la même base, qu'il soit proposé par le CRM ou par un module de
 | `crm:assign_owner` « Désigner un responsable » | `object` | `record`, `user` |
 | `crm:wait` « Attendre » | rien | `amount`, un nombre entier, et `unit` : `minutes`, `hours` ou `days`. Un an au plus. Seulement dans un automatisme |
 | `crm:start_automation` « Lancer un automatisme » | `automation` : `m_support.automation:welcome` | `record`, une fiche du type sur lequel il porte |
+| `crm:find_address` « Base Adresse Nationale » | rien | `text`, l'adresse cherchée. Il sort du CRM (`call.send`), comme ceux des modules |
 | `crm:send_event` « Déclencher un évènement » | `object` et `event` : `m_installation.event:installation_done` | `record`, d'où il part, puis ceux de l'évènement : `extended.wished_date`… |
 
 Un service du CRM ne contrôle pas les droits de la personne : `call.needs()` dit la permission qu'il faudrait pour le faire à la main, et celui qui appelle décide. Pour écrire, il demande au module de l'objet (`Module::write_record`), qui applique ses propres règles.
 
 `GET /api/services/offers?module=` liste les services et qui les propose, `GET /api/services/offers/{nom}/fields?object=…&field=…&event=…` leurs champs. Les deux demandent `schemas.write`.
+
+### Validation d'adresse (RNVP)
+
+Le CRM propose un service qui redresse une adresse, vérifie qu'elle existe et donne sa position : `crm:find_address`, rangé dans « Validation d'adresse (RNVP) » (`crates/modules/services/src/addresses.rs`). Il interroge la Base Adresse Nationale, par le service public de la Géoplateforme (IGN), sans clé et pour la France seulement.
+
+- **Il fait partie du module de base**, où « Services » le montre avec ceux du CRM. Un clic mène à son réglage.
+- **Il remplit les adresses dès le départ.** Dans « Modules », sur la table « Adresses », le groupe « Remplir avec un service » permet de le garder, de n'en prendre aucun ou d'en choisir un autre, réglé d'après un contrat externe. C'est un réglage comme un autre : il se copie et se met en production.
+- **À la saisie**, l'écran propose des adresses sous la rue. Un clic remplit la rue, le code postal et la ville. « Valider l'adresse » contrôle une adresse tapée à la main. Rien ne change sans un clic, et rien n'empêche d'enregistrer.
+- **« Non vérifiée »** s'affiche sur une adresse que le service n'a pas reconnue, dans un pays qu'il connaît. « Vérifier » ouvre l'adresse pour la contrôler. Les adresses d'avant, celles des imports et celles reçues par l'API commencent ainsi. Un autre service, qui ne dit pas les pays qu'il connaît, vaut pour tous.
+- **Une rue sans le numéro tapé** est proposée, mais reste « Non vérifiée », sans position.
+- **Seule l'adresse part** : ni le nom du client, ni celui de l'entreprise, ni celui de la personne.
+- **La position** (`latitude`, `longitude`) est gardée avec l'adresse, sans être affichée. Elle s'efface dès que l'adresse change.
+- `CRM_ADDRESS_URL` remplace l'adresse du service public, pour une installation qui a le sien. Il doit répondre comme lui à `/search?q=…&limit=…`.
 
 ### Contrats externes
 

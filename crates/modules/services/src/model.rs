@@ -355,6 +355,8 @@ pub struct FillView {
     /// Names of the service, and of what it is given.
     pub labels: Labels,
     pub input: Labels,
+    /// The only countries that it knows, or none if it does not say.
+    pub countries: Vec<String>,
 }
 
 /// A result of a service, as values of a new row.
@@ -390,11 +392,25 @@ pub struct ServiceView {
     pub actions: Vec<Action<ServiceAction>>,
 }
 
+/// A service of the CRM that can fill a table, as whoever chooses one sees it.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct NativeFiller {
+    pub name: String,
+    pub labels: Labels,
+    /// What it is for.
+    pub category: Labels,
+    /// Keys of what it gives.
+    pub gives: Vec<String>,
+}
+
 /// Those that exist, and what can be done without any of them.
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct Services {
     pub services: Vec<Service>,
+    /// Those of the CRM that can fill a table.
+    pub native: Vec<NativeFiller>,
     pub add: Action<ServiceAction>,
     pub try_out: Action<ServiceAction>,
 }

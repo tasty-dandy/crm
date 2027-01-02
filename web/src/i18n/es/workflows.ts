@@ -275,6 +275,7 @@ const workflows: Texts["workflows"] = {
     "crm:fill_field": "Rellenar un campo",
     "crm:assign_owner": "Asignar un responsable",
     "crm:send_event": "Activar un evento",
+    "crm:find_address": "Base nacional de direcciones de Francia",
     "crm:wait": "Esperar",
     "crm:start_automation": "Lanzar un automatismo",
   },

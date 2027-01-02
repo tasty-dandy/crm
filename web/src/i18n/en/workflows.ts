@@ -274,6 +274,7 @@ const workflows: Texts["workflows"] = {
     "crm:fill_field": "Fill in a field",
     "crm:assign_owner": "Set an owner",
     "crm:send_event": "Send an event",
+    "crm:find_address": "French national address database",
     "crm:wait": "Wait",
     "crm:start_automation": "Start an automation",
   },

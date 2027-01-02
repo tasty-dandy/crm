@@ -215,6 +215,12 @@ test("another main address tells which one it replaces", () => {
     "type billing, Nantes",
     "Adresse principale : Oui",
   ]);
+  const verified = (is_verified: boolean) => ({ ...nantes, is_verified });
+  expect(told("updated", row("n", verified(false), verified(true)))).toEqual([
+    "type billing, Nantes",
+    "Adresse reconnue.",
+  ]);
+  expect(told("added", row("n", null, verified(true)))).toEqual(["type billing, Nantes"]);
   // From before there were main addresses.
   expect(told("updated", row("n", nantes, { ...nantes, ...not }))).toEqual(["type billing, Nantes"]);
 });
@@ -222,6 +228,7 @@ test("another main address tells which one it replaces", () => {
 test("the city is the one of the main address, if there is one", () => {
   const address = (city: string, kind: string, is_primary = false) => ({
     id: city, kind, line1: "", line2: null, postal_code: null, city, country: "FR", is_primary,
+    is_verified: false, latitude: null, longitude: null,
   });
   const [lyon, nantes] = [address("Lyon", "other"), address("Nantes", "billing")];
   expect(cityOf([])).toBeUndefined();
