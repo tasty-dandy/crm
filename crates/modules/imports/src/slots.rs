@@ -21,6 +21,32 @@ pub const JOB_TITLE: &str = "accounts.job_title";
 
 const ACCOUNT_NAMES: Names = Names::new("Compte", "Account", "Cuenta", "Firma", "Azienda");
 
+/// What files often call the number and the account that the screens name otherwise: the number
+/// takes the name that each country gives it.
+const NUMBER_TITLES: &[&str] = &[
+    "SIREN",
+    "Numéro RCS",
+    "IDE",
+    "UID",
+    "Handelsregister",
+    "NIF",
+    "Codice fiscale",
+];
+const COMPANY_TITLES: &[&str] = &[
+    "Société",
+    "Entreprise",
+    "Company",
+    "Empresa",
+    "Unternehmen",
+    "Società",
+];
+
+fn titles(all: &[&str]) -> Vec<Labels> {
+    let all = all.iter();
+    all.map(|title| Labels::in_each(|_| (*title).to_owned()))
+        .collect()
+}
+
 /// A field that a column can go to.
 pub struct Slot {
     /// As the columns of an import write it: `name`, `extended.reference`, `addresses.city`,
@@ -172,6 +198,10 @@ pub async fn all(
                 required,
                 // A new account has one, and keeps it.
                 clears: !required && key != "status",
+                also: match (base, key.as_str()) {
+                    (Some(Base::Account), "registration_number") => titles(NUMBER_TITLES),
+                    _ => Vec::new(),
+                },
                 ..slot
             });
         }
@@ -270,6 +300,10 @@ async fn account(tx: &mut TenantTx, records: &[RecordType]) -> Result<Vec<Slot>>
         if let Some(slot) = Slot::of_program(records, &name, field) {
             all.push(Slot {
                 clears: name == JOB_TITLE,
+                also: match name.as_str() {
+                    ACCOUNT => titles(COMPANY_TITLES),
+                    _ => Vec::new(),
+                },
                 part: Some((Base::Link, key)),
                 ..slot
             });

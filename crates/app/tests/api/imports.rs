@@ -362,10 +362,10 @@ async fn what_could_not_work_is_not_saved(pool: PgPool) {
         assert_eq!(answer.1["error"]["reason"], reason, "{}", answer.1);
         assert_eq!(answer.1["error"]["field"], format!("columns[{rank}]"));
     }
-    // Accounts and contacts are not filled this way.
-    let mut account = with(6, brand.clone());
-    account["object"] = json!("account");
-    let answer = refused(&account).await;
+    // The settings of the program are not filled this way.
+    let mut types = with(6, brand.clone());
+    types["object"] = json!("email_type");
+    let answer = refused(&types).await;
     assert_eq!(why(&answer), refusal(422, "object", "object_not_filled"));
 
     let made = claire.ok("POST", IMPORTS, with(6, brand.clone())).await;

@@ -27,8 +27,9 @@ const PEOPLE = csv("contacts.csv", "Prénom;Nom;E-mail;Mobile;Société;Fonction
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const chip = (page: Page, text: string) =>
   page.getByRole("main").getByRole("listitem").filter({ hasText: text });
-const goesTo = (page: Page, column: string, field: string) =>
-  page.getByLabel(new RegExp(`^«\\s${column}\\s» va dans$`)).selectOption({ label: field });
+const target = (page: Page, column: string) => page.getByLabel(new RegExp(`^«\\s${column}\\s» va dans$`));
+const goesTo = (page: Page, column: string, field: string) => target(page, column).selectOption({ label: field });
+const comesTo = (page: Page, column: string, field: string) => expect(target(page, column)).toHaveValue(field);
 const REMINDER = /Une personne anonymisée n'est jamais reconnue/;
 
 /** The pictures of the finished screens, when someone wants them. */
@@ -86,10 +87,11 @@ test.describe("a file fills the accounts, then the contacts", () => {
     await page.goto(`${home}/imports/nouveau`);
     await page.getByLabel("Remplit").selectOption({ label: "Comptes" });
     await drop(page, CUSTOMERS);
-    await goesTo(page, "SIREN", "Numéro d'entreprise");
-    await goesTo(page, "Adresse", "Adresse · Adresse");
-    await goesTo(page, "Code postal", "Adresse · Code postal");
-    await goesTo(page, "Ville", "Adresse · Ville");
+    // Each title finds its field.
+    await comesTo(page, "SIREN", "registration_number");
+    await comesTo(page, "Adresse", "addresses.line1");
+    await comesTo(page, "Code postal", "addresses.postal_code");
+    await comesTo(page, "Ville", "addresses.city");
     await expect(page.getByText(REMINDER)).toHaveCount(0);
     const forAll = page.getByRole("region", { name: "Ce que le fichier ne dit pas" });
     await expect(forAll.getByLabel("Responsable")).toHaveValue("");
@@ -127,10 +129,10 @@ test.describe("a file fills the accounts, then the contacts", () => {
     await page.getByLabel("Remplit").selectOption({ label: "Contacts" });
     await expect(page.getByText(REMINDER)).toBeVisible();
     await drop(page, PEOPLE);
-    await goesTo(page, "E-mail", "E-mail · Professionnel");
+    await comesTo(page, "E-mail", "emails.work");
+    await comesTo(page, "Fonction", "accounts.job_title");
     await goesTo(page, "Mobile", "Téléphone · Mobile");
-    await goesTo(page, "Société", "Compte");
-    await goesTo(page, "Fonction", "Fonction");
+    await comesTo(page, "Société", "accounts.account_id");
     await shot(page, "04-reglage-contacts");
     await button(page, "Enregistrer et essayer").click();
     await expect(chip(page, "1 refusée")).toBeVisible();
