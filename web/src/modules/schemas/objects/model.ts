@@ -12,6 +12,7 @@ import type { DiagramLink, DiagramTable,
 import { culture, languageOf, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import { isOwnTarget } from "../keys.ts";
+import { TEAM, USER } from "../people.ts";
 import { activeFields } from "../values.ts";
 import { isOwn, withOwnLists } from "./ownLists.ts";
 import type { Place } from "./place.ts";
@@ -226,6 +227,8 @@ export function nativeType({ kind, target }: NativeField): string {
 export function addedType({ structure }: Scope, { type, target }: Pick<Field, "type" | "target">) {
   if (type === "object") return t.objects.kinds.group;
   if (type === "link") {
+    if (target === USER) return t.schemas.people.member;
+    if (target === TEAM) return t.schemas.people.team;
     const object = objectsOf(structure).find((table) => table.target === target);
     return object ? ownName(object.one) : t.schemas.types.link;
   }

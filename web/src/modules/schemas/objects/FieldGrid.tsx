@@ -64,6 +64,8 @@ import {
   NO_APPROVAL,
   sameApproval,
 } from "./approval.ts";
+import { leadsToPeople } from "../people.ts";
+import { NO_PEOPLE, peopleToSend, samePeople } from "./people.ts";
 import { changedMask, type Mask, maskOf, maskValues, NO_MASK, sameMask } from "./mask.ts";
 import { pathTo, pathToModule, type Place } from "./place.ts";
 import { useTableLock } from "./TableGrid.tsx";
@@ -316,7 +318,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
   const guards = useLinkGuards({
     place,
     from: named(draft.labels),
-    target: draft.type === "link" ? draft.target : "",
+    target: draft.type === "link" && !leadsToPeople(draft) ? draft.target : "",
     group: "entry",
     draft,
     changed: typed !== null,
@@ -337,10 +339,11 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         format: entered.format,
         required,
         personal,
-        confirmed: entered.confirmed ?? false,
+        confirmed: entered.confirmed ?? entered.opens_known ?? false,
         multiple,
         guard: entered.guard,
         search_guard: entered.search_guard,
+        ...peopleToSend(entered.type === "link" ? entered.target : "", entered),
         ...(turned && kind.sent(entered)),
         ...rulesToSend(rules),
         ...maskOf(entered),
@@ -360,6 +363,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         rules.norm !== saved.norm ||
         rules.minimum !== saved.minimum ||
         rules.maximum !== saved.maximum ||
+        !samePeople(entered, saved) ||
         !sameMask(entered, saved) ||
         !sameApproval(entered, saved)
       ) {
@@ -546,7 +550,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
       change(
         type === field.type
           ? { ...kindOf(field), ...rulesOf(field), ...maskOf(field) }
-          : { type, format: firstFormat(type), multiple: false, ...NO_RULES, ...NO_MASK, ...NO_GUARDS },
+          : { type, format: firstFormat(type), multiple: false, ...NO_RULES, ...NO_MASK, ...NO_GUARDS, ...NO_PEOPLE },
       );
     } else if (key === "format") change(formatted(value));
     else kind.onChange(key, value);
@@ -691,6 +695,7 @@ const draftAfter = (after: string, labels: Labels = {}): NewDraft => ({
   ...NO_MASK,
   ...NO_APPROVAL,
   ...NO_GUARDS,
+  ...NO_PEOPLE,
 });
 
 /** One that is named already, last in its table. */
@@ -758,7 +763,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
   const guards = useLinkGuards({
     place,
     from: named(draft.labels) || t.objects.newField,
-    target: draft.type === "link" ? draft.target : "",
+    target: draft.type === "link" && !leadsToPeople(draft) ? draft.target : "",
     group: "entry",
     draft,
     changed: typed !== null,
@@ -883,6 +888,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
               ...NO_RULES,
               ...NO_MASK,
               ...NO_GUARDS,
+              ...NO_PEOPLE,
             });
           }
           else if (property === "format") change(formatted(value));

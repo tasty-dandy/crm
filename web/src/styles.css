@@ -599,6 +599,13 @@ legend {
   background: #e4ecfd;
   font-size: 15px;
 }
+.chosen.people li {
+  gap: 8px;
+  padding: 3px 12px 3px 4px;
+}
+.chosen.people li:has(button) {
+  padding-right: 0;
+}
 .chosen .to-change {
   background: #ffebcf;
   color: #7d3a06;
@@ -1776,7 +1783,7 @@ dialog::backdrop {
 }
 
 /* An e-mail as it will be received: see « Réglages › E-mails » */
-.letter {
+.email-letter {
   border: 1px solid var(--line);
   border-radius: 20px;
   background: var(--page);

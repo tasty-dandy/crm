@@ -211,7 +211,10 @@ impl Within {
                 let mut values = one(key);
                 // What is in a group or where a link leads is only known once it is there.
                 if let Some(definition) = &self.definition
-                    && !matches!(kind, Some(Kind::Group | Kind::Record))
+                    && !matches!(
+                        kind,
+                        Some(Kind::Group | Kind::Record | Kind::Member | Kind::Team)
+                    )
                 {
                     let checked = definition.validate_some(&values, &Map::new());
                     values = checked.map_err(|error| placed(error, &field, from))?;

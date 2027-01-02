@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -85,6 +87,7 @@ async fn list(
     ctx: Context,
     Path((module, object)): Path<Of>,
     Query(query): Query<ListQuery>,
+    Query(all): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Page>> {
     let limit = query.limit.unwrap_or(50);
     if !(1..=200).contains(&limit) || query.offset < 0 {
@@ -99,6 +102,7 @@ async fn list(
         assigned_user_id: query.assigned_user_id,
         off_rule: query.off_rule,
         guard: query.guard,
+        people: crm_schemas::people_asked(&all),
         archived: query.archived,
         sort: query.sort,
         descending: query.descending,

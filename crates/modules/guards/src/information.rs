@@ -8,7 +8,7 @@ use crm_kernel::culture::Labels;
 use crm_kernel::events::{Column, Part, Properties};
 use crm_kernel::records::{RecordType, Way};
 use crm_kernel::structure::{Choice, FieldKind, PartLook, PartTable, Shown};
-use crm_kernel::{Permission, Result, TenantTx, countries};
+use crm_kernel::{Named, Permission, Result, TenantTx, countries};
 use crm_schemas::{BusinessEvent, Field, FieldType};
 use serde::Serialize;
 use ts_rs::TS;
@@ -39,6 +39,7 @@ pub enum Kind {
     Tree,
     /// A member.
     Person,
+    Team,
     /// Rows of a linked table, such as addresses.
     Rows,
 }
@@ -51,7 +52,7 @@ impl Kind {
             Self::Number => "numeric",
             Self::Date => "date",
             Self::Boolean => "boolean",
-            Self::Person => "uuid",
+            Self::Person | Self::Team => "uuid",
             Self::Rows => "jsonb",
         }
     }
@@ -146,7 +147,7 @@ impl Information {
                 &[Contains, NotContains, OneOf, Empty, Filled]
             }
             (Kind::Boolean, _) => &[Is],
-            (Kind::Person, _) => &[Me, Empty, Filled],
+            (Kind::Person | Kind::Team, _) => &[Me, Empty, Filled],
             (Kind::Rows, _) => &[Empty, Filled],
         }
     }
@@ -341,7 +342,8 @@ impl Catalogue {
         let owners: Vec<_> = owners.iter().map(|id| format!("'{id}'")).collect();
         let owners = owners.join(", ");
         Some(format!(
-            "COALESCE({row}.\"{column}\" = ANY (ARRAY[{owners}]::uuid[]), false)"
+            "(COALESCE({row}.\"{column}\" = ANY (ARRAY[{owners}]::uuid[]), false)
+              OR {row}.id IN (SELECT {table}_open()))"
         ))
     }
 
@@ -475,7 +477,11 @@ impl Added<'_> {
             FieldType::List => kind_of(self.trees, field.list.as_deref()?),
             // Another record, or several values that go together: no single one
             // to compare.
-            FieldType::Link | FieldType::Object => return None,
+            FieldType::Link => match field.names()? {
+                Named::Member => Kind::Person,
+                Named::Team => Kind::Team,
+            },
+            FieldType::Object => return None,
         };
         Some(Information {
             key: format!("{EXTENDED}{}", field.key),

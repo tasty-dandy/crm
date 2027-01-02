@@ -50,6 +50,7 @@ import {
   partsOf,
   propertiesIn,
   sourceName,
+  slotOf,
   sourcesFor,
 } from "./fields.ts";
 import { useFillable, usePresetChange, usePresets } from "./queries.ts";
@@ -430,31 +431,36 @@ function Fields({
         { kind: column.kind, list: column.list, multiple: false },
         sources[column.key],
       ),
+      copied: false,
       value: <ColumnValue {...{ column, fields, fillable, error, onChange }} />,
     })),
-    ...properties.map((property) => ({
-      key: propertyKey(property.key),
-      name: named(property.labels),
-      from:
-        property.type === "object" || property.type === "link"
-          ? []
-          : sourcesFor(
-              object,
-              { kind: property.type, list: property.list, multiple: property.multiple },
-              sources[propertyKey(property.key)],
-            ),
-      value: (
-        <ExtendedInput
-          // Its name is above.
-          fields={[{ ...property, labels: { [languageOf(culture)]: texts.value }, required: true }]}
-          drafts={extended}
-          onChange={(extended) => onChange({ extended })}
-          schemas={fillable.schemas}
-          error={error}
-          path="extended"
-        />
-      ),
-    })),
+    ...properties.flatMap((property) => {
+      const key = propertyKey(property.key);
+      const slot = slotOf(property);
+      const from = slot ? sourcesFor(object, slot, sources[key]) : [];
+      // Nobody is set once and for all: they are not in every environment.
+      const copied = property.type === "link";
+      if (copied && from.length === 0) return [];
+      return {
+        key,
+        name: named(property.labels),
+        from,
+        copied,
+        value: (
+          <ExtendedInput
+            // Its name is above.
+            fields={[
+              { ...property, labels: { [languageOf(culture)]: texts.value }, required: true },
+            ]}
+            drafts={extended}
+            onChange={(extended) => onChange({ extended })}
+            schemas={fillable.schemas}
+            error={error}
+            path="extended"
+          />
+        ),
+      };
+    }),
   ];
   const left = all.filter(({ key }) => !filled.includes(key));
   return (
@@ -468,7 +474,11 @@ function Fields({
         const field = all.find((one) => one.key === key);
         if (!field) return null;
         const { [key]: source, ...others } = sources;
-        const modes: ("constant" | "copy")[] = field.from.length ? ["constant", "copy"] : ["constant"];
+        const modes: ("constant" | "copy")[] = field.copied
+          ? ["copy"]
+          : field.from.length
+            ? ["constant", "copy"]
+            : ["constant"];
         return (
           <fieldset key={key} className="preset-field" aria-label={field.name}>
             <div className="row apart">
@@ -512,7 +522,14 @@ function Fields({
         <Select
           label={texts.addField}
           value=""
-          onChange={(key) => key && onChange({ filled: [...filled, key] })}
+          onChange={(key) => {
+            const added = all.find((one) => one.key === key);
+            if (!added) return;
+            onChange({
+              filled: [...filled, key],
+              ...(added.copied && { sources: { ...sources, [key]: added.from[0]!.key } }),
+            });
+          }}
           options={[
             { value: "", label: t.objects.choose },
             ...left.map(({ key, name }) => ({ value: key, label: name })),

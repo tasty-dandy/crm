@@ -539,7 +539,7 @@ impl<'a> Checks<'a> {
         let on = |reason: Reason, key: &str| Error::invalid(reason).on(format!("inputs.{key}"));
         for (field, _) in fixed {
             match field.kind {
-                Kind::Record | Kind::Member => {
+                Kind::Record | Kind::Member | Kind::Team => {
                     return Err(on(Reason::NoFixedRecord, &field.key));
                 }
                 Kind::Group | Kind::Any => return Err(on(Reason::UnsuitedSource, &field.key)),
@@ -732,7 +732,9 @@ fn same(field: &Field, there: &Field) -> bool {
     };
     field.kind != Kind::Group
         && field.kind == there.kind
-        && field.multiple == there.multiple
+        // Whoever is in charge can be one of those that a field names.
+        && (field.multiple == there.multiple
+            || (field.multiple && matches!(field.kind, Kind::Member | Kind::Team)))
         && field.list == there.list
         && field.object == there.object
         && choices(field) == choices(there)

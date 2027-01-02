@@ -8,6 +8,8 @@ import { expected } from "./expected.ts";
 import { LinkInput } from "./LinkInput.tsx";
 import { MaskedRow } from "./Masked.tsx";
 import { isMask, MaskedInput } from "./MaskedInput.tsx";
+import { PeopleInput, peopleHelp } from "./People.tsx";
+import { leadsToPeople } from "./people.ts";
 import { usePendingIn } from "./Pending.tsx";
 import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
@@ -85,6 +87,9 @@ function Property({ field: whole, draft, onChange, path, ...common }: PropertyPr
   if (field.type === "list") {
     return <Several {...common} field={field} draft={draft} onChange={onChange} path={path} />;
   }
+  if (field.type === "link" && leadsToPeople(field)) {
+    return <People {...common} field={field} draft={draft} onChange={onChange} path={path} />;
+  }
   const items = Array.isArray(draft) ? draft : [];
   const replace = (index: number, item: Draft) =>
     onChange(items.map((current, i) => (i === index ? item : current)));
@@ -129,11 +134,28 @@ function Property({ field: whole, draft, onChange, path, ...common }: PropertyPr
   );
 }
 
-/** Several values of a list: those chosen, then the others to add. */
-function Several({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+/** The values chosen, and what is wrong with one of them or with all. */
+function chosenIn({ draft, path, error }: Pick<PropertyProps, "draft" | "path" | "error">) {
   const chosen = Array.isArray(draft) ? draft.filter((item) => typeof item === "string") : [];
   const problems = [path, ...chosen.map((_, index) => `${path}[${index}]`)];
-  const problem = problems.map((path) => problemOf(error, path)).find(Boolean);
+  return { chosen, problem: problems.map((path) => problemOf(error, path)).find(Boolean) };
+}
+
+/** Several members or teams. */
+function People({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+  const { chosen, problem } = chosenIn({ draft, path, error });
+  const help = peopleHelp(field, schemas);
+  return (
+    <Group field={field} problem={problem ?? null}>
+      <PeopleInput {...{ field, label: named(field.labels), chosen, onChange, schemas }} />
+      {help && <span className="muted">{help}</span>}
+    </Group>
+  );
+}
+
+/** Several values of a list: those chosen, then the others to add. */
+function Several({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+  const { chosen, problem } = chosenIn({ draft, path, error });
   const all = listOf(field, schemas)?.values ?? [];
   const left = keyOptions(all).filter(({ value }) => !chosen.includes(value));
   const name = named(field.labels);

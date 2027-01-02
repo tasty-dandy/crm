@@ -28,6 +28,10 @@ personal?: boolean | null,
  */
 masked?: boolean | null, visible_characters?: number | null, seen_by?: Array<string> | null, needs_approval?: boolean | null, approvers?: Array<string> | null, 
 /**
+ * Anyone in the company if missing.
+ */
+among_team?: string | null, opens_record?: boolean | null, 
+/**
  * What becomes of the changes that wait, once none has to be accepted any more.
  */
 waiting_changes?: SettledChanges | null, 

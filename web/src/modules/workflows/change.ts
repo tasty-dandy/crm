@@ -82,7 +82,7 @@ export function changeParts(values: Values, object: string, change: DraftChange 
         : null,
   };
   // Of a person, only that it is another one.
-  if (!change || !information || information.kind === "person") return [field];
+  if (!change || !information || ["person", "team"].includes(information.kind)) return [field];
   const part = (key: "from" | "to", label: string): ChangePart => {
     const options = optionsOf(values, information, change[key]);
     return {

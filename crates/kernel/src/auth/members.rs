@@ -23,7 +23,7 @@ use super::{
     Context, Permission, access_profiles, agents, connections, entrance, hash_secret, new_secret,
     objects, teams, tenant,
 };
-use crate::assignment::{self, Assigned, Assignment};
+use crate::assignment::{self, Assigned, Assignment, Named};
 use crate::culture::{self, Labels, Language, Names};
 use crate::db::SystemTx;
 use crate::emails::{self, Company, Message, Outgoing, SENDING, Sending, day};
@@ -81,6 +81,21 @@ pub async fn is_active_member(tx: &mut TenantTx, user_id: Uuid) -> Result<bool> 
     .bind(user_id)
     .fetch_one(tx.conn())
     .await?)
+}
+
+/// The active member with this e-mail, as the APIs can name someone.
+pub async fn member_with_email(tx: &mut TenantTx, email: &str) -> Result<Option<Uuid>> {
+    let Ok(email) = normalized_email(email) else {
+        return Ok(None);
+    };
+    let person: Option<Uuid> = sqlx::query_scalar("SELECT id FROM system.users WHERE email = $1")
+        .bind(email)
+        .fetch_optional(tx.db().system())
+        .await?;
+    match person {
+        Some(id) if is_active_member(tx, id).await? => Ok(Some(id)),
+        _ => Ok(None),
+    }
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -195,7 +210,9 @@ async fn list_assigned(
 ) -> Result<Json<Vec<Assigned>>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     let assignments = assignment::all(&mut tx, &assignments).await?;
-    Ok(Json(assignment::count(&mut tx, &assignments, id).await?))
+    let mut all = assignment::count(&mut tx, &assignments, id).await?;
+    all.extend(assignment::count_named(&mut tx, Named::Member, id).await?);
+    Ok(Json(all))
 }
 
 #[derive(Deserialize)]
@@ -203,6 +220,20 @@ async fn list_assigned(
 struct Departure {
     /// Who takes over what the person is in charge of. Nobody if missing.
     successor: Option<Uuid>,
+    /// Who replaces them in the fields that name them: `<field>:<person>`, separated by
+    /// commas. Nobody in the others.
+    #[serde(default)]
+    fields: String,
+}
+
+/// By the id of the field.
+fn replacements(fields: &str) -> Result<HashMap<Uuid, Uuid>> {
+    let all = fields.split(',').filter(|one| !one.is_empty()).map(|one| {
+        let (field, person) = one.split_once(':')?;
+        Some((field.parse().ok()?, person.parse().ok()?))
+    });
+    all.collect::<Option<_>>()
+        .ok_or_else(|| Error::invalid(Reason::UnknownMember).on("fields"))
 }
 
 /// Withdraws the access of someone. Their name stays in the history. Unlike the
@@ -212,7 +243,7 @@ async fn remove_member(
     ctx: Context,
     Extension(assignments): Assignments,
     Path(id): Path<Uuid>,
-    Query(Departure { successor }): Query<Departure>,
+    Query(Departure { successor, fields }): Query<Departure>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     lock_members(&mut tx).await?;
@@ -233,8 +264,16 @@ async fn remove_member(
     {
         return Err(Error::invalid(Reason::UnknownMember).on("successor"));
     }
+    let replacements = replacements(&fields)?;
+    for person in replacements.values() {
+        if !is_active_member(&mut tx, *person).await? {
+            return Err(Error::invalid(Reason::UnknownMember).on("fields"));
+        }
+    }
     let assignments = assignment::all(&mut tx, &assignments).await?;
     assignment::hand_over(&mut tx, &assignments, id, successor).await?;
+    let to = |field| replacements.get(&field).copied();
+    assignment::give_named(&mut tx, Named::Member, id, to).await?;
     // Whatever fails in between, nobody enters any more, and asking again
     // finishes the job.
     let mut system = db.begin_system(&ctx, Permission::Admin).await?;

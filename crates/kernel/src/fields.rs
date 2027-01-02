@@ -25,6 +25,8 @@ pub enum Kind {
     Record,
     /// The id of someone of the company.
     Member,
+    /// The id of one of its teams.
+    Team,
     /// Its own `fields`.
     Group,
     /// What is set on a page of the CRM, as its API has it.

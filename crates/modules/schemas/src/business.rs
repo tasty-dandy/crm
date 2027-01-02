@@ -572,8 +572,9 @@ async fn check_record(tx: &mut TenantTx, object: &str, id: Uuid) -> Result<()> {
     // Names only come from the code, or were checked: see `Object::table`.
     let seen: bool = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT EXISTS (SELECT FROM {}
-                        WHERE id = $1 AND ($2::uuid[] IS NULL OR {in_charge} = ANY ($2)))",
-        record.object.table
+                        WHERE id = $1 AND {})",
+        record.object.table,
+        crm_kernel::seen(record.object.table, in_charge, "", 2)
     )))
     .bind(id)
     .bind(owners)

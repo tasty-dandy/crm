@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
-    Context, Error, Reason as Common, Result, TenantTx, acts, check_in_charge, countries, events,
-    history,
+    Charged, Context, Error, Reason as Common, Result, TenantTx, acts, check_in_charge, countries,
+    events, history,
 };
 use crm_schemas::Specializations;
 use crm_schemas::formats::{Kind, Written};
@@ -25,7 +25,7 @@ const COLUMNS: &str =
     "id, name, status, country, registration_number, vat_number, website, industry,
     parent_id, assigned_user_id, version, created_at, updated_at, archived_at";
 
-/// The accounts that the person sees. `$n` are those of `TenantTx::owners_seen`.
+/// The accounts that the person sees: see `crm_kernel::seen`.
 macro_rules! seen {
     ($n:literal) => {
         concat!(
@@ -33,7 +33,7 @@ macro_rules! seen {
             $n,
             "::uuid[] IS NULL OR assigned_user_id = ANY ($",
             $n,
-            "))"
+            ") OR id IN (SELECT accounts.accounts_open()))"
         )
     };
 }
@@ -80,6 +80,8 @@ pub struct Filter {
     pub off_rule: Option<Uuid>,
     /// Key of a guard that they meet, for the person who asks.
     pub guard: Option<String>,
+    /// Fields that name people, each with who it must name: see `crm_schemas::people_asked`.
+    pub people: Vec<(String, String)>,
     pub archived: bool,
     pub limit: i64,
     pub offset: i64,
@@ -122,6 +124,7 @@ pub async fn list(
            AND ",
         seen!(7)
     );
+    let people = crm_schemas::naming_all(tx, &TABLE, "accounts", &filter.people).await?;
     let guard = match &filter.guard {
         Some(key) => crm_guards::filter(tx, ctx, key, "account", None, "accounts", 8)
             .await
@@ -129,7 +132,11 @@ pub async fn list(
         None => crm_guards::Filter::none(8),
     };
     let masked = crm_schemas::with_masked(tx, &TABLE, "id", filter.search.as_deref()).await?;
-    let matches = format!("{} AND {}", MATCHES.replace("{masked}", &masked), guard.sql);
+    let matches = format!(
+        "{} AND {people} AND {}",
+        MATCHES.replace("{masked}", &masked),
+        guard.sql
+    );
     let total = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {matches}")))
         .bind(&filter.search)
         .bind(filter.status)
@@ -250,7 +257,12 @@ pub async fn update(
         return Err(conflict());
     }
     check_parent(tx, id, input.parent_id, before.parent_id).await?;
-    check_in_charge(tx, READ, input.assigned_user_id, before.assigned_user_id).await?;
+    let charged = Charged {
+        table: TABLE.name,
+        id,
+        in_charge: before.assigned_user_id,
+    };
+    check_in_charge(tx, READ, input.assigned_user_id, Some(charged)).await?;
     check_numbers(tx, &mut input, Some(&before)).await?;
     if let Some(industry) = &input.industry {
         INDUSTRIES

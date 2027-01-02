@@ -5,6 +5,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
 import { calendarDate } from "../../ui/format.ts";
+import { useTeams } from "../../core/queries.ts";
 import { useMemberNames } from "../records/owner.tsx";
 import { useLists } from "../schemas/queries.ts";
 import { isKeyWithdrawn, pathName } from "../schemas/valueTree.ts";
@@ -16,6 +17,7 @@ export function useValueText(): ValueText {
   const lists = useLists().data;
   const country = useCountryName();
   const member = useMemberNames();
+  const teams = useTeams().data;
 
   function one({ kind, list, choices }: WidgetColumn, value: JsonValue): string {
     if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
@@ -24,6 +26,7 @@ export function useValueText(): ValueText {
     if (kind === "date") return calendarDate(text);
     if (kind === "country") return country(text);
     if (kind === "person") return member(text);
+    if (kind === "team") return teams?.find(({ id }) => id === text)?.name ?? "…";
     if (kind === "choice") {
       const choice = choices.find(({ key }) => key === text);
       return choice ? named(choice.labels) : text;

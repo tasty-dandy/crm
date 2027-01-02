@@ -37,7 +37,7 @@ pub const MAX_LENGTH: usize = 40;
 const PROPERTIES: &str = "x_";
 
 /// Ends of the names of what goes with a table in its schema.
-const ENDS: [&str; 4] = ["_history", "_inner", "_pkey", "_idx"];
+const ENDS: [&str; 5] = ["_history", "_inner", "_open", "_pkey", "_idx"];
 
 const NAME: Column = Column {
     key: "name",
@@ -487,10 +487,11 @@ pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
 }
 
 /// The statements that take away such a table, with all that goes with it.
-pub fn take_away(table: &str) -> [String; 2] {
+pub fn take_away(table: &str) -> [String; 3] {
     [
         format!("DROP TABLE {table}_history, {table};"),
         format!("DROP FUNCTION {table}_inner(uuid);"),
+        format!("DROP FUNCTION {table}_open();"),
     ]
 }
 

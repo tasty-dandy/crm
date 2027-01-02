@@ -9,7 +9,7 @@ use crm_kernel::events::Column;
 use crm_kernel::fields::{Choice, Field, Kind};
 use crm_kernel::records::{EXTENDED, RecordType, SPECIALIZATIONS, Values};
 use crm_kernel::structure::{FieldKind, PartLook, Shown};
-use crm_kernel::{IN_CHARGE, Result, TenantTx};
+use crm_kernel::{IN_CHARGE, Named, Result, TenantTx};
 use serde_json::{Map, Value, json};
 
 use crate::{Definition, FieldType, Table, definition_of, store};
@@ -257,7 +257,11 @@ fn property_field(records: &[RecordType], definition: &Definition, field: &crate
         FieldType::Boolean => Kind::Boolean,
         FieldType::Date => Kind::Date,
         FieldType::List => Kind::List,
-        FieldType::Link => Kind::Record,
+        FieldType::Link => match field.names() {
+            Some(Named::Member) => Kind::Member,
+            Some(Named::Team) => Kind::Team,
+            None => Kind::Record,
+        },
         FieldType::Object => Kind::Group,
     };
     let leads = |record: &&RecordType| {

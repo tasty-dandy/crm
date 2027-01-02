@@ -483,6 +483,8 @@ async fn a_new_row_copies_from_the_records_above(pool: PgPool) {
         "user.name",
         "user.email",
         "user.team",
+        "user.id",
+        "user.team_id",
     ];
     assert_eq!(sources("accounts"), everywhere);
     let of_email = sources("contacts.emails");

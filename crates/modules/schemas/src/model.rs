@@ -6,7 +6,7 @@ use serde_json::Value;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Reason, rules};
+use crate::{Reason, named, rules};
 
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -97,6 +97,12 @@ pub struct Field {
     /// The roles that can accept it. An administrator always can, but for their own.
     #[serde(default)]
     pub approvers: Vec<Uuid>,
+    /// The only team whose people are offered, for a link to a member.
+    #[serde(default)]
+    pub among_team: Option<Uuid>,
+    /// Whoever it names sees the record: see `named`.
+    #[serde(default)]
+    pub opens_record: bool,
     /// The value is a list.
     pub multiple: bool,
     pub required: bool,
@@ -204,6 +210,11 @@ pub struct FieldInput {
     pub needs_approval: Option<bool>,
     #[ts(optional = nullable)]
     pub approvers: Option<Vec<Uuid>>,
+    /// See [`Field`].
+    #[ts(optional = nullable)]
+    pub among_team: Option<Uuid>,
+    #[ts(optional = nullable)]
+    pub opens_record: Option<bool>,
     #[serde(default)]
     pub multiple: bool,
     #[serde(default)]
@@ -278,7 +289,7 @@ impl FieldInput {
         self.labels = self.labels.validated("labels", reference)?;
         let lists = [self.list.is_some(), self.new_list.is_some()];
         check_choice(self.field_type, lists, self.target.is_some())?;
-        check_multiple(self.field_type, self.multiple)?;
+        check_multiple(self.field_type, self.target.as_deref(), self.multiple)?;
         if self.field_type != FieldType::Object && self.nested_schema_id.is_some() {
             return Err(Error::invalid(Reason::NestedOnlyInGroups).on("nested_schema_id"));
         }
@@ -365,9 +376,10 @@ pub fn check_visible(characters: i32) -> Result<()> {
     Ok(())
 }
 
-/// A link only leads to one record.
-pub fn check_multiple(field_type: FieldType, multiple: bool) -> Result<()> {
-    if multiple && field_type == FieldType::Link {
+/// A link only leads to one record, but can name several people.
+pub fn check_multiple(field_type: FieldType, target: Option<&str>, multiple: bool) -> Result<()> {
+    let names = target.is_some_and(|target| named::named(target).is_some());
+    if multiple && field_type == FieldType::Link && !names {
         return Err(Error::invalid(Reason::SingleLink).on("multiple"));
     }
     Ok(())
@@ -410,6 +422,11 @@ pub struct FieldUpdate {
     pub needs_approval: Option<bool>,
     #[ts(optional = nullable)]
     pub approvers: Option<Vec<Uuid>>,
+    /// Anyone in the company if missing.
+    #[ts(optional = nullable)]
+    pub among_team: Option<Uuid>,
+    #[ts(optional = nullable)]
+    pub opens_record: Option<bool>,
     /// What becomes of the changes that wait, once none has to be accepted any more.
     #[ts(optional = nullable)]
     pub waiting_changes: Option<Settled>,

@@ -51,6 +51,14 @@ needs_approval: boolean,
  */
 approvers: Array<string>, 
 /**
+ * The only team whose people are offered, for a link to a member.
+ */
+among_team: string | null, 
+/**
+ * Whoever it names sees the record: see `named`.
+ */
+opens_record: boolean, 
+/**
  * The value is a list.
  */
 multiple: boolean, required: boolean, 
