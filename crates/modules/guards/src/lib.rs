@@ -21,6 +21,8 @@
 //! [`Catalogue`] tells what every type of record says and leads to: the widgets
 //! read it too, for nothing to be declared twice.
 
+mod building;
+mod building_words;
 mod check;
 mod information;
 mod model;
@@ -31,10 +33,13 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::conditions::{Asked, Condition};
 use crm_kernel::culture::Labels;
-use crm_kernel::elements::{self, Element, Row};
+use crm_kernel::deeds::Deed;
+use crm_kernel::elements::{self, Detail, Element, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::records::Values;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
     Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
@@ -148,6 +153,51 @@ impl Module for Guards {
                 ..elements::IN_A_MODULE
             },
         ))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(building::detail(tx, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, site, key, given))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(building::confirmation(tx, site, key))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(building::build(tx, site, key, values))
     }
 
     fn routes(&self) -> Router<Db> {

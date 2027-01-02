@@ -6,8 +6,6 @@ export default {
   one: "Preset",
   intro: "Un preset remplit d'avance des champs quand on crée quelque chose. Un profil dit ensuite qui peut s'en servir.",
   create: "Nouveau preset",
-  submit: "Créer le preset",
-  delete: "Supprimer le preset",
   name: "Nom du preset",
   example: "Exemple : France",
   none: "Aucun preset",

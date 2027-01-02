@@ -26,10 +26,8 @@ const norms: Texts["norms"] = {
   refused: "✕ Refused",
 
   add: "New format",
-  create: "Create the format",
   created: (name) => `The format “${name}” is created and chosen. Now save the field.`,
   createdAlone: (name) => `The format “${name}” is created. Choose it in a “Text” field.`,
-  delete: "Delete the format",
   deleted: (name) => `The format “${name}” is deleted.`,
   unused: "No field uses it.",
   stays: (fields) =>

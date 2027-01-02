@@ -6,9 +6,7 @@ const guards: Texts["guards"] = {
   title: "Guard",
   intro: "Un guard è una condizione con un nome. Si scrive una volta e si usa ovunque.",
   create: "Nuovo guard",
-  submit: "Crea il guard",
   createAndReturn: "Crea e torna indietro",
-  delete: "Elimina il guard",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from) => `Una volta creato, tornerà a «${from}», con questo guard scelto.`,
   /** The same for one that is only looked at. */
@@ -116,7 +114,6 @@ const guards: Texts["guards"] = {
   trial: "Provare",
   beforeAfter: (before, after) =>
     `${plural(before, "scheda lo soddisfaceva", "schede lo soddisfacevano")}, ${number(after)} ${after === 1 ? "lo soddisferà" : "lo soddisferanno"}.`,
-  change: "Cambia il guard",
   kept: (name) => `«${name}» non può essere eliminato`,
   reliedOn: "È usato da:",
   chooseAnother: "Scelga un altro guard in quel punto, poi elimini questo.",

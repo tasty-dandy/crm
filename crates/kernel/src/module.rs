@@ -40,7 +40,7 @@ use crate::{
     standard::{self, Follower},
     structure::{self, Block, Structure},
     timezone::Located,
-    uses::{Setting, Usage},
+    uses::{Following, Setting, Usage},
     views::{self, Lines, Listing, Page, Part, Sheet},
 };
 
@@ -442,6 +442,16 @@ pub trait Module: Send + Sync {
         tx: &'a mut TenantTx,
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, crate::Result<Vec<Usage>>> {
+        let _ = (tx, setting);
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    /// The records on their way that look at a setting of another module as it is now.
+    fn following<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        setting: &'a Setting<'a>,
+    ) -> BoxFuture<'a, crate::Result<Vec<Following>>> {
         let _ = (tx, setting);
         Box::pin(async { Ok(Vec::new()) })
     }

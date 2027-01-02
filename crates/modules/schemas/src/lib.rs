@@ -44,6 +44,7 @@ mod menus;
 mod model;
 mod modules;
 mod named;
+mod norm_building;
 mod norms;
 mod objects;
 mod own;
@@ -95,7 +96,9 @@ pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
     texts as asked_texts,
 };
-pub use building::{deed_of as module_deed, labels_told, texts as given_texts};
+pub use building::{
+    deed_of as module_deed, is_open as is_open_module, labels_told, texts as given_texts,
+};
 pub use business::{
     BusinessEvent, HEARD, RECORDS, SENT, Sending, all as business_events, depart, event_in,
     event_with_fields, events_in, key_of, listening_to, send, send_as,
@@ -105,7 +108,7 @@ pub use duplicates::{
     Creating, DuplicateRule, Same, Twin, created, refuse as refuse_duplicates, same_as,
     sure_rules_of as duplicate_rules_of, twins_of,
 };
-pub use event_building::NOBODY as NOBODY_LISTENS;
+pub use event_building::{NOBODY as NOBODY_LISTENS, USED_BY, fully_named, users as users_told};
 pub use forms::{
     new_record, property_key, record_fields, record_values, row_fields, schema_fields,
     specialization_key, usual,
@@ -114,7 +117,7 @@ pub use held::{
     FileState, StoredFile, details as file_details, give as give_file, ids as file_ids,
     to_fill as file_field,
 };
-pub use keys::of_object as object_key;
+pub use keys::{of_object as object_key, of_value as value_key};
 pub use linked::{
     Kind as LinkedKind, OWNER as LINKED_OWNER, OwnTable, ROW as LINKED_ROW, all as linked_tables,
     ever_linked_to, linked_to,

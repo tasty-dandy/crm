@@ -546,6 +546,7 @@ export const reasons: ReasonTexts = {
   too_many_group_levels: ({ max }) => `${number(max)} levels of groups at most.`,
   group_in_relation: "The conditions on a related object are in a single group.",
   chained_relations: "A condition only follows one relation.",
+  unknown_condition_group: ({ key }) => `No group of conditions has the key “${key}”.`,
   unknown_information: ({ key }) => `The information “${key}” does not exist.`,
   unknown_relation: ({ key }) => `The relation “${key}” does not exist.`,
   unsuited_comparison: "This comparison does not go with this information.",

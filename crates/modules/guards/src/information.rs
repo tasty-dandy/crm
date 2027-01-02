@@ -403,6 +403,16 @@ impl Catalogue {
         &self.events
     }
 
+    /// All that conditions can be about, each with what one of them is called.
+    pub fn about(&self) -> impl Iterator<Item = (&str, Labels)> {
+        let types = self.types.iter().map(|one| one.object);
+        let types = types.map(|one| (one.name, one.names.into()));
+        let rows = self.rows.iter().map(|one| (one.target, one.one.clone()));
+        let events = self.events.iter();
+        let events = events.map(|one| (one.target, one.labels.clone()));
+        types.chain(rows).chain(events)
+    }
+
     /// The one with this key.
     pub fn event(&self, key: &str) -> Option<&SentType> {
         self.events.iter().find(|event| event.key == key)

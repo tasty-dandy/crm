@@ -26,10 +26,8 @@ const norms: Texts["norms"] = {
   refused: "✕ Abgelehnt",
 
   add: "Neue Norm",
-  create: "Norm anlegen",
   created: (name) => `Die Norm „${name}“ ist angelegt und ausgewählt. Speichern Sie jetzt das Feld.`,
   createdAlone: (name) => `Die Norm „${name}“ ist angelegt. Wählen Sie sie in einem Feld „Text“ aus.`,
-  delete: "Norm löschen",
   deleted: (name) => `Die Norm „${name}“ wurde gelöscht.`,
   unused: "Kein Feld verwendet sie.",
   stays: (fields) =>
