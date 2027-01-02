@@ -100,7 +100,7 @@ test("the reference country is the one suggested for addresses", async ({ page, 
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
   await admin.open(page, "reglages");
-  const country = page.getByLabel("Pays de référence");
+  const country = page.getByLabel("Pays de référence", { exact: true });
   await expect(country).toHaveValue("FR");
   await country.selectOption("Luxembourg");
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
@@ -115,8 +115,8 @@ test("the reference country is the one suggested for addresses", async ({ page, 
   const marc = await company.member(admin, "Marc Delage", ["accounts.read"]);
   const his = await browser.newPage();
   await marc.open(his, "reglages");
-  await expect(his.getByLabel("Pays de référence")).toHaveValue("LU");
-  await expect(his.getByLabel("Pays de référence")).toBeDisabled();
+  await expect(his.getByLabel("Pays de référence", { exact: true })).toHaveValue("LU");
+  await expect(his.getByLabel("Pays de référence", { exact: true })).toBeDisabled();
   await his.close();
   await admin.open(page, "reglages/evenements?evenement=tenant.country_changed");
   await page.getByRole("button", { name: /Changement de pays/ }).click();

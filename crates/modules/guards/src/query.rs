@@ -404,7 +404,7 @@ impl<'a> Query<'a> {
                     None => value,
                 })
             }
-            Place::Measure(sql) => {
+            Place::Measure(sql, _) => {
                 // What is typed changes nothing there. A record being added has no id yet.
                 let id = match source {
                     Source::Other(_) => format!("({} ->> 'other')::uuid", self.input),

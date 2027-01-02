@@ -19,6 +19,8 @@ pub struct Located {
     pub country: &'static str,
     pub postal_code: &'static str,
     pub is_main: &'static str,
+    /// Its latitude and its longitude, in degrees, when it can have them.
+    pub position: Option<(&'static str, &'static str)>,
 }
 
 /// The one of a name, or a refusal.

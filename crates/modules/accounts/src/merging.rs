@@ -31,7 +31,12 @@ pub async fn merge(tx: &mut TenantTx, merge: &Merge<'_>) -> Result<Vec<Moved>> {
         }
     }
     // The same one may have been checked on one side only.
-    let same = SameRows::Without(&["is_verified", "latitude", "longitude"]);
+    let same = SameRows::Without(&[
+        "is_verified",
+        "latitude",
+        "longitude",
+        "is_position_outdated",
+    ]);
     let addresses = crm_schemas::move_rows(tx, merge, &ADDRESSES, same, &["is_primary"]).await?;
     let under = sqlx::query(
         "UPDATE accounts.accounts

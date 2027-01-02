@@ -23,8 +23,8 @@ import { saveFile } from "../../ui/files.ts";
 import { calendarDate, moment } from "../../ui/format.ts";
 import { SearchBox } from "../records/SearchBox.tsx";
 import { REFUSALS } from "./address.ts";
-import { Pages } from "./Pages.tsx";
-import { refusalsOf, useRefreshImports, useRefusalGroups, useRefusals } from "./queries.ts";
+import { Pages } from "../../ui/Pages.tsx";
+import { PAGE, refusalsOf, useRefreshImports, useRefusalGroups, useRefusals } from "./queries.ts";
 import { type Drafts, RefusedRow } from "./RefusedRow.tsx";
 
 /** In the address of the page: what is looked at can be sent to someone. */
@@ -134,6 +134,7 @@ export function Refusals({
             <Loading />
           )}
           <Pages
+            size={PAGE}
             page={looked.page}
             total={refusals.data?.total ?? 0}
             onChange={(page) => show({ [PAGE_OF]: page ? String(page) : null })}

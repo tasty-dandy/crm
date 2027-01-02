@@ -1,0 +1,52 @@
+.cell-sizes-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 32px;
+}
+.cell-sizes-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.cell-sizes tr:not(.in-use) > td {
+  color: var(--muted);
+}
+.cell-sizes tr.in-use > td:not(:last-child) {
+  font-weight: 600;
+}
+.position-typed {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.zone-maps,
+.zone-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.zone-notice,
+.zone-samples {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.zone-samples {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zone-properties th {
+  vertical-align: top;
+}
+.zone-property {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.zone-overlaps select {
+  width: auto;
+  max-width: 100%;
+}
