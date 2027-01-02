@@ -51,7 +51,7 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Rôles" });
   const recette = `${HOME}/${copy.slug}`;
 
-  // Without a batch, the screen offers to open one.
+  // Nothing has to be opened before.
   const page = await pageOf(browser, hugo);
   await page.goto(`${recette}/objets`);
   await expect(moduleChoice(page)).toBeVisible(SLOW);
@@ -61,9 +61,6 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   ]);
   await moduleChoice(page).selectOption("＋ Nouveau module");
   await shows(page, "Nouveau module");
-  await expect(gridOf(page).getByText("commencez à modifier les réglages")).toBeVisible();
-  await expect(button(page, "Créer le module")).toHaveCount(0);
-  await button(page, "Modifier les réglages").click();
 
   // Nothing is ticked, not even the base module. The key is shown before.
   await expect(button(page, "Créer le module")).toBeVisible(SLOW);
@@ -122,9 +119,9 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   await expect(page.getByText("Module : Devis", { exact: true })).toBeVisible();
   await expect(page.getByText("Module : Opportunités", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Abandonner", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "J'ai fini de modifier", exact: true }).click();
+  await page.getByRole("button", { name: "Enregistrer une version…", exact: true }).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Premiers modules");
-  await page.getByRole("button", { name: "Enregistrer la version", exact: true }).click();
+  await page.getByRole("button", { name: /^Enregistrer la v\d+$/ }).click();
   await expect(page.getByText("Un administrateur applique ensuite")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /production/i })).toHaveCount(0);

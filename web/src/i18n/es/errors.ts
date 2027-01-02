@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -292,7 +292,7 @@ export const reasons: ReasonTexts = {
   records_paused: "Se están actualizando los ajustes. La introducción de datos vuelve en un momento: lo que ha escrito sigue aquí.",
   no_open_batch: "Los ajustes de esta copia ya no se están modificando.",
   copy_behind: ({ version }) => `Esta copia no tiene los últimos ajustes (versión ${version}). Tómelos primero desde la página de la copia.`,
-  other_batch_open: ({ environment }) => `Los ajustes ya se están modificando en «${environment}». Termine primero allí.`,
+  other_batch_open: ({ environment, since }) => `Los ajustes se están modificando en la copia «${environment}», desde ${sinceDay(since, (day) => `el ${day}`)}. Solo una copia a la vez puede cambiarlos.`,
   batch_open: "Los ajustes de este entorno se están modificando. Termine y después cópielo.",
   copy_in_progress: "Una copia de este entorno no está terminada. Espere a que esté lista o abandónela.",
   nothing_to_apply: "Este entorno ya tiene esta versión.",

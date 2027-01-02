@@ -6,7 +6,7 @@ use crm_scripts::Runner;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::batches::{lines, norelia, open};
+use crate::batches::{hold, lines, norelia, open, release};
 use crate::common::{Client, db_of, inside, registry};
 use crate::copies::{Company, count};
 use crate::incoming::{SECRET, Shop, at, event, give, service, with};
@@ -1197,12 +1197,14 @@ async fn a_trial_is_for_those_who_change_the_module(pool: PgPool) {
     recette.ok("POST", ORDERS, noted).await;
     let message = order("C-1", &[("Lampe", 2.0)]);
     let steps = exact();
-    // The settings are finished: nothing changes, and nothing is tried. Nor in production.
+    // Nothing is tried where the settings do not change.
+    hold(&pool, "Recette").await;
     for client in [recette, &sales.norelia.client] {
         let input = trial(&sales.made, &steps, &message);
         let answer = client.send("POST", TRIAL, input).await;
         assert_eq!(why(&answer).2, "settings_locked", "{}", answer.1);
     }
+    release(&pool, "Recette").await;
     open(recette).await;
     let (hugo, role) = hugo(recette, json!(["m_sales:order.read"])).await;
     let input = trial(&sales.made, &steps, &message);

@@ -3,7 +3,7 @@
 use serde_json::{Map, Value, json};
 use sqlx::PgPool;
 
-use crate::batches::{CLOSE, norelia};
+use crate::batches::{CLOSE, hold, norelia};
 use crate::common::{Client, db};
 use crate::modules::{MODULES, refusal, why};
 use crate::modules_view::{found, opened};
@@ -74,7 +74,7 @@ async fn a_program_makes_a_module(pool: PgPool) {
     let recette = norelia.within(&copy);
     let claude = program(&recette, &RIGHTS).await;
 
-    // Nobody started: it is told where to.
+    // Nobody started: the first change does.
     let view = read(&claude, "/modules").await;
     let actions = view["actions"].as_array().unwrap();
     let add_module = actions
@@ -82,17 +82,9 @@ async fn a_program_makes_a_module(pool: PgPool) {
         .find(|one| one["name"] == "add_module")
         .unwrap();
     assert_eq!(add_module["label"], "Nouveau module");
-    assert_eq!(add_module["unavailable"]["reason"], "settings_locked");
-    let text = add_module["unavailable"]["text"].as_str().unwrap();
-    assert!(text.contains("« Modifier les réglages »"), "{text}");
-    let values = json!({ "values": { "labels.fr": "Ventes", "labels.en": "Sales" } });
+    assert_eq!(add_module["unavailable"], Value::Null);
     let path = at(None, "add_module");
-    let answer = claude.send("POST", &path, values).await;
-    assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
-    let message = answer.1["error"]["message"].as_str().unwrap();
-    assert!(message.contains("change_settings"), "{message}");
 
-    start(&claude).await;
     // The same as the grid of the screen.
     let form = asked(&claude, None, "add_module").await;
     let grid = recette
@@ -281,6 +273,7 @@ async fn a_program_changes_only_what_it_gives(pool: PgPool) {
     );
     let form = asked(&claude, Some(sales), "update_module").await;
     recette.ok("POST", CLOSE, json!({ "name": "Ventes" })).await;
+    hold(&pool, "Recette").await;
     let late = json!({ "values": { "labels.fr": "Ventes" }, "request": form["request"] });
     let answer = claude
         .send("POST", &at(Some(sales), "update_module"), late)

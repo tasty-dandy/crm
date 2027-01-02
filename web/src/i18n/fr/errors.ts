@@ -4,7 +4,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -295,7 +295,7 @@ export const reasons: ReasonTexts = {
   records_paused: "Un changement de réglages est en cours. La saisie revient dans un instant : ce que vous avez tapé reste ici.",
   no_open_batch: "Les réglages de cette copie ne sont plus en cours de modification.",
   copy_behind: ({ version }) => `Cette copie n'a pas les derniers réglages (version ${version}). Reprenez-les d'abord depuis la page de la copie.`,
-  other_batch_open: ({ environment }) => `Les réglages sont déjà en cours de modification dans « ${environment} ». Terminez d'abord là-bas.`,
+  other_batch_open: ({ environment, since }) => `Les réglages sont en cours de modification dans la copie « ${environment} », depuis ${sinceDay(since, (day) => `le ${day}`)}. Une seule copie à la fois peut les changer.`,
   batch_open: "Les réglages de cet environnement sont en cours de modification. Terminez, puis copiez-le.",
   copy_in_progress: "Une copie de cet environnement n'est pas terminée. Attendez qu'elle soit prête, ou abandonnez-la.",
   nothing_to_apply: "Cet environnement a déjà cette version.",

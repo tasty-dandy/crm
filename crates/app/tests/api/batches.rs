@@ -51,6 +51,22 @@ pub async fn open(client: &Client) {
     assert_eq!(answer.0, StatusCode::NO_CONTENT, "{}", answer.1);
 }
 
+/// The settings of this copy do not change any more, as those of a production that has copies.
+pub async fn hold(pool: &PgPool, name: &str) {
+    sqlx::query("UPDATE kernel.settings_lock SET locked = true, kept = true, batch = NULL")
+        .execute(&inside(pool, name).await)
+        .await
+        .unwrap();
+}
+
+/// They change again.
+pub async fn release(pool: &PgPool, name: &str) {
+    sqlx::query("UPDATE kernel.settings_lock SET kept = false")
+        .execute(&inside(pool, name).await)
+        .await
+        .unwrap();
+}
+
 pub async fn locks(client: &Client) -> (Value, Value) {
     let path = format!("/auth/access/{}", client.tenant.as_ref().unwrap());
     let access = client.ok("GET", &path, Value::Null).await;
@@ -119,7 +135,7 @@ async fn settings_change_while_records_are_used(pool: PgPool) {
     let copy = norelia.copy(norelia.input("Recette")).await;
     let base = copy["version"]["number"].as_i64().unwrap();
     let recette = norelia.within(&copy);
-    assert_eq!(locks(&recette).await, (json!(true), json!(false)));
+    assert_eq!(locks(&recette).await, (json!(false), json!(false)));
     assert_eq!(recette.ok("GET", BATCH, Value::Null).await, Value::Null);
     let contacts = recette.ok("GET", "/contacts", Value::Null).await;
     let contact = contacts["items"][0]["id"].as_str().unwrap().to_owned();
@@ -224,7 +240,7 @@ async fn settings_change_while_records_are_used(pool: PgPool) {
         .ok("POST", CLOSE, json!({ "name": "Budget et rôles" }))
         .await;
     assert_eq!(made["number"], base + 1);
-    assert_eq!(locks(&recette).await, (json!(true), json!(false)));
+    assert_eq!(locks(&recette).await, (json!(false), json!(false)));
     let shown = claire.ok("GET", ENVIRONMENTS, Value::Null).await;
     let copy = named(&shown, "Recette");
     assert_eq!(copy["batch"], Value::Null);
@@ -243,14 +259,6 @@ async fn settings_change_while_records_are_used(pool: PgPool) {
     let production = inside(&pool, "Norélia").await;
     assert_eq!(count(&production, "schemas.fields").await, 1);
     assert_eq!(count(&production, "accounts.accounts").await, 1);
-    let answer = recette
-        .send(
-            "POST",
-            "/roles",
-            json!({ "name": "Autre", "permissions": [] }),
-        )
-        .await;
-    assert_eq!(reason(&answer), (409, "settings_locked"));
     let answer = recette.send("POST", CLOSE, json!({ "name": "x" })).await;
     assert_eq!(reason(&answer), (409, "no_open_batch"));
 
@@ -305,7 +313,7 @@ async fn what_is_given_up_leaves_nothing(pool: PgPool) {
     let answer = recette.send("DELETE", BATCH, Value::Null).await;
     assert_eq!(answer.0, StatusCode::NO_CONTENT, "{}", answer.1);
     assert_eq!(settings(&recette).await, before);
-    assert_eq!(locks(&recette).await, (json!(true), json!(false)));
+    assert_eq!(locks(&recette).await, (json!(false), json!(false)));
     let change = json!({ "version": 1, "account": {
         "name": "Aciéries Durand", "status": "customer", "extended": { "headcount": 12 } } });
     assert_eq!(recette.ok("GET", &account, Value::Null).await, shown);

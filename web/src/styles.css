@@ -669,11 +669,11 @@ legend {
   color: #fff;
 }
 .banner.copy {
-  background: var(--purple);
+  background: var(--ink);
   color: #fff;
 }
-.banner.stop a,
-.banner.copy a {
+.banner.stop a:not(.button),
+.banner.copy a:not(.button) {
   color: inherit;
 }
 .shell > main > .banner {

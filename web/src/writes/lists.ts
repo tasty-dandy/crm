@@ -50,7 +50,7 @@ export const PEOPLE_ONLY: Calls = {
   "core/ApiLimitForm.tsx": ['PUT "/connections/limit"'],
   "core/AuthorizeAgent.tsx": ['POST "/access-profiles"', 'POST "/agents/authorize"'],
   "core/Backups.tsx": ["POST path"],
-  "core/Batch.tsx": ["DELETE BATCH", "DELETE BATCH", "POST `${BATCH}/close`"],
+  "core/Batch.tsx": ["DELETE BATCH"],
   "core/Connections.tsx": ["DELETE `/connections/${connection.id}`", 'POST "/connections"'],
   "core/CreateCode.tsx": ['POST "/auth/code/prepare"', 'POST "/auth/code/activate"'],
   "core/CustomerAdmins.tsx": [

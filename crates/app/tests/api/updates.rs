@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::batches::{
-    BATCH, CLOSE, add_field, lines, locks, norelia, open, schema, schema_of, settings,
+    BATCH, CLOSE, add_field, hold, lines, locks, norelia, open, schema, schema_of, settings,
 };
 use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, count, named, reason};
@@ -576,7 +576,7 @@ async fn a_copy_left_behind_takes_the_last_version(pool: PgPool) {
     assert_eq!(account["industry"], Value::Null);
     assert_eq!(account["addresses"], json!([]));
     assert_eq!(account["extended"], json!({ "site": { "city": "Lyon" } }));
-    assert_eq!(locks(&late).await, (json!(true), json!(false)));
+    assert_eq!(locks(&late).await, (json!(false), json!(false)));
     late.create("Forges", None).await;
     // The production was not touched, and does not tell it as its own.
     let shown = claire.ok("GET", ENVIRONMENTS, Value::Null).await;
@@ -594,6 +594,8 @@ async fn a_copy_left_behind_takes_the_last_version(pool: PgPool) {
     let shown = ended(claire).await;
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
     assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 2);
+    // What is off in one is off in the other.
+    hold(&pool, "Essais").await;
     assert_eq!(settings(claire).await, settings(&late).await);
 }
 

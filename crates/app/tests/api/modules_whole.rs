@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::batches::open;
+use crate::batches::{hold, open};
 use crate::common::{Client, db};
 use crate::modules::{MODULES, module};
 use crate::modules_building::{asked, at};
@@ -132,6 +132,7 @@ async fn a_program_takes_a_module_away(pool: PgPool) {
         .ok("POST", MODULES, module("empty", "Vide", &[]))
         .await;
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let empty = module_named(&claude, "", "Vide").await;
     assert_eq!(deletion(&empty), "delete: settings_locked");
 }
@@ -143,7 +144,7 @@ async fn a_program_has_an_archived_module_back(pool: PgPool) {
     // The rights of an administrator change nothing: nothing is deleted for good.
     let claude = program(&recette, &RIGHTS).await;
     let sales = module_named(&claude, "?archived=true", "Ventes").await;
-    assert_eq!(menu(&sales), ["bring_back: settings_locked"]);
+    assert_eq!(menu(&sales), ["bring_back"]);
     assert!(
         section(&sales, "object")["total"] == 1,
         "what is in it is read: {sales}"

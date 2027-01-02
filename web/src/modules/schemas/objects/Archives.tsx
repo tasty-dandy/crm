@@ -159,7 +159,7 @@ function ArchiveGrid({
   const texts = t.removal;
   const { production, path } = useTenant();
   const navigate = useNavigate();
-  const lock = useModuleLock(texts.elsewhere, texts.openFirst);
+  const lock = useModuleLock(texts.elsewhere);
   const [restoring, setRestoring] = useState(false);
   useLayoutEffect(onShown, [onShown]);
   const { kind, specialization, module, key, labels, archived_at, by, held, needs, actions } = archive;

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::acts::Acts;
 use crate::auth::Calls;
 use crate::connections::{Door, PER_TENANT, Room, Seat};
-use crate::environments::Settings;
+use crate::environments::{self, Settings};
 use crate::events::{self, Catalogue, Listener, Looks};
 use crate::module::is_reserved;
 use crate::own::{self, OwnObject, OwnPart};
@@ -855,6 +855,11 @@ impl TenantTx {
         for done in &self.anonymised {
             people::remember(&self.db, &self.ctx, done).await?;
         }
+        // The first change of the settings of a copy starts a batch, in the system database.
+        let touched = environments::touched(&mut self).await?;
+        if touched.opens {
+            environments::opens_batch(&mut self).await?.commit().await?;
+        }
         if let Err(error) = self.tx.commit().await {
             // Nothing was done: nothing is to be done again.
             for done in &self.anonymised {
@@ -863,6 +868,15 @@ impl TenantTx {
             return Err(error.into());
         }
         self.looks.now(self.ctx.tenant_id);
+        if touched.changes
+            && let Err(error) = environments::settle(&self.db, &self.ctx).await
+        {
+            // The change is saved. The next one looks again.
+            tracing::error!(
+                ?error,
+                "nobody looked whether anything still changes in a copy"
+            );
+        }
         // It is said to be gone: what remains for now goes with the next look.
         if let Err(error) = files::erase_now(&self.db, self.ctx.tenant_id, &self.erased_files).await
         {

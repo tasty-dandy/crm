@@ -15,8 +15,6 @@ const removal: Texts["removal"] = {
   on: "Am",
   by: "Von",
   kept: "Aufbewahrte Daten",
-  openFirst:
-    "Beginnen Sie zum Wiederherstellen zuerst, die Einstellungen dieser Umgebung zu ändern.",
   elsewhere:
     "Ein Modul wird in einer Testumgebung wiederhergestellt und dann in die Produktion übernommen.",
   withModule: "Das Modul ist archiviert: Stellen Sie es zuerst wieder her.",

@@ -131,8 +131,7 @@ async fn lock(tx: &mut TenantTx, screen: &ScreenType) -> Result<Option<Error>> {
     if let Err(refused) = tx.context().require(WRITE) {
         return Ok(Some(refused));
     }
-    let locked = settings_lock(tx).await?.any;
-    Ok(locked.map(|_| Error::conflict(Common::SettingsLocked)))
+    Ok(settings_lock(tx).await?.any)
 }
 
 async fn enter(tx: &mut TenantTx, screen: &ScreenType) -> Result<()> {

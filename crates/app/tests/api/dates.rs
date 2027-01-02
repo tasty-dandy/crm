@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::open;
+use crate::batches::{hold, open};
 use crate::common::{Client, db, inside};
 use crate::copies::{Company, count};
 use crate::modules::{MODULES, change, files, module, refusal, why};
@@ -898,6 +898,7 @@ async fn departures_hide_what_the_person_does_not_see(pool: PgPool) {
         assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
     }
     close(recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in [
         ("POST", TO_RENEW, rule()),
         ("PUT", &one, update),
@@ -989,6 +990,7 @@ async fn a_company_says_where_it_is(pool: PgPool) {
     let ines = join_as(recette, "ines", &role["id"]).await;
     assert_eq!(ines.status("PUT", TIMEZONE, reunion.clone()).await, 403);
     close(recette).await;
+    hold(&pool, "Recette").await;
     let elsewhere = json!({ "timezone": "Europe/Paris" });
     let answer = recette.send("PUT", TIMEZONE, elsewhere).await;
     assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));

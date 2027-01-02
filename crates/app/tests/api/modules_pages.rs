@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::batches::hold;
 use crate::common::{Client, db};
 use crate::modules::{refusal, why};
 use crate::modules_building::{asked, at, names, parameter};
@@ -244,6 +245,7 @@ async fn a_program_reads_what_is_on_a_page(pool: PgPool) {
     let note = made["note"].as_str().unwrap();
     assert!(note.contains("dans le menu. Seul"), "{made}");
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let test = opened(&claude, &made).await;
     assert_eq!(value(&test, "in_menu"), true);
     assert_eq!(

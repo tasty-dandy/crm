@@ -6,15 +6,14 @@ import type { ModuleInput } from "../../../api/types/ModuleInput.ts";
 import type { ModuleUpdate } from "../../../api/types/ModuleUpdate.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
-import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import type { ExtendedSchema } from "../schema.ts";
-import { useOpenBatch } from "../../../core/Batch.tsx";
+import { SettingsLockText } from "../../../core/SettingsLock.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Value } from "../../../property-grid/index.ts";
-import { Button, ErrorNote, SaveButton, useUnsavedChanges, SavingButton } from "../../../ui/controls.tsx";
+import { Button, SaveButton, useUnsavedChanges, SavingButton } from "../../../ui/controls.tsx";
 import { useTyped } from "../../../ui/typing.ts";
 import { moduleKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
@@ -61,7 +60,6 @@ export interface Lock {
 /** Why modules cannot be changed here, if they cannot, and what to do about it. */
 export function useModuleLock(
   elsewhere = t.modules.elsewhere,
-  notOpen = t.modules.notOpen,
 ): Lock | null {
   const { tenant, production, can } = useTenant();
   if (!can("schemas.create_modules")) {
@@ -75,41 +73,24 @@ export function useModuleLock(
     };
   }
   return !production || tenant.settings_locked
-    ? whereToChange(Boolean(production), tenant, elsewhere, notOpen)
+    ? whereToChange(Boolean(production), tenant.is_admin, elsewhere)
     : null;
 }
 
 /** The same for the page of a record: a production that keeps no version changes its own. */
 export function useScreenLock(): Lock | null {
   const { tenant, production } = useTenant();
-  const { elsewhere, notOpen } = t.arrange;
   return tenant.settings_locked
-    ? whereToChange(Boolean(production), tenant, elsewhere, notOpen)
+    ? whereToChange(Boolean(production), tenant.is_admin, t.arrange.elsewhere)
     : null;
 }
 
-const whereToChange = (
-  copy: boolean,
-  { is_admin, change_settings }: TenantAccess,
-  elsewhere: string,
-  notOpen: string,
-): Lock =>
+const whereToChange = (copy: boolean, isAdmin: boolean, elsewhere: string): Lock =>
   copy
-    ? { why: notOpen, action: change_settings && <OpenBatch action={change_settings} /> }
+    ? // Something is in the way.
+      { why: <SettingsLockText />, action: null }
     : // Only administrators have this page.
-      { why: elsewhere, action: is_admin && <EnvironmentsButton /> };
-
-function OpenBatch({ action }: { action: NonNullable<TenantAccess["change_settings"]> }) {
-  const open = useOpenBatch();
-  return (
-    <>
-      <ErrorNote error={open.error} />
-      <Button primary busy={open.isPending} onClick={() => open.mutate()}>
-        {ownName(action.names)}
-      </Button>
-    </>
-  );
-}
+      { why: elsewhere, action: isAdmin && <EnvironmentsButton /> };
 
 /** A module to open. */
 interface Opened {

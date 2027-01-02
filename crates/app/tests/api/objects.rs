@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::{BATCH, CLOSE, lines, norelia, open};
+use crate::batches::{BATCH, CLOSE, hold, lines, norelia, open};
 use crate::common::{Client, app, client, db, inside};
 use crate::copies::{Company, count};
 use crate::modules::{MODULES, change, files, module, refusal, why};
@@ -158,6 +158,7 @@ async fn an_object_is_made_and_named(pool: PgPool) {
     let answer = ines.send("PUT", &one, renamed.clone()).await;
     assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
     close(&recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in [("POST", &path, quote()), ("PUT", &one, renamed)] {
         let answer = recette.send(method, path, body).await;
         assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));

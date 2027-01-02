@@ -561,11 +561,9 @@ async fn a_list_deleted_in_a_copy_is_asked_about(pool: PgPool) {
     let base = copy["version"]["number"].as_i64().unwrap();
     let acme = create(claire, "ACME", json!({ "origin": "salon" })).await;
     let names = json!({ "labels": { "fr": "Origines des clients" } });
-    for who in [claire, &recette] {
-        for (method, body) in [("PUT", names.clone()), ("DELETE", Value::Null)] {
-            let answer = who.send(method, "/schemas/lists/motifs", body).await;
-            assert_eq!(why(&answer), (409, "-", "settings_locked"));
-        }
+    for (method, body) in [("PUT", names.clone()), ("DELETE", Value::Null)] {
+        let answer = claire.send(method, "/schemas/lists/motifs", body).await;
+        assert_eq!(why(&answer), (409, "-", "settings_locked"));
     }
     let told = async || {
         let mut told = lines(&recette.ok("GET", BATCH, Value::Null).await);

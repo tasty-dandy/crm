@@ -30,9 +30,9 @@ use super::{
     Context, Permission, agents, connections, customer_admins, customers, external, forgotten,
     handoff, hash_secret, new_secret, new_tenant, objects, password, servers, sign_up, site,
 };
-use crate::actions::Action;
 use crate::culture::Culture;
 use crate::db::SystemTx;
+use crate::environments::SettingsCopy;
 use crate::events::EventType;
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
@@ -286,13 +286,14 @@ struct TenantAccess {
     tenant: Tenant,
     #[serde(flatten)]
     membership: Membership,
-    /// The settings are only changed in a copy, then applied here.
+    /// Nobody can change the settings here for now: they are those of a production, that only
+    /// change in a copy, or something is in the way in this one.
     settings_locked: bool,
     /// The person may start and end changing them in a copy, administrator or
     /// not.
     changes_settings: bool,
-    /// To start, in a copy where they are locked. `None` for who may not.
-    change_settings: Option<Action<&'static str>>,
+    /// `None` in a production.
+    copy: Option<SettingsCopy>,
     /// Someone is changing the settings of this copy: a version is still to be made.
     changing_settings: bool,
     /// A version of the settings is being applied: the records wait a moment.
@@ -382,16 +383,17 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         let given = &membership.permissions;
         membership.is_admin || given.iter().any(|name| name == permission.name())
     });
-    let can_start = changes_settings && locks.settings && tenant.production.is_some();
+    let copy = environments::standing(db, &context, changes_settings).await?;
+    let can_start = copy.as_ref().is_some_and(|copy| copy.obstacle.is_none());
     Ok(TenantAccess {
         country,
-        change_settings: can_start.then_some(environments::CHANGE_SETTINGS),
+        copy,
         tenant,
         owners_seen: sight.into_owners(),
         has_connections,
         changes_settings,
         membership,
-        settings_locked: locks.settings,
+        settings_locked: locks.settings && (locks.updating || !can_start),
         changing_settings: locks.changing,
         updating: locks.updating,
         space: space::told_to(db, tenant_id, signed_in).await?,

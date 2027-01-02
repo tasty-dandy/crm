@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::batches::{CLOSE, lines, open};
+use crate::batches::{CLOSE, hold, lines, open, release};
 use crate::common::{Client, client, db_of, registry};
 use crate::incoming::{SECRET, SERVICES, Shop, at, give, with};
 use crate::modules::{hugo, refusal, why};
@@ -513,12 +513,14 @@ async fn a_copy_goes_to_production_with_the_other_settings(pool: PgPool) {
     apply(norelia, copy, recette, "erase").await;
 
     // Only where the settings are changed.
+    hold(&pool, "Recette").await;
     let offer = recognised(recette, &source).await.remove(0);
     assert_eq!(offer["copy"]["off"]["reason"], "settings_locked");
     let input = accepted(&offer, &source, json!({ "with_transactions": false }));
     let (status, _) = recette.send("POST", COPIES, input.clone()).await;
     assert_eq!(status, 409);
 
+    release(&pool, "Recette").await;
     open(recette).await;
     let lyon = recette.ok("POST", COPIES, input).await;
     apply(norelia, copy, recette, "erase").await;

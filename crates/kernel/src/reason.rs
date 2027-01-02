@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use ts_rs::TS;
 
@@ -312,6 +312,7 @@ pub enum Reason {
     /// The settings are being changed in another copy of the same tenant.
     OtherBatchOpen {
         environment: String,
+        since: DateTime<Utc>,
     },
     /// The settings of this copy are being changed: it is not a version.
     BatchOpen,

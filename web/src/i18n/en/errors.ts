@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -292,7 +292,7 @@ export const reasons: ReasonTexts = {
   records_paused: "The settings are being updated. Entry will be back in a moment: what you typed stays here.",
   no_open_batch: "The settings of this copy are no longer being changed.",
   copy_behind: ({ version }) => `This copy does not have the latest settings (version ${version}). Take them first, from the page of the copy.`,
-  other_batch_open: ({ environment }) => `The settings are already being changed in “${environment}”. Finish there first.`,
+  other_batch_open: ({ environment, since }) => `The settings are being changed in the copy “${environment}”, since ${sinceDay(since, (day) => day)}. Only one copy at a time can change them.`,
   batch_open: "The settings of this environment are being changed. Finish, then copy it.",
   copy_in_progress: "A copy of this environment is not finished. Wait until it is ready, or give it up.",
   nothing_to_apply: "This environment already has this version.",

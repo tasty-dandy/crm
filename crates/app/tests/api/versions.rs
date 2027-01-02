@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::batches::{CLOSE, open};
+use crate::batches::{CLOSE, hold, open, release};
 use crate::common::Client;
 use crate::incoming::{SECRET, Shop, at, event, give, with};
 use crate::modules::{refusal, why};
@@ -227,7 +227,8 @@ async fn a_new_version_is_prepared_with_what_the_former_one_has(pool: PgPool) {
     let claire = &this.sales.norelia.client;
     apply(&this.sales.norelia, &this.sales.copy, recette, "erase").await;
 
-    // Outside a batch of changes, nobody adds one.
+    // Where the settings do not change, nobody adds one.
+    hold(&pool, "Recette").await;
     let now = get(recette, &this.at("")).await;
     assert_eq!(now["contract_version"], "v1");
     assert_eq!(now["comparison"], Value::Null);
@@ -237,6 +238,7 @@ async fn a_new_version_is_prepared_with_what_the_former_one_has(pool: PgPool) {
     let path = this.at("/versions");
     let (status, _) = recette.send("POST", &path, refused.clone()).await;
     assert_eq!(status, 409);
+    release(&pool, "Recette").await;
     open(recette).await;
     let now = get(recette, &this.at("")).await;
     assert_eq!(now["add_version"]["off"], Value::Null);

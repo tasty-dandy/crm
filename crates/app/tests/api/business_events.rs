@@ -19,7 +19,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::{lines, open};
+use crate::batches::{hold, lines, open, release};
 use crate::common::{Client, db_of, fill, inside};
 use crate::copies::Company;
 use crate::modules::{MODULES, change, files, module, refusal, why};
@@ -330,12 +330,14 @@ async fn an_event_is_made_in_a_module(pool: PgPool) {
         assert_eq!(answer.0, 403, "{method} {path}");
     }
     close(recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in changes {
         let answer = recette.send(method, &path, body).await;
         assert_eq!(why(&answer).2, "settings_locked", "{method} {path}");
     }
 
     // The key of a module that is put aside is still taken.
+    release(&pool, "Recette").await;
     open(recette).await;
     let sales = format!("{MODULES}/sales");
     recette.ok("PUT", &sales, change("Ventes", &[])).await;

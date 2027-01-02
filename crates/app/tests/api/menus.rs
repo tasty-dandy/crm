@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::access_profiles::bob;
-use crate::batches::{locks, open};
+use crate::batches::{hold, open};
 use crate::common::{Client, db};
 use crate::modules::{module, refusal, why};
 use crate::objects::{DEALS, close, field, ready, schema_of};
@@ -125,7 +125,7 @@ async fn a_menu_says_the_same_as_the_server(pool: PgPool) {
 
     // Once the settings are locked.
     close(&recette).await;
-    assert_eq!(locks(&recette).await.0, true);
+    hold(&pool, "Recette").await;
     let sales = actions(&recette, "sales").await;
     assert_eq!(told(&sales["tables"]["m_sales.deal"]), LOCKED);
     for (method, path, body) in [

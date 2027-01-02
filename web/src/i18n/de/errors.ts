@@ -3,7 +3,7 @@ import type { ModuleUse } from "../../api/types/ModuleUse.ts";
 import type { PatternProblem } from "../../api/types/PatternProblem.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { TABLES } from "../../api/types/catalogue.ts";
-import { calendarDate, fileSize, list } from "../../ui/format.ts";
+import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
@@ -293,7 +293,7 @@ export const reasons: ReasonTexts = {
   records_paused: "Die Einstellungen werden gerade aktualisiert. Die Eingabe ist gleich wieder möglich: Was Sie eingegeben haben, bleibt hier.",
   no_open_batch: "Die Einstellungen dieser Kopie werden nicht mehr geändert.",
   copy_behind: ({ version }) => `Diese Kopie hat nicht die neuesten Einstellungen (Version ${version}). Übernehmen Sie sie zuerst auf der Seite der Kopie.`,
-  other_batch_open: ({ environment }) => `Die Einstellungen werden bereits in „${environment}“ geändert. Schließen Sie es zuerst dort ab.`,
+  other_batch_open: ({ environment, since }) => `Die Einstellungen werden in der Kopie „${environment}“ geändert, seit ${sinceDay(since, (day) => `dem ${day}`)}. Nur eine Kopie auf einmal kann sie ändern.`,
   batch_open: "Die Einstellungen dieser Umgebung werden gerade geändert. Schließen Sie es ab und kopieren Sie sie dann.",
   copy_in_progress: "Eine Kopie dieser Umgebung ist nicht fertig. Warten Sie, bis sie bereit ist, oder brechen Sie sie ab.",
   nothing_to_apply: "Diese Umgebung hat diese Version bereits.",

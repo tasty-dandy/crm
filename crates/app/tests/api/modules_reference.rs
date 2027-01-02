@@ -3,6 +3,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::batches::hold;
 use crate::common::db;
 use crate::modules_building::{asked, at, names, parameter};
 use crate::modules_lists::{act, wrongs};
@@ -168,6 +169,7 @@ async fn a_program_fills_the_reference_data(pool: PgPool) {
 
     // Once nobody changes the settings any more, they are read, and not changed.
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let deal = element(&claude, "Ventes", "object", "Opportunité").await;
     assert_eq!(lines(&deal).len(), 9);
     let first = opened(&claude, &section(&deal, "reference")["lines"][0].clone()).await;

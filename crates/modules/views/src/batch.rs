@@ -1,5 +1,5 @@
-//! Changing what the CRM is built from, by the programs: they see whether it can be changed,
-//! and start. They never say that it is over, nor give it up: a person does, on the screen,
+//! Changing what the CRM is built from, by the programs: they see whether it can be changed.
+//! Their first change starts it, and they can also say it before. They never say that it is over, nor give it up: a person does, on the screen,
 //! after they looked at what was done.
 
 use axum::http::HeaderMap;
@@ -67,11 +67,11 @@ pub fn note(batch: Option<&Batch>) -> Names {
             "Questa è la produzione: niente di tutto ciò si modifica qui. Serve una connessione a una copia di prova. Se non ce n'è, una persona deve crearla sullo schermo.",
         ),
         Some(Batch::Closed(_)) => Names::new(
-            "Pour modifier, commencez par l'action « Modifier les réglages ». Les fiches de cette copie attendront jusqu'à ce qu'une personne dise, à l'écran, que c'est fini.",
-            "To change anything, start with the action “Change the settings”. The records of this copy then wait until a person says, on the screen, that it is over.",
-            "Para modificar, empiece por la acción «Modificar los ajustes». Las fichas de esta copia esperarán hasta que una persona diga, en la pantalla, que ha terminado.",
-            "Beginnen Sie mit der Aktion „Einstellungen ändern“. Die Einträge dieser Kopie warten dann, bis eine Person am Bildschirm sagt, dass es fertig ist.",
-            "Per modificare, cominci con l'azione «Modificare le impostazioni». Le schede di questa copia attenderanno finché una persona dirà, sullo schermo, che è finito.",
+            "Les réglages peuvent être modifiés directement, sans rien ouvrir avant. Quand le travail est prêt, dites-le : seule une personne peut en faire une version ou l'abandonner, à l'écran.",
+            "The settings can be changed right away: nothing has to be opened before. When the work is ready, say so: only a person can make a version of it or give it up, on the screen.",
+            "Los ajustes se pueden modificar directamente, sin abrir nada antes. Cuando el trabajo esté listo, dígalo: solo una persona puede hacer de él una versión o abandonarlo, en la pantalla.",
+            "Die Einstellungen können direkt geändert werden, ohne vorher etwas zu öffnen. Sagen Sie es, wenn die Arbeit bereit ist: Nur eine Person kann am Bildschirm eine Version daraus machen oder sie verwerfen.",
+            "Le impostazioni possono essere modificate subito, senza aprire nulla prima. Quando il lavoro è pronto, lo dica: solo una persona può farne una versione o abbandonarlo, sullo schermo.",
         ),
         Some(Batch::Open(..)) => Names::new(
             "Les réglages peuvent être modifiés. Quand le travail est prêt, dites-le : seule une personne peut le terminer ou l'abandonner, à l'écran.",
@@ -238,7 +238,7 @@ pub async fn open(
     })
 }
 
-/// The others change something, once it is open: see [`crate::building`].
+/// The others change something, and start it if nobody did: see [`crate::building`].
 pub fn is_it(chosen: &Chosen<'_>) -> bool {
     chosen.key.is_none() && chosen.action == CHANGE_SETTINGS.key
 }
