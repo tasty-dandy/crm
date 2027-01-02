@@ -86,6 +86,7 @@ export default {
   noLongerOffered: (names: string, count: number) =>
     count === 1 ? `${names} n'est plus proposée.` : `${names} ne sont plus proposées.`,
   quoted: (name: string) => `« ${name} »`,
+  fieldRemoved: (name: string) => `Le champ « ${name} » vient d'être retiré. Votre fiche n'est pas enregistrée.`,
   chooseAnother: "Choisir une autre valeur",
   chooseAnotherFor: (name: string) => `Choisir une autre valeur : ${name}`,
   mayStillSave: (fields: string, count: number) =>

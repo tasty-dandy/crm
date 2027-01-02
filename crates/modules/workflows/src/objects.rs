@@ -67,6 +67,13 @@ crm_kernel::declare_events! { INSTANCE_EVENTS:
         "Wechsel zu einer anderen Version eines Workflows",
         "Passaggio a un'altra versione di un workflow",
     );
+    STOPPED = "workflow_instance.stopped", Names::new(
+        "Arrêt d'un workflow",
+        "Workflow stopped",
+        "Parada de un workflow",
+        "Workflow angehalten",
+        "Arresto di un workflow",
+    );
     START_REFUSED = "workflow_instance.start_refused", Names::new(
         "Workflow déjà en cours",
         "Workflow already in progress",

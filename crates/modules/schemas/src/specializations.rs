@@ -25,6 +25,7 @@ use uuid::Uuid;
 
 use crate::linked::{self, Kind, OWNER, OwnTable, ROW};
 use crate::routes::Tables;
+use crate::values::whole_rows;
 use crate::{Definition, Reason, Table, WRITE, approvals, links, own};
 
 pub fn routes() -> Router<Db> {
@@ -744,6 +745,62 @@ async fn inactive(tx: &mut TenantTx, of: Holders, own: &OwnTable) -> Result<Erro
         specialization: own.part.part.names.into(),
         guard: guard.map(|guard| guard.labels),
     }))
+}
+
+/// What a record has in a specialization, whole: never told as it is.
+pub struct Whole {
+    pub key: &'static str,
+    /// Full name of the table.
+    pub table: &'static str,
+    pub active: bool,
+    /// Whoever asks sees it, and may change it.
+    pub is_open: bool,
+    pub values: Map<String, Value>,
+}
+
+/// All those that an object has, even those that whoever asks may not see.
+pub async fn whole(tx: &mut TenantTx, object: &Table, id: Uuid) -> Result<Vec<Whole>> {
+    let known = all(tx, object).await?;
+    if known.is_empty() {
+        return Ok(Vec::new());
+    }
+    let of = Holders::of(tx, object).await?;
+    let mut found = Vec::new();
+    for own in known {
+        let definition = own.table.definition(tx).await?;
+        let values = match row(tx, own, id).await? {
+            Some(row) => {
+                let rows = [row];
+                let rows = whole_rows(tx, own.table.name, &rows, definition.as_ref());
+                rows.await?.remove(&row).unwrap_or_default()
+            }
+            None => Map::new(),
+        };
+        found.push(Whole {
+            key: key(own),
+            table: own.table.target,
+            active: is_active(tx, of, own, Subject::Saved(id)).await?,
+            is_open: own.is_seen(tx) && !is_kept_from(tx, own),
+            values,
+        });
+    }
+    Ok(found)
+}
+
+/// Keys of those that a record would have if it were this one, as the API has it.
+pub async fn active_in(
+    tx: &mut TenantTx,
+    object: &Table,
+    draft: &Value,
+) -> Result<Vec<&'static str>> {
+    let of = Holders::of(tx, object).await?;
+    let mut active = Vec::new();
+    for own in all(tx, object).await? {
+        if is_active(tx, of, own, Subject::Draft(draft)).await? {
+            active.push(key(own));
+        }
+    }
+    Ok(active)
 }
 
 /// Refuses a guard that is not about this object, or the rows of this linked table. It is not deleted until the end of the

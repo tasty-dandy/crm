@@ -4,9 +4,11 @@ import { usePageTitle } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { propertiesOf } from "../records/kind.ts";
+import { MergedChip } from "../records/merging/Merged.tsx";
 import {
   Fact,
   RecordActions,
+  RecordMenu,
   RecordNotices,
   RecordPage,
   type PageProps,
@@ -55,10 +57,12 @@ function Page({ kind, record, at, schemas, head }: PageProps<OwnDetail> & { kind
               <LetterTile name={name} color={colorOf(name)} size="large" />
             </RecordImage>
             <h1>{name}</h1>
+            <MergedChip merged={state.merged} />
           </div>
           <div className="row">
             {at === null && <CustomizeButton screen={kind.name} record={id} />}
             <RecordActions kind={kind} id={id} state={state} />
+            {at === null && <RecordMenu {...{ kind, id, name, state }} />}
           </div>
         </div>
         {at === null && <DeliveredBy kind={kind} record={record} />}

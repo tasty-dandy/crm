@@ -5,6 +5,7 @@
 //! of whoever asks.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fmt::Write;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -15,7 +16,8 @@ use crm_kernel::events::{self, BoxFuture, Listener, Occurrence, Sent, SentEvent,
 use crm_kernel::fields::Field;
 use crm_kernel::records::{RecordType, Values};
 use crm_kernel::{
-    Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, auth, uses,
+    Context, Error, Permission, Reason as Common, Result, SettingsState, TenantTx, Tried, auth,
+    uses,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,7 +43,10 @@ use crate::sending::{self, EventSent, Sender};
 use crate::store::{self, Held, Workflow, objects};
 use crate::timing::{self, Expires, Planned};
 use crate::turns::Chosen;
-use crate::{AUTOMATIONS, Reason, WORKFLOW, asking, automations, does, sources};
+use crate::{
+    AUTOMATION_VERSIONS, AUTOMATIONS, FAILURES, INSTANCES, REFUSALS, RUNS, Reason, VERSIONS,
+    WORKFLOW, WORKFLOWS, asking, automations, does, sources,
+};
 
 /// Times that a workflow can go to the same step in a chain of events that lead one to
 /// another. Beyond, it answers itself without end.
@@ -202,6 +207,8 @@ pub enum By {
     Force(Forced),
     /// An administrator, to another version.
     Move(Moved),
+    /// Its record was merged with another one, that follows the same workflow: this one stops.
+    Merge,
     /// Another automation, or a step of a workflow. Only an automation starts so.
     Launch(Sender),
 }
@@ -1050,7 +1057,7 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
 }
 
 /// What a record follows and has not finished.
-async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<Instance>> {
+pub async fn open(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<Vec<Instance>> {
     let sql = format!(
         "{FOUND} WHERE i.object = $1 AND i.record_id = $2 AND i.ended_at IS NULL
          ORDER BY i.id FOR UPDATE OF i"
@@ -2076,7 +2083,7 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     let name = match &by {
         By::Event { name, .. } => name.clone(),
         // Whoever did it was told at once.
-        By::Button { .. } | By::Force(_) | By::Move(_) | By::Launch(_) => {
+        By::Button { .. } | By::Force(_) | By::Move(_) | By::Merge | By::Launch(_) => {
             return Err(Error::Internal("nothing else leaves a failure".to_owned()));
         }
         By::Timed { .. } => {
@@ -2334,6 +2341,51 @@ pub fn restructure(before: &SettingsState, after: &SettingsState) -> Vec<String>
         )
     })
     .collect()
+}
+
+/// The records that follow a workflow, or an automation, as changes that are given up made it:
+/// they started, or came back to it, since. Nothing says any more where they would go.
+pub fn given_up(before: &SettingsState, after: &SettingsState) -> Vec<Tried> {
+    let rows = |state: &SettingsState, table: &str| state.get(table).cloned().unwrap_or_default();
+    let mut all = Vec::new();
+    for (table, versions, following, owner) in [
+        (WORKFLOWS, VERSIONS, INSTANCES, "workflow_id"),
+        (AUTOMATIONS, AUTOMATION_VERSIONS, RUNS, "automation_id"),
+    ] {
+        let left = rows(after, table);
+        for row in rows(before, table) {
+            let was = left.iter().find(|other| other["id"] == row["id"]);
+            let was = was.map(|was| was["version"].as_i64().unwrap_or(0));
+            if was == row["version"].as_i64() {
+                continue;
+            }
+            let Some(id) = row["id"].as_str() else {
+                continue;
+            };
+            let made = format!(
+                "SELECT id FROM {versions} WHERE {owner} = {} AND number > {}",
+                crm_kernel::quoted(id),
+                was.unwrap_or(0),
+            );
+            let mut erase = format!("DELETE FROM {following} WHERE version_id IN ({made});");
+            // What was refused to those that never started.
+            if was.is_none() && table == WORKFLOWS {
+                for refused in [FAILURES, REFUSALS] {
+                    let _ = write!(
+                        erase,
+                        "\nDELETE FROM {refused} WHERE workflow_id = {};",
+                        crm_kernel::quoted(id)
+                    );
+                }
+            }
+            let used = format!(
+                "SELECT count(DISTINCT record_id) FROM {following}
+                 WHERE ended_at IS NULL AND version_id IN ({made})"
+            );
+            all.push(Tried::new(id, used, erase));
+        }
+    }
+    all
 }
 
 /// The changes of a record that the passage of a button tells: see [`asking`].

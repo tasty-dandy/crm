@@ -23,4 +23,4 @@ record?: WorkflowRecord, } | { "kind": "button", labels: Labels, } | { "kind": "
 /**
  * Of their type.
  */
-object: Labels, } | { "kind": "expired", after: WorkflowDelay, } | { "kind": "timed", after: WorkflowDelay, action: WorkflowActionName, } | { "kind": "force" } & WorkflowForced | { "kind": "move" } & WorkflowMoved | { "kind": "launch" } & WorkflowSender;
+object: Labels, } | { "kind": "expired", after: WorkflowDelay, } | { "kind": "timed", after: WorkflowDelay, action: WorkflowActionName, } | { "kind": "force" } & WorkflowForced | { "kind": "move" } & WorkflowMoved | { "kind": "merge" } | { "kind": "launch" } & WorkflowSender;

@@ -1,111 +1,123 @@
 /** What causes an arrow that someone just drew between two steps. */
 import { type FormEvent, useState } from "react";
-import type { Labels } from "../../api/types/Labels.ts";
 import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
-import { languagesOf } from "../../core/languages.ts";
-import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
-import { Button, Dialog, Radios, Select, TextInput } from "../../ui/controls.tsx";
-import { type Cause, causesOf, type DraftStep } from "./draft.ts";
-import { happensText, type Known } from "./words.ts";
+import { Button, Checkbox, Dialog, Radios, Select, TextInput } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import { Tree } from "../../ui/Tree.tsx";
+import { canExpire, type DraftDelay, type DraftStep } from "./draft.ts";
+import { type ArrivalChoice, arrivalsLike, arrivalTree, openAtFirst } from "./eventTree.ts";
 
 const UNITS = ["minute", "hour", "day"] as const satisfies WorkflowDelayUnit[];
 
-/** In the place of an event. No event has this name. */
-const CREATE = "+";
+/** What someone chose. One of them at least is there. */
+export interface Link {
+  /** Key of something that can arrive. */
+  event: string | null;
+  expiration: DraftDelay | null;
+  /** People can do it too, from the record. */
+  button: boolean;
+}
 
 export function LinkDialog({
   from,
   to,
-  known,
   nameOf,
+  choices,
+  isButton,
   onLink,
-  others,
-  onOther,
   onCreate,
   onClose,
 }: {
   from: DraftStep;
   /** `id` of a step. */
   to: number;
-  known: Known;
   nameOf: (step: number | null) => string;
-  onLink: (cause: Cause) => void;
-  /** All that can happen and is not at the step yet. */
-  others: { key: string; label: string; group: string }[];
-  onOther: (key: string) => void;
-  /** Leaves to make an event of the company. */
-  onCreate: () => void;
+  /** All that can arrive, and what already does. */
+  choices: ArrivalChoice[];
+  /** Whether one of them is a button. */
+  isButton: (key: string) => boolean;
+  onLink: (link: Link) => void;
+  /** Leaves to make an event of the company, with this name. */
+  onCreate: (name: string, button: boolean) => void;
   onClose: () => void;
 }) {
   const texts = t.workflows.schema;
-  const { tenant } = useTenant();
-  const [language] = languagesOf(tenant);
-  const { events, expires } = causesOf(from, to);
-  const [by, setBy] = useState<string>(events[0] ? String(events[0].id) : "button");
-  const [other, setOther] = useState("");
-  const [text, setText] = useState("");
+  const expires = canExpire(from, to);
+  const [by, setBy] = useState<"event" | "expiration">("event");
+  const [event, setEvent] = useState<ArrivalChoice | null>(null);
+  const [search, setSearch] = useState("");
+  const roots = arrivalTree(choices);
+  const [ticked, setTicked] = useState(false);
   const [amount, setAmount] = useState("1");
   const [unit, setUnit] = useState<WorkflowDelayUnit>("day");
   const [asked, setAsked] = useState(false);
   const delay = Number(amount);
   const isDelay = Number.isInteger(delay) && delay > 0;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  // A button that is there already is not doubled.
+  const already = by === "event" && event !== null && isButton(event.key);
+  const button = ticked && !already;
+  const isMissing = by === "event" && !event && !button;
+  const submit = (sent: FormEvent) => {
+    sent.preventDefault();
     setAsked(true);
-    if (by === "other") {
-      if (other === CREATE) onCreate();
-      else if (other) onOther(other);
-      return;
-    }
-    if (by === "button") {
-      const button: Labels = { [language]: text.trim() };
-      if (text.trim()) onLink({ by, button });
-      return;
-    }
-    if (by === "expiration") {
-      if (isDelay) onLink({ by, after: { amount: delay, unit } });
-      return;
-    }
-    onLink({ by: "event", event: Number(by) });
+    if (isMissing || (by === "expiration" && !isDelay)) return;
+    onLink({
+      event: by === "event" ? (event?.key ?? null) : null,
+      expiration: by === "expiration" ? { amount: delay, unit } : null,
+      button,
+    });
   };
   return (
     <Dialog title={texts.link(nameOf(from.id), nameOf(to))} onClose={onClose}>
       <form className="stack" noValidate onSubmit={submit}>
-        <Radios
-          label={texts.cause}
-          value={by}
-          onChange={setBy}
-          options={[
-            ...events.map((event) => ({
-              value: String(event.id),
-              label: texts.there(happensText(known, event)),
-            })),
-            { value: "button", label: texts.newButton },
-            { value: "other", label: texts.otherEvent },
-            ...(expires ? [{ value: "expiration", label: t.workflows.expiration.line }] : []),
-          ]}
-        />
-        {by === "other" && (
-          <Select
-            label={texts.choose}
-            value={other}
-            onChange={setOther}
+        {expires && (
+          <Radios
+            label={texts.cause}
+            value={by}
+            onChange={setBy}
             options={[
-              { value: "", label: t.objects.choose },
-              ...others.map(({ key, label, group }) => ({ value: key, label, group })),
-              { value: CREATE, label: `+ ${texts.create}`, group: t.workflows.ofCompany },
+              { value: "event", label: texts.anEvent },
+              { value: "expiration", label: t.workflows.expiration.line },
             ]}
-            error={asked && !other ? t.reasons.required : null}
           />
         )}
-        {by === "button" && (
-          <TextInput
-            label={t.workflows.buttonName}
-            value={text}
-            onChange={setText}
-            error={asked && !text.trim() ? t.reasons.required : null}
-          />
+        {by === "event" && (
+          <div className="stack tight">
+            <Tree
+              label={texts.choose}
+              searchLabel={t.workflows.arriving.search}
+              search={search}
+              onSearch={setSearch}
+              roots={roots}
+              keyOf={({ key }) => key}
+              labelOf={({ label }) => label}
+              detailOf={({ choice }) => choice?.detail ?? ""}
+              childrenOf={({ inside }) => inside}
+              aboveOf={({ above }) => above}
+              find={(search) => arrivalsLike(roots, search)}
+              toldOf={(count) => (count > 0 ? "" : t.workflows.arriving.missing)}
+              startsOpen={openAtFirst(roots)}
+              chosen={event?.key ?? null}
+              // Chosen again, it is not any more: a button may be enough.
+              onChoose={({ choice }) => setEvent(choice?.key === event?.key ? null : choice)}
+              canChoose={({ choice }) => choice !== null}
+              isFolder={({ choice }) => choice === null}
+            />
+            {/* The search may hide it. */}
+            <output>{event && texts.chosen(event.label)}</output>
+            {asked && isMissing && (
+              <span role="alert" className="error">
+                {texts.nothing}
+              </span>
+            )}
+            <div>
+              <Button onClick={() => onCreate(search.trim(), button)}>
+                <Icon name="plus" size={16} />{" "}
+                {search.trim() ? t.workflows.arriving.create(search.trim()) : texts.create}
+              </Button>
+            </div>
+          </div>
         )}
         {by === "expiration" && (
           <div className="row">
@@ -124,9 +136,16 @@ export function LinkDialog({
             />
           </div>
         )}
+        <Checkbox
+          label={texts.byButton}
+          checked={already || ticked}
+          disabled={already}
+          onChange={setTicked}
+          help={already ? texts.already : texts.byButtonHelp(nameOf(to))}
+        />
         <div className="row">
           <Button type="submit" primary>
-            {by === "other" && other === CREATE ? texts.create : texts.submit}
+            {texts.submit}
           </Button>
           <Button onClick={onClose}>{t.common.cancel}</Button>
         </div>

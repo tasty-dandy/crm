@@ -40,7 +40,7 @@ enum What {
 }
 
 async fn tell(tx: &mut TenantTx, own: &'static Own, what: What, id: Uuid) -> Result<()> {
-    let [created, updated, archived, restored] = own.object.object.events else {
+    let [created, updated, archived, restored, ..] = own.object.object.events else {
         return Err(Error::Internal("an object without its events".to_owned()));
     };
     let event: &EventType = match what {

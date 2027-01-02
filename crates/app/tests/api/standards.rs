@@ -4,6 +4,7 @@ use axum::Router;
 use crm_kernel::auth;
 use crm_kernel::culture::{Culture, Names};
 use crm_kernel::events::{ObjectType, Part, names};
+use crm_kernel::merging::Holding;
 use crm_kernel::structure::{Block, ObjectTable, PartLook, PartTable, Structure};
 use crm_kernel::{
     Assignment, Db, Error, Follower, Migration, Module, Permission, Registry, RegistryError,
@@ -29,6 +30,7 @@ struct Sites {
     assignments: &'static [Assignment],
     migrations: &'static [Migration],
     followers: &'static [Follower],
+    holdings: &'static [Holding],
 }
 
 const OBJECT: ObjectType = ObjectType {
@@ -68,6 +70,8 @@ const TABLE: ObjectTable = ObjectTable {
     }],
 };
 
+const HOLDINGS: &[Holding] = &[Holding::follows("sites.visits", "site_id")];
+
 const SQL: &str = "
     CREATE TABLE sites.sites (
         id uuid PRIMARY KEY,
@@ -102,6 +106,7 @@ impl Sites {
             }],
             migrations: &[],
             followers: &[],
+            holdings: HOLDINGS,
         }
     }
 
@@ -134,6 +139,9 @@ impl Module for Sites {
     }
     fn permissions(&self) -> &'static [Permission] {
         &[READ]
+    }
+    fn holdings(&self) -> &'static [Holding] {
+        self.holdings
     }
     fn followers(&self) -> &'static [Follower] {
         self.followers
@@ -205,6 +213,14 @@ fn the_program_does_not_start_with_a_table_out_of_the_standards() {
             "sites.sites",
             "archiving",
         ),
+        (
+            Sites {
+                holdings: &[],
+                ..Sites::new()
+            },
+            "sites.visits.site_id",
+            "merged",
+        ),
     ] {
         let why = sites.registry().unwrap_err().to_string();
         assert!(why.contains(table) && why.contains(lack), "{why}");
@@ -272,6 +288,7 @@ async fn what_follows_a_record_tells_which_one(pool: PgPool) {
                 table: "sites.visits",
                 to: &[("object", "record_id")],
             }],
+            holdings: const { &[Holding::stays("sites.visits", "record_id", "only a test")] },
             migrations: Box::leak(Box::new([Migration { version: 1, sql }])),
         };
         let db = db_of(&pool, &sites.registry().unwrap()).await;

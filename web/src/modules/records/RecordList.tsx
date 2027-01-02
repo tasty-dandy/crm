@@ -94,7 +94,7 @@ export function RecordList<Item extends { id: string }>({
   within,
   texts,
 }: Props<Item>) {
-  const { tenant, path } = useTenant();
+  const { path } = useTenant();
   const [params, setParams] = useSearchParams();
   const listing = useListing(kind, chosen);
   const schemas = useSchemas().data;
@@ -195,13 +195,8 @@ export function RecordList<Item extends { id: string }>({
       </div>
     </div>
   );
-  const quiet = within && tenant.records_locked && !tenant.updating;
-  const note = locked && !within?.arranged && (
-    // The band of the page says it already, and so would each list of it.
-    <div className={quiet ? "visually-hidden" : undefined}>
-      <RecordLockNote what={kind.texts.toEdit} />
-    </div>
-  );
+  // The band of the page says it already, and so would each list of it.
+  const note = locked && !within?.arranged && <RecordLockNote what={kind.texts.toEdit} />;
   const otherList = archived ? (
     <Link to={`?${whole(false)}`}>{texts.seeAll}</Link>
   ) : (

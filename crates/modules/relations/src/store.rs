@@ -36,6 +36,13 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Type>> {
     Ok(all.fetch_all(tx.conn()).await?)
 }
 
+/// Those that are gone with something else too.
+pub async fn every(tx: &mut TenantTx) -> Result<Vec<Type>> {
+    let sql = format!("SELECT {COLUMNS} FROM relations.types ORDER BY id");
+    let all = sqlx::query_as(AssertSqlSafe(sql));
+    Ok(all.fetch_all(tx.conn()).await?)
+}
+
 /// It does not change until the end of the transaction.
 pub async fn current(tx: &mut TenantTx, id: Uuid) -> Result<Type> {
     let sql = format!("SELECT {COLUMNS} FROM relations.types WHERE id = $1 AND {SHOWN} FOR SHARE");
@@ -230,13 +237,29 @@ pub async fn update(tx: &mut TenantTx, id: Uuid, input: TypeUpdate) -> Result<Ty
 /// The query that counts the records with several others, when they are to have only one on
 /// this side. `ids`: the types, in SQL.
 fn several(side: &str, ids: &str) -> String {
-    let column = match side {
-        "targets" => "source_id",
-        _ => "target_id",
-    };
+    let column = alone(side);
     format!(
         "SELECT count(*) FROM (SELECT FROM relations.relations WHERE type_id IN ({ids})
                                GROUP BY {column} HAVING count(*) > 1) several"
+    )
+}
+
+/// The column of the record that is to have only one on this side.
+fn alone(side: &str) -> &'static str {
+    match side {
+        "targets" => "source_id",
+        _ => "target_id",
+    }
+}
+
+/// The statement that only leaves the oldest one to such records.
+fn only_first(side: &str, id: &str) -> String {
+    let column = alone(side);
+    format!(
+        "DELETE FROM relations.relations r WHERE type_id = {id}
+             AND EXISTS (SELECT FROM relations.relations other
+                         WHERE other.type_id = r.type_id AND other.{column} = r.{column}
+                             AND (other.created_at, other.id) < (r.created_at, r.id));"
     )
 }
 
@@ -564,9 +587,12 @@ pub fn corrections(before: &SettingsState, after: &SettingsState) -> Vec<Correct
         };
         let sides = ["targets", "sources"].into_iter();
         let fewer = sides.filter(|side| was[*side] == "many" && row[*side] == "one");
-        let counts: Vec<_> = fewer.map(|side| several(side, &quoted(old))).collect();
-        if !counts.is_empty() {
-            all.push(Correction::several_values(id, counts));
+        let fewer: Vec<_> = fewer.collect();
+        if !fewer.is_empty() {
+            let old = quoted(old);
+            let counts = fewer.iter().map(|side| several(side, &old)).collect();
+            let first = fewer.iter().map(|side| only_first(side, &old)).collect();
+            all.push(Correction::several_values(id, counts).erase(first));
         }
     }
     all

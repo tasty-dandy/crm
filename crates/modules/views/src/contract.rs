@@ -84,7 +84,7 @@ pub struct ActionSummary {
 /// Why an action cannot be done for now. Some reasons have more fields.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Unavailable {
-    /// What a call would be refused with, such as `records_locked`.
+    /// What a call would be refused with, such as `records_paused`.
     pub reason: String,
     /// What people read, when the screen has a text for it.
     pub text: Option<String>,
@@ -470,6 +470,9 @@ pub struct Record {
     pub view: String,
     /// It never changes.
     pub key: Uuid,
+    /// The key that was asked for, when that record was merged into this one: this is the one
+    /// to keep. Null otherwise.
+    pub merged_key: Option<Uuid>,
     pub name: String,
     /// It changes each time the record does.
     pub version: i32,

@@ -847,7 +847,11 @@ async fn row(
             Err(problem) => return Ok(Outcome::Refused(vec![problem])),
         };
         savepoint(tx).await?;
-        let (given, along) = (written.values, written.along);
+        let (mut given, along) = (written.values, written.along);
+        if existing.is_some() {
+            plan.stays(&identities)
+                .for_each(|field| drop(given.remove(field)));
+        }
         let put = put(tx, &plan.object, existing, given, along).await;
         let outcome = match put {
             Ok(id) => match before {

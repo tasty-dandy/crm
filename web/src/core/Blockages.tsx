@@ -46,7 +46,7 @@ export function useServiceName() {
 
 function Blocked() {
   const texts = t.blockages;
-  const { tenant, api, perform } = useTenant();
+  const { api, perform } = useTenant();
   const key = useBlockageKey();
   const [params, setParams] = useSearchParams();
   const summary = useBlockageSummary().data;
@@ -176,7 +176,6 @@ function Blocked() {
         (!told || told.left > 0 ? (
           <output className="banner plain">
             {texts.replaying}
-            {tenant.records_locked && ` ${texts.locked}`}
           </output>
         ) : (
           <output className={`banner ${told.failed > 0 ? "grave" : "good"}`}>

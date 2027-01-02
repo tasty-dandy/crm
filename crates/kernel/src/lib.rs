@@ -25,6 +25,7 @@ pub mod history;
 mod holidays;
 pub mod http;
 pub mod masks;
+pub mod merging;
 mod migrate;
 mod module;
 mod outside;
@@ -57,7 +58,7 @@ pub use db::{Db, TenantTx};
 pub use environments::{
     Adjusted, Batch, CHANGE_SETTINGS, Code, CodeRight, CopiedTable, Correction, Delivered,
     DeliveredField, DeliveredWidget, Delivery, Emptied, Held, HeldRows, Kept, Mask, Removal, Sends,
-    SettingAction, SettingChange, SettingsLock, SettingsState, SettingsTable, Whole,
+    SettingAction, SettingChange, SettingsLock, SettingsState, SettingsTable, Tried, Whole,
     WidgetDelivery, batch, change_settings, check_batch, check_code, check_held, check_settings,
     come_back, describe_settings, finish_deletions, finish_updates, grant_permissions_again,
     keep_finishing_deletions, keep_finishing_updates, keep_sending_branches, module_with, quoted,

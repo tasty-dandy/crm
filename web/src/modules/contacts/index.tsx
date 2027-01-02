@@ -1,6 +1,8 @@
 import type { ScreenModule } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { menuItemOf } from "../records/kind.ts";
+import { MERGE } from "../records/merging/address.ts";
+import { MergePage } from "../records/merging/MergePage.tsx";
 import { addressesOfList } from "../schemas/objects/place.ts";
 import { AccountContacts } from "./AccountContacts.tsx";
 import { ContactList } from "./ContactList.tsx";
@@ -18,6 +20,7 @@ export const contacts: ScreenModule = {
     { path: "contacts/nouveau", element: <NewContact /> },
     { path: "contacts/:id", element: <ContactPage /> },
     { path: "contacts/:id/modifier", element: <EditContact /> },
+    { path: `contacts/:id/${MERGE}`, element: <MergePage kind={CONTACTS} /> },
   ],
   successor: { contact: (count) => t.contacts.list.count(count) },
   objects: {

@@ -46,7 +46,7 @@ async fn begin(
 ) -> Result<(TenantTx, &'static Own)> {
     let mut tx = db.begin(ctx, Permission::Member).await?;
     let own = store::object(&mut tx, module, object).await?;
-    let [read, write, archive] = own.object.permissions;
+    let [read, write, archive, _] = own.object.permissions;
     ctx.require(match to {
         To::Read => read,
         To::Write => write,
@@ -172,7 +172,7 @@ async fn update(
     Json(body): Json<UpdateBody>,
 ) -> Result<Json<Extended>> {
     let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Read).await?;
-    let [_, write, _] = own.object.permissions;
+    let [_, write, ..] = own.object.permissions;
     ctx.require(crm_schemas::edit_needs(&mut tx, own.table.target, write).await?)?;
     let needs = Some(write);
     let record = store::update(&mut tx, own, id, body.version, body.record, needs).await?;

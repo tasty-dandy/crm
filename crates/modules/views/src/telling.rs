@@ -18,13 +18,6 @@ use crate::teller::{Teller, Words};
 /// in the refusal.
 fn text_of(reason: &str) -> Option<Names> {
     Some(match reason {
-        "records_locked" => Names::new(
-            "Saisie en pause",
-            "Entry on hold",
-            "Introducción de datos en pausa",
-            "Eingabe pausiert",
-            "Inserimento in pausa",
-        ),
         "records_paused" => Names::new(
             "Un changement de réglages est en cours. La saisie revient dans un instant.",
             "The settings are being updated. Entry will be back in a moment.",

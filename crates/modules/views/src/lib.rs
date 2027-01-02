@@ -16,6 +16,7 @@ mod files;
 mod listing;
 mod mcp;
 mod menu;
+mod merging;
 mod modules;
 mod openapi;
 mod reason;
@@ -28,6 +29,7 @@ mod telling;
 
 use axum::Router;
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::merging::Holding;
 use crm_kernel::{BrokenView, Db, Migration, Module, Permission, Result, SettingsState, TenantTx};
 use crm_schemas::Table;
 use crm_widgets::Component;
@@ -62,6 +64,16 @@ impl Module for Views {
 
     fn dependencies(&self) -> &'static [&'static str] {
         &["schemas", "presets", "services", "widgets"]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        const {
+            &[Holding::stays(
+                "views.requests",
+                "object_id",
+                "it answers again what was asked about this record",
+            )]
+        }
     }
 
     fn migrations(&self) -> &'static [Migration] {

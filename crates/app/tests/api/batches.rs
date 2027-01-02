@@ -56,7 +56,7 @@ pub async fn locks(client: &Client) -> (Value, Value) {
     let access = client.ok("GET", &path, Value::Null).await;
     (
         access["settings_locked"].clone(),
-        access["records_locked"].clone(),
+        access["changing_settings"].clone(),
     )
 }
 
@@ -108,7 +108,7 @@ pub async fn schema_of(client: &Client) -> String {
 }
 
 #[sqlx::test(migrations = false)]
-async fn settings_change_while_records_wait(pool: PgPool) {
+async fn settings_change_while_records_are_used(pool: PgPool) {
     let db = db(&pool).await;
     let norelia = norelia(&db).await;
     let claire = &norelia.client;
@@ -134,7 +134,7 @@ async fn settings_change_while_records_wait(pool: PgPool) {
     assert_eq!(shown["changes"], json!([]));
     assert_eq!(shown["since"]["number"], base);
 
-    // The records can only be read, by programs too.
+    // The records are used as ever, by programs too.
     let id = copy["id"].as_str().unwrap().parse().unwrap();
     let token = auth::create_token(&db, id, "test").await.unwrap();
     let program = Client {
@@ -142,48 +142,36 @@ async fn settings_change_while_records_wait(pool: PgPool) {
         token: token.secret,
         tenant: None,
     };
-    for client in [&recette, &program] {
-        for (method, path, body) in [
-            (
-                "POST",
-                "/accounts".to_owned(),
-                json!({ "name": "Forges", "status": "customer", "extended": {} }),
-            ),
-            (
-                "POST",
-                format!("/accounts/{durand}/archive"),
-                json!({ "version": 1 }),
-            ),
-            (
-                "POST",
-                "/contacts".to_owned(),
-                json!({ "contact": { "last_name": "Riou" } }),
-            ),
-            (
-                "DELETE",
-                format!("/contacts/{contact}/accounts/{durand}"),
-                Value::Null,
-            ),
-        ] {
-            let answer = client.send(method, &path, body).await;
-            assert_eq!(
-                reason(&answer),
-                (409, "records_locked"),
-                "{method} {path} {}",
-                answer.1
-            );
-        }
-        client.ok("GET", "/accounts", Value::Null).await;
+    for (client, name) in [(&recette, "Fonderie"), (&program, "Tréfilerie")] {
+        let made = json!({ "name": name, "status": "customer", "extended": {} });
+        let made = client.ok("POST", "/accounts", made).await;
+        let path = format!("/accounts/{}", made["id"].as_str().unwrap());
+        let change = json!({ "version": 1, "account": {
+            "name": name, "status": "prospect", "extended": { "headcount": 3 } } });
+        client.ok("PUT", &path, change).await;
+        client
+            .ok("POST", &format!("{path}/archive"), Value::Null)
+            .await;
+        let history = client
+            .ok("GET", &format!("{path}/history"), Value::Null)
+            .await;
+        assert_eq!(history.as_array().unwrap().len(), 3, "{history}");
     }
+    let left = format!("/contacts/{contact}/accounts/{durand}");
+    recette.ok("DELETE", &left, Value::Null).await;
     // Nothing is copied from what is not a version.
     let mut input = norelia.input("Essais");
     input["source_id"] = copy["id"].clone();
     let answer = claire.send("POST", ENVIRONMENTS, input).await;
     assert_eq!(reason(&answer), (409, "batch_open"));
 
-    // Every sort of change.
+    // Every sort of change. A new property is used at once.
     let schema = schema(&recette).await;
     let budget = add_field(&recette, &schema, "budget", "Budget annuel", "number").await;
+    let typed = json!({ "name": "Laminoir", "status": "customer",
+                        "extended": { "budget": 40 } });
+    let typed = recette.ok("POST", "/accounts", typed).await;
+    assert_eq!(typed["extended"]["budget"], 40);
     let path = schema_of(&recette).await;
     let detail = recette.ok("GET", &path, Value::Null).await;
     let headcount = &detail["fields"][0];
@@ -247,10 +235,14 @@ async fn settings_change_while_records_wait(pool: PgPool) {
     assert_eq!(version["changes"], 5);
     assert_eq!(named(&shown, "Norélia")["version"]["number"], base);
 
-    // It is tried with the records of the copy; the production has none of it.
+    // What was typed meanwhile stays in the copy; the production has none of it.
+    let kept = format!("/accounts/{}", typed["id"].as_str().unwrap());
+    let kept = recette.ok("GET", &kept, Value::Null).await;
+    assert_eq!(kept["extended"]["budget"], 40);
     recette.create("Forges", None).await;
     let production = inside(&pool, "Norélia").await;
     assert_eq!(count(&production, "schemas.fields").await, 1);
+    assert_eq!(count(&production, "accounts.accounts").await, 1);
     let answer = recette
         .send(
             "POST",

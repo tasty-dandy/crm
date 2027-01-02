@@ -201,7 +201,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Connexion", exact: true })).toHaveCount(0);
 
-  // Its settings change while its accounts wait.
+  // Its settings change, and are tried at once with its accounts.
   await page.getByRole("link", { name: "Rôles" }).click();
   // It starts without leaving the page.
   await page.getByRole("button", { name: "Modifier les réglages" }).click();
@@ -210,14 +210,32 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("button", { name: "Créer le rôle" }).click();
   await expect(page.getByRole("button", { name: "Créer le rôle" })).toHaveCount(0);
   await page.goto(`${HOME}/norelia-recette/comptes`);
-  await expect(page.getByText("Saisie en pause.")).toBeVisible();
+  await expect(page.getByText("Saisie en pause.")).toHaveCount(0);
+  await page.goto(`${HOME}/norelia-recette/objets`);
+  await act(page, "Ajouter un champ");
+  await nameIt(page, "Priorité", "Priority");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByText("Le champ « Priorité » est créé.")).toBeVisible();
+  await page.goto(`${HOME}/norelia-recette/comptes`);
+  await page.getByRole("link", { name: "Aciéries Durand" }).click();
+  await page.getByRole("link", { name: "Modifier", exact: true }).click();
+  await page.getByLabel("Priorité").fill("Haute");
+  await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
+  await expect(page.getByRole("button", { name: "Enregistrer la fiche" })).toHaveCount(0);
+  await expect(page.getByText("Haute")).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await expect(page.getByText("Rôle : Ventes")).toBeVisible();
-  await expect(page.getByText("Ajout", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ajout", { exact: true })).toHaveCount(2);
 
-  // Given up, then done for good.
-  await page.getByRole("button", { name: "Abandonner" }).click();
-  await page.getByRole("button", { name: "Abandonner les changements" }).click();
+  // Given up with what was typed to try it, then done for good.
+  const back = page.getByRole("button", { name: "Revenir à la v1" });
+  await back.click();
+  const wayBack = page.getByRole("dialog", { name: "Revenir à la v1 ?" });
+  await expect(wayBack).toContainText("Vos 2 changements seront perdus.");
+  await expect(wayBack).toContainText("La valeur de « Priorité » est effacée de 1 fiche.");
+  await expect(wayBack).toContainText("Les fiches, elles, restent.");
+  if (process.env["SHOTS"]) await page.screenshot({ path: `${process.env["SHOTS"]}/way-back.png` });
+  await wayBack.getByRole("button", { name: "Revenir à la v1" }).click();
   await page.getByRole("button", { name: "Modifier les réglages" }).click();
   await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
   await page.getByRole("link", { name: "Rôles" }).click();

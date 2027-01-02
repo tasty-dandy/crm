@@ -13,7 +13,7 @@ import {
   draftOf,
   eventLike,
   inTime,
-  causesOf,
+  canExpire,
   linked,
   losesWith,
   movedAction,
@@ -158,9 +158,9 @@ describe("a workflow that is being set", () => {
     const late = linked(draft, ready, closed.id, { by: "expiration", after }, null).draft;
     expect(definitionOf(late).steps[0]!.expiration).toEqual({ after, to: "closed" });
     // Once, and never to the same step.
-    expect(causesOf(ready, closed.id).expires).toBe(true);
-    expect(causesOf(ready, ready.id).expires).toBe(false);
-    expect(causesOf(late.steps[0]!, closed.id).expires).toBe(false);
+    expect(canExpire(ready, closed.id)).toBe(true);
+    expect(canExpire(ready, ready.id)).toBe(false);
+    expect(canExpire(late.steps[0]!, closed.id)).toBe(false);
   });
 
   it("only asks before removing a step when something is lost", () => {

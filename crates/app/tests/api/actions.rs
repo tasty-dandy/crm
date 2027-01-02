@@ -262,20 +262,12 @@ async fn an_object_of_the_company_has_the_same_actions(pool: PgPool) {
         .to_owned();
     let create = format!("/v1/views/{view}/actions/create");
 
-    // Nobody types while the settings change.
+    // Even while the settings change.
     assert_eq!(
         actions(&read(&agent, &format!("/{view}")).await),
-        ["!create"]
+        ["create"]
     );
-    let told = agent.ok("GET", &create, Value::Null).await;
-    assert_eq!(told["unavailable"]["reason"], "records_locked");
-    assert_eq!(told["unavailable"]["text"], "Saisie en pause");
     let doing = json!({ "values": { "name": "Usine", "extended.amount": 3 } });
-    let (status, answer) = agent.send("POST", &create, doing.clone()).await;
-    assert_eq!(status, 409);
-    assert_eq!(answer["error"]["reason"], "records_locked");
-
-    close(&recette).await;
     let told = agent.ok("GET", &create, Value::Null).await;
     assert_eq!(told["label"], "Nouvelle fiche");
     let told = parameters(&told);
@@ -299,7 +291,7 @@ async fn an_object_of_the_company_has_the_same_actions(pool: PgPool) {
     assert_eq!(told["extended.size"], "XL");
     open(&recette).await;
     let opened = agent.ok("GET", &record, Value::Null).await;
-    assert_eq!(actions(&opened), ["!edit", "!archive"]);
+    assert_eq!(actions(&opened), ["edit", "archive"]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -404,6 +396,7 @@ async fn the_screens_have_the_same_buttons(pool: PgPool) {
     let keys: Vec<_> = told.map(|one| one["key"].as_str().unwrap()).collect();
     let expected = [
         "edit",
+        "merge",
         "archive",
         "customize",
         "make_customer",

@@ -125,6 +125,14 @@ pub mod names {
         de: "Wiederherstellung",
         it: "Ripristino",
     };
+    /// Of a record with another one: both tell it.
+    pub const MERGED: Names = Names {
+        fr: "Fusion",
+        en: "Merge",
+        es: "Fusión",
+        de: "Zusammenführung",
+        it: "Unione",
+    };
     /// Of what is no longer offered, and stays where it is chosen.
     pub const WITHDRAWN: Names = Names {
         fr: "Retrait",

@@ -66,10 +66,10 @@ function permissionText(modules: ScreenModule[]) {
   const nameOf = (permission: string) => {
     const known = t.permissions[permission as keyof PermissionTexts];
     if (known) return known;
-    const [, record, action] = /^(.+)\.(read|write|archive)$/.exec(permission) ?? [];
+    const [, record, action] = /^(.+)\.(read|write|archive|merge)$/.exec(permission) ?? [];
     const item = items.find((one) => one.permission === `${record}.read`);
     return item && action
-      ? item.label + t.common.colon + t.roles[action as "read" | "write" | "archive"]
+      ? item.label + t.common.colon + t.roles[action as "read" | "write" | "archive" | "merge"]
       : permission;
   };
   return (field: string, value: JsonValue) => {

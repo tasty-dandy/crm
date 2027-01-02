@@ -160,7 +160,8 @@ impl Table {
     /// The first ids, as many as `most`, of the rows that have all these values, archived or
     /// not: of this record, for a linked table. Each value is under the key of an active
     /// property with a single value, or of a text or a link that the table has of its own,
-    /// as [`Definition::key_value`] gives it.
+    /// as [`Definition::key_value`] gives it. If only records that were merged have them, those
+    /// that stand for these.
     pub async fn with_values(
         &self,
         tx: &mut TenantTx,
@@ -190,16 +191,30 @@ impl Table {
             conditions.push(format!("\"{}\" = $1", owner.key));
         }
         let values: Vec<&str> = values.iter().map(|(_, value)| value.as_str()).collect();
-        Ok(sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT id FROM {} WHERE ($1::uuid IS NULL OR true) AND {} ORDER BY id LIMIT $3",
+        let found = format!(
+            "SELECT id FROM {} WHERE ($1::uuid IS NULL OR true) AND {}",
             self.name,
             conditions.join(" AND ")
-        )))
-        .bind(owner)
-        .bind(values)
-        .bind(most)
-        .fetch_all(tx.conn())
-        .await?)
+        );
+        let found = match self.owner {
+            Some(_) => found,
+            None => format!(
+                "WITH found AS (
+                     SELECT f.id, m.record_id IS NOT NULL AS merged
+                     FROM ({found}) f LEFT JOIN kernel.merged m ON m.record_id = f.id
+                 )
+                 SELECT DISTINCT kernel.kept(id) AS id FROM found
+                 WHERE merged = (SELECT bool_and(merged) FROM found)"
+            ),
+        };
+        Ok(
+            sqlx::query_scalar(AssertSqlSafe(format!("{found} ORDER BY id LIMIT $3")))
+                .bind(owner)
+                .bind(values)
+                .bind(most)
+                .fetch_all(tx.conn())
+                .await?,
+        )
     }
 
     /// The same at a past time, with the properties of that time.

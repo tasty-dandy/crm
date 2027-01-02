@@ -474,10 +474,10 @@ impl Dispatcher {
             return Ok(false);
         };
         let mut tx = self.begin(tenant).await?;
-        let changing = reminders::is_changing(&mut tx).await?;
+        let paused = reminders::is_paused(&mut tx).await?;
         drop(tx);
-        // What ends the change is noticed as anything that is saved.
-        if changing {
+        // The end of it is noticed as anything that is saved.
+        if paused {
             return Ok(false);
         }
         for module in self.db.settings().modules() {

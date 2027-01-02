@@ -293,8 +293,8 @@ struct TenantAccess {
     changes_settings: bool,
     /// To start, in a copy where they are locked. `None` for who may not.
     change_settings: Option<Action<&'static str>>,
-    /// The settings are being changed: the records wait until it is over.
-    records_locked: bool,
+    /// Someone is changing the settings of this copy: a version is still to be made.
+    changing_settings: bool,
     /// A version of the settings is being applied: the records wait a moment.
     updating: bool,
     /// Nothing as long as there is room.
@@ -392,7 +392,7 @@ async fn tenant_access(db: &Db, tenant_id: Uuid, signed_in: &SignedIn) -> Result
         changes_settings,
         membership,
         settings_locked: locks.settings,
-        records_locked: locks.records,
+        changing_settings: locks.changing,
         updating: locks.updating,
         space: space::told_to(db, tenant_id, signed_in).await?,
     })

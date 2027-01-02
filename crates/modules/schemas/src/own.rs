@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crm_kernel::culture::{self, Labels, Language, Names};
-use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
+use crm_kernel::events::names::{ARCHIVED, CREATED, MERGED, RESTORED, UPDATED};
 use crm_kernel::events::{Column, EventType, ObjectType};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{ObjectTable, Shown};
@@ -197,7 +197,12 @@ fn own(object: &Object, known: &Known) -> Own {
     let named = |what: &str| text(format!("{name}.{what}"));
     let read = Permission::new(named("read"));
     let write = Permission::needing(named("write"), read);
-    let permissions = [read, write, Permission::needing(named("archive"), read)];
+    let permissions = [
+        read,
+        write,
+        Permission::needing(named("archive"), read),
+        Permission::needing(named("merge"), read),
+    ];
     let event = |what, names| EventType::declared(named(what), names, &[]);
     let updated = event("updated", UPDATED);
     let events: &'static [EventType] = Box::leak(Box::new([
@@ -205,6 +210,7 @@ fn own(object: &Object, known: &Known) -> Own {
         updated,
         event("archived", ARCHIVED),
         event("restored", RESTORED),
+        event("merged", MERGED),
     ]));
     let table = Table {
         target: table_name,

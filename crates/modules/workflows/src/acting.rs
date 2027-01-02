@@ -754,11 +754,7 @@ pub fn refused(error: &Error, fields: &[Field]) -> Option<Refused> {
         None if matches!(error, Error::NotFound) => None,
         None => return None,
     };
-    let passing = [
-        Common::RecordsLocked,
-        Common::RecordsPaused,
-        Common::SettingsLocked,
-    ];
+    let passing = [Common::RecordsPaused, Common::SettingsLocked];
     let mut passing = passing
         .iter()
         .filter_map(|reason| serde_json::to_value(reason).ok());

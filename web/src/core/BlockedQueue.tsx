@@ -57,7 +57,7 @@ export function BlockedQueue() {
 
 function Queue({ id }: { id: string }) {
   const texts = t.blockages;
-  const { tenant, api, path, perform } = useTenant();
+  const { api, path, perform } = useTenant();
   const modules = useContext(Modules);
   const nameOf = useServiceName();
   const refresh = useRefreshBlockages();
@@ -121,7 +121,7 @@ function Queue({ id }: { id: string }) {
         </h2>
         {toRecord && <LinkButton to={path(toRecord)}>{texts.openRecord}</LinkButton>}
       </div>
-      {asked && <Told asked={asked} queue={queue} read={found.dataUpdatedAt} when={when} locked={tenant.records_locked} />}
+      {asked && <Told asked={asked} queue={queue} read={found.dataUpdatedAt} when={when} />}
       <ErrorNote error={act.error} />
       {queue.older > 0 && <p className="muted">{texts.older(queue.older)}</p>}
       <div className="card table-card">
@@ -266,13 +266,11 @@ function Told({
   queue,
   read,
   when,
-  locked,
 }: {
   asked: AskedFor;
   queue: MessageQueue;
   read: number;
   when: (iso: string) => string;
-  locked: boolean;
 }) {
   const texts = t.blockages;
   const outcome = outcomeOf(asked, queue, read);
@@ -281,7 +279,6 @@ function Told({
     return (
       <output className="banner plain">
         {texts.replaying}
-        {locked && ` ${texts.locked}`}
       </output>
     );
   }

@@ -633,12 +633,8 @@ export type Cause =
   | { by: "button"; button: Labels }
   | { by: "expiration"; after: DraftDelay };
 
-/** What can have a record go from a step to this one, among what happens there. Waiting for
- * records never leads to the same step: it would go round without end. */
-export const causesOf = (step: DraftStep, to: number) => ({
-  events: step.events.filter(({ by }) => by !== "records" || to !== step.id),
-  expires: !expires(step) && to !== step.id,
-});
+/** Whether a step can expire towards this one: once, and never to itself. */
+export const canExpire = (step: DraftStep, to: number) => !expires(step) && to !== step.id;
 
 /** One more way out of what happens: the one that led nowhere yet, or another case. */
 export function withWay(
