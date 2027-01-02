@@ -9,9 +9,9 @@ use serde_json::{Map, Value, json};
 
 use crate::{GENERAL, Reason};
 
-const CONFIRMED: &str = "confirmed";
+pub const CONFIRMED: &str = "confirmed";
 
-const CONFIRMED_NAMES: Names = Names::new(
+pub const CONFIRMED_NAMES: Names = Names::new(
     "Confirmé par la personne",
     "Confirmed by the person",
     "Confirmado por la persona",

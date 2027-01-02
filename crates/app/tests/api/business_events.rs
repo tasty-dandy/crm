@@ -25,7 +25,7 @@ use crate::copies::Company;
 use crate::modules::{MODULES, change, files, module, refusal, why};
 use crate::objects::{DEAL, DEALS, close, field, id, ready as with_deals};
 
-const EVENTS: &str = "/schemas/events";
+pub const EVENTS: &str = "/schemas/events";
 pub const SEND: &str = "/sender/send";
 
 /// Something that sends an event, and the fields that it fills in.

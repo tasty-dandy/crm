@@ -1,6 +1,8 @@
 //! Events that leave at a date of the records. Nothing waits here: what is due later is
 //! brought to now, straight in the agenda.
 
+use std::time::Duration;
+
 use axum::http::StatusCode;
 use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, Utc};
 use chrono_tz::Tz;
@@ -374,6 +376,66 @@ async fn a_rule_finds_the_records_that_were_there(pool: PgPool) {
     assert_eq!(count(&inside, "agenda.departures").await, 0);
     place.settle().await;
     assert_eq!(agenda(&inside).await, []);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_rule_is_removed_while_it_looks_at_the_records(pool: PgPool) {
+    let place = ready(&pool).await;
+    close(&place.recette).await;
+    place.add("A", Some(day(90)), json!({})).await;
+    place.settle().await;
+    open(&place.recette).await;
+    let made = place.recette.ok("POST", TO_RENEW, rule()).await;
+    let path = format!("{RULES}/{}", id(&made));
+    place.settle().await;
+    // It looks at them again.
+    let sooner =
+        json!({ "version": made["version"], "rule": with(rule(), json!({ "amount": 7 })) });
+    place.recette.ok("PUT", &path, sooner).await;
+    let inside = place.inside(&pool).await;
+    // Both go as far as they can, then on.
+    let mut held = inside.begin().await.unwrap();
+    sqlx::raw_sql("LOCK TABLE agenda.departures IN SHARE MODE")
+        .execute(&mut *held)
+        .await
+        .unwrap();
+    let waiting = async |count: i64| {
+        let asked = "SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock'";
+        while sqlx::query_scalar::<_, i64>(asked)
+            .fetch_one(&inside)
+            .await
+            .unwrap()
+            < count
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let steps = async {
+        waiting(1).await;
+        let remove = place.recette.ok("DELETE", &path, Value::Null);
+        let release = async {
+            waiting(2).await;
+            // The removal waits for the rule itself: with the rule in hand, it would wait for
+            // the other one, that waits for the rule.
+            let halfway: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = 'relation'
+                     AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            )
+            .fetch_one(&inside)
+            .await
+            .unwrap();
+            assert_eq!(halfway, 1);
+            held.rollback().await.unwrap();
+        };
+        tokio::join!(remove, release);
+    };
+    let all = async { tokio::join!(place.settle(), steps) };
+    tokio::time::timeout(Duration::from_secs(60), all)
+        .await
+        .unwrap();
+    assert_eq!(agenda(&inside).await, []);
+    assert_eq!(count(&inside, "agenda.departures").await, 0);
 }
 
 #[sqlx::test(migrations = false)]

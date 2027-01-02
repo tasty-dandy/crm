@@ -10,6 +10,7 @@ use crm_kernel::{Error, Reason as Common, Result, TenantTx};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
+use crate::agreeing::CONFIRMED;
 use crate::asked::GENERAL;
 use crate::building::point;
 use crate::field_building::{
@@ -135,12 +136,14 @@ fn with_kinds(mut line: Given, field_type: &Value) -> Given {
 }
 
 /// Adds and changes what the lines tell of the fields of this table, in their order. All that
-/// is refused is told at once, and then whoever calls undoes it all.
+/// is refused is told at once, and then whoever calls undoes it all. `agreed`: with what it
+/// changes for those that send an event.
 pub async fn merge(
     tx: &mut TenantTx,
     known: &'static [Table],
     target: &str,
     lines: &[Given],
+    agreed: bool,
 ) -> Result<(Parts, Vec<Wrong>)> {
     let languages = culture::languages(tx).await?;
     let mut place = Place::at(tx, known, target, None).await?;
@@ -164,7 +167,10 @@ pub async fn merge(
                 let key = key.to_owned();
                 Err(Error::conflict(Reason::KeyTaken { key }).on(KEY))
             }
-            _ => set(tx, &tables, &languages, &place, &columns, &supplied, line).await,
+            _ => {
+                let about = (&columns[..], &supplied, agreed);
+                set(tx, &tables, &languages, &place, about, line).await
+            }
         };
         match done {
             Ok(became) => {
@@ -236,8 +242,7 @@ async fn set(
     tables: &[&'static Table],
     languages: &[Language],
     place: &Place,
-    columns: &[Parameter],
-    supplied: &HashSet<&'static str>,
+    (columns, supplied, agreed): (&[Parameter], &HashSet<&'static str>, bool),
     line: &Given,
 ) -> Result<Became> {
     let key = text(line, KEY);
@@ -262,6 +267,9 @@ async fn set(
         if now.get(TYPE) == Some(&json!(field_type)) && text(&now, name).is_none() {
             return Err(Error::invalid(Common::Required).on(name));
         }
+    }
+    if agreed {
+        now.insert(CONFIRMED.to_owned(), json!(true));
     }
     let (_, id) = field_building::write(tx, tables, languages, place, known.as_ref(), &now).await?;
     Ok(match known {

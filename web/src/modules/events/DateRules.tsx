@@ -2,7 +2,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../api/types/Action.ts";
 import type { BusinessEvent } from "../../api/types/BusinessEvent.ts";
+import type { DateDeed } from "../../api/types/DateDeed.ts";
 import type { DateObject } from "../../api/types/DateObject.ts";
 import type { DateRule } from "../../api/types/DateRule.ts";
 import type { DateRuleInput } from "../../api/types/DateRuleInput.ts";
@@ -16,7 +18,7 @@ import { addressWith, forget, keep, kept, RESUMED } from "../../core/stash.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
 import { t } from "../../i18n/index.ts";
-import { named } from "../../i18n/names.ts";
+import { named, ownName } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
 import type { Control, Property, Value } from "../../property-grid/index.ts";
 import {
@@ -94,6 +96,9 @@ export function OneDateRule() {
   return event ? <Navigate to={path(rulePath(event.id, id))} replace /> : <UnknownPage />;
 }
 
+const deed = (actions: Action<DateDeed>[], key: DateDeed) =>
+  actions.find((one) => one.key === key)!;
+
 /** Where people are asked to send it. The rest does it on its own. */
 const BY_PEOPLE = new Set(["widget", "form", "page"]);
 
@@ -102,13 +107,16 @@ export function Around({
   event,
   rules,
   open,
+  actions,
 }: {
   event: BusinessEvent;
   rules: DateRule[];
   /** Id of the one that is open, if one is. */
   open: string | null;
+  actions: Action<DateDeed>[];
 }) {
   const { path } = useTenant();
+  const adding = deed(actions, "add");
   const lock = useModuleLock();
   const senders = event.sent_by.filter(({ object }) => object !== "date_rule");
   const texts = t.dates;
@@ -137,7 +145,7 @@ export function Around({
         </ul>
         {!lock && (
           <div className="row">
-            <LinkButton to={path(rulePath(event.id, NEW_DATE))}>＋ {texts.add}</LinkButton>
+            <LinkButton to={path(rulePath(event.id, NEW_DATE))}>＋ {ownName(adding.names)}</LinkButton>
           </div>
         )}
       </section>
@@ -180,6 +188,7 @@ interface PanelProps {
   rule: DateRule | null;
   schema: ExtendedSchema;
   guards: GuardDetail[];
+  actions: Action<DateDeed>[];
 }
 
 export function DatePanel(props: PanelProps) {
@@ -213,8 +222,17 @@ interface Kept {
   version: number;
 }
 
-function Panel({ event, rule, schema, guards, objects }: PanelProps & { objects: DateObject[] }) {
-  const { tenant, api, path } = useTenant();
+function Panel({
+  event,
+  rule,
+  schema,
+  guards,
+  actions,
+  objects,
+}: PanelProps & { objects: DateObject[] }) {
+  const { tenant, perform, path } = useTenant();
+  const of = (key: DateDeed) => deed(actions, key);
+  const [adding, changing, deletion] = [of("add"), of("change"), of("delete")];
   const location = useLocation();
   const [params] = useSearchParams();
   const lock = useModuleLock();
@@ -255,9 +273,11 @@ function Panel({ event, rule, schema, guards, objects }: PanelProps & { objects:
     ({ amount, ...rest }: DateRuleInput) => {
       // Without any, the server says what it can be.
       const input = { ...rest, amount: Number.isNaN(amount) ? -1 : amount };
-      if (!rule) return api<DateRule>("POST", `/agenda/events/${event.key}/rules`, input);
+      if (!rule) {
+        return perform<DateRule>(adding, "POST", `/agenda/events/${event.key}/rules`, input);
+      }
       const body: DateRuleUpdate = { version, rule: input };
-      return api<DateRule>("PUT", `/agenda/rules/${rule.id}`, body);
+      return perform<DateRule>(changing, "PUT", `/agenda/rules/${rule.id}`, body);
     },
     (saved) => {
       if (rule) {
@@ -272,7 +292,7 @@ function Panel({ event, rule, schema, guards, objects }: PanelProps & { objects:
     },
   );
   const remove = useSchemaChange(async () => {
-    if (rule) await api("DELETE", `/agenda/rules/${rule.id}`);
+    if (rule) await perform(deletion, "DELETE", `/agenda/rules/${rule.id}`);
     // Before the rules are read again: this one is not there any more.
     leaving.release();
     leaving.leave(path(here), { replace: true });
@@ -472,7 +492,7 @@ function Panel({ event, rule, schema, guards, objects }: PanelProps & { objects:
               ) : (
                 <>
                   <Button type="submit" primary busy={save.isPending}>
-                    {texts.submit}
+                    {ownName(adding.names)}
                   </Button>
                   <LinkButton to={path(here)}>{t.common.cancel}</LinkButton>
                 </>
@@ -484,7 +504,7 @@ function Panel({ event, rule, schema, guards, objects }: PanelProps & { objects:
       {deleting && rule && (
         <Deletion
           name={ruleText(rule)}
-          what={texts.delete}
+          what={ownName(deletion.names)}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate(undefined)}

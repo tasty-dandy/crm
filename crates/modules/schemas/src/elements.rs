@@ -25,7 +25,8 @@ use crate::own::{self, OBJECTS, Object};
 use crate::personal::{self, Personal};
 use crate::structure::{FIELDS, SCHEMAS};
 use crate::{
-    Table, alike, approvals, field_building, held, masked, named, reference_building, store,
+    Table, alike, approvals, business, event_building, field_building, held, masked, named,
+    reference_building, store,
 };
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
@@ -57,6 +58,7 @@ pub async fn all(tx: &mut TenantTx) -> Result<Vec<Element>> {
         ..list
     }));
     all.extend(elements::rows(tx, Of::Event, EVENTS, IN_A_MODULE).await?);
+    all.extend(event_building::of_program(tx).await?);
     // Those of the program are only there to be chosen.
     let norm = Row {
         module: "NULL::text",
@@ -289,6 +291,7 @@ pub async fn detail(
         Of::List => Some(of_list(tx, element).await?),
         Of::Value => Some(of_value(tx, element).await?),
         Of::Reference => Some(reference_building::detail(tx, element).await?),
+        Of::Event => Some(event_building::detail(tx, element).await?),
         Of::Field => inner_field(tx, known, element.id)
             .await?
             .map(|(_, _, values)| Detail {
@@ -454,7 +457,68 @@ async fn inner_field(
         };
         return Ok(Some((element, table.key.to_owned(), values)));
     }
-    Ok(None)
+    of_event(tx, &personal, &fields, id).await
+}
+
+/// The same for a field of an event.
+async fn of_event(
+    tx: &mut TenantTx,
+    personal: &Personal,
+    fields: &[Field],
+    id: Uuid,
+) -> Result<Option<(Element, String, Map<String, Value>)>> {
+    let Some(field) = fields.iter().find(|one| one.id == id) else {
+        return Ok(None);
+    };
+    let target = store::target_of(tx, field.schema_id).await?;
+    let Some(target) = target.filter(|target| business::is_event(Some(target))) else {
+        return Ok(None);
+    };
+    let of = business::event_in(&target);
+    let mut events = elements::rows(tx, Of::Event, EVENTS, IN_A_MODULE)
+        .await?
+        .into_iter();
+    let Some(event) = events.find(|one| one.key.as_deref() == of) else {
+        return Ok(None);
+    };
+    let mut added = Added::default();
+    added.read(fields, personal, field.schema_id, "", false);
+    let mut lines = added.active.into_iter().chain(added.archived);
+    let Some(mut values) = lines
+        .find(|line| line.id == Some(id))
+        .map(|line| line.values)
+    else {
+        return Ok(None);
+    };
+    values.insert("field_type".to_owned(), values["type"].clone());
+    values.insert("table".to_owned(), json!(target));
+    let element = Element {
+        id,
+        table: Some(FIELDS),
+        kind: Of::Field,
+        key: Some(field.key.clone()),
+        labels: field.labels.clone(),
+        module: event.module,
+        supplied: false,
+        archived_at: field.archived_at.or(event.archived_at),
+    };
+    Ok(Some((element, target, values)))
+}
+
+/// The fields of an event, and the rows that they are made of.
+pub async fn fields_of_event(
+    tx: &mut TenantTx,
+    target: &str,
+) -> Result<(Section, Vec<(&'static str, Uuid)>)> {
+    let schema = store::id_for_target(tx, target).await?;
+    let schema = schema.ok_or(Error::NotFound)?;
+    let fields = store::all_fields(tx).await?;
+    let personal = Personal::read(tx).await?;
+    let mut added = Added::default();
+    added.read(&fields, &personal, schema, "", false);
+    let rows = rows_of(tx, added.schemas).await?;
+    let section = section("fields", Of::Field.plural(), field_columns(), added.active);
+    Ok((section.opening(), rows))
 }
 
 /// What is not told of every element.

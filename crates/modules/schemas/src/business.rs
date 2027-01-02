@@ -16,6 +16,7 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, put};
+use crm_kernel::actions::Action;
 use crm_kernel::culture::{self, Labels, Names};
 use crm_kernel::events::{self, BUSINESS, Due, ModuleTold, SentEvent, SentField};
 use crm_kernel::http::{Json, Path};
@@ -70,7 +71,7 @@ impl BusinessEvent {
     }
 
     /// Its name in the journal.
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         name_of(&self.key)
     }
 }
@@ -187,6 +188,7 @@ pub async fn listening_to(tx: &mut TenantTx, key: &str) -> Result<Vec<Usage>> {
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/events", get(list).post(create))
+        .route("/events/actions", get(actions))
         .route("/events/{id}", put(update).delete(delete))
 }
 
@@ -239,6 +241,79 @@ async fn view(tx: &mut TenantTx, event: BusinessEvent) -> Result<BusinessEventVi
     })
 }
 
+/// What can be done with an event: the buttons of its screen, and what a program is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EventDeed {
+    Add,
+    Change,
+    Delete,
+}
+
+impl EventDeed {
+    pub const fn names(self) -> Names {
+        match self {
+            Self::Add => Names::new(
+                "Créer l'évènement",
+                "Create the event",
+                "Crear el evento",
+                "Ereignis anlegen",
+                "Creare l'evento",
+            ),
+            Self::Change => Names::new(
+                "Modifier l'évènement",
+                "Change the event",
+                "Modificar el evento",
+                "Ereignis ändern",
+                "Modificare l'evento",
+            ),
+            Self::Delete => Names::new(
+                "Supprimer l'évènement",
+                "Delete the event",
+                "Eliminar el evento",
+                "Ereignis löschen",
+                "Eliminare l'evento",
+            ),
+        }
+    }
+}
+
+/// The same for each event.
+async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<EventDeed>>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let lock = modules::lock(&mut tx).await?;
+    let all = [EventDeed::Add, EventDeed::Change, EventDeed::Delete];
+    let all = all.map(|one| Action::new(one, one.names(), lock.as_ref()));
+    Ok(Json(all.into()))
+}
+
+/// What sends an event of the tenant, by its key.
+pub async fn sending(tx: &mut TenantTx, key: &str) -> Result<Vec<Usage>> {
+    uses::of(tx, sent(key)).await
+}
+
+/// What listens to one of the CRM, by the name of its [`StandardEvent`].
+pub async fn listening_to_standard(tx: &mut TenantTx, name: &str) -> Result<Vec<Usage>> {
+    let within = if FACTS.contains(&name) { RECORDS } else { "" };
+    uses::of(tx, heard(within, name)).await
+}
+
+/// Those of the CRM: what happens to any record, then to those of one type. The type of
+/// record and the name, for those.
+pub async fn standard(tx: &mut TenantTx) -> Result<Vec<(&'static str, Option<(Names, Names)>)>> {
+    let mut all: Vec<_> = FACTS.map(|fact| (fact, None)).into();
+    for record in tx.records().await?.iter() {
+        let events = record.object.events.iter();
+        let events = events.filter(|event| !is_fact(event.name()));
+        all.extend(events.map(|event| {
+            let about = (record.object.names, event.names());
+            (event.name(), Some(about))
+        }));
+    }
+    Ok(all)
+}
+
 /// Every member can read them, as the other settings.
 async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<ApplicationEvents>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
@@ -247,26 +322,13 @@ async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<ApplicationEven
         own.push(view(&mut tx, event).await?);
     }
     let mut standard = Vec::new();
-    for fact in FACTS {
+    for (name, about) in self::standard(&mut tx).await? {
         standard.push(StandardEvent {
-            name: fact.to_owned(),
-            object: None,
-            names: None,
-            heard_by: uses::of(&mut tx, heard(RECORDS, fact)).await?,
+            name: name.to_owned(),
+            object: about.map(|(object, _)| object),
+            names: about.map(|(_, names)| names),
+            heard_by: listening_to_standard(&mut tx, name).await?,
         });
-    }
-    for record in tx.records().await?.iter() {
-        for event in record.object.events {
-            if is_fact(event.name()) {
-                continue;
-            }
-            standard.push(StandardEvent {
-                name: event.name().to_owned(),
-                object: Some(record.object.names),
-                names: Some(event.names()),
-                heard_by: uses::of(&mut tx, heard("", event.name())).await?,
-            });
-        }
     }
     Ok(Json(ApplicationEvents { own, standard }))
 }
@@ -279,11 +341,11 @@ fn is_fact(name: &str) -> bool {
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
-struct BusinessEventInput {
-    module: String,
+pub struct BusinessEventInput {
+    pub module: String,
     /// Made from its name in English. Neither ever changes.
-    key: String,
-    labels: Labels,
+    pub key: String,
+    pub labels: Labels,
 }
 
 async fn create(
@@ -292,7 +354,14 @@ async fn create(
     Json(input): Json<BusinessEventInput>,
 ) -> Result<(StatusCode, Json<BusinessEventView>)> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    let exists = modules::check_exists(&mut tx, &input.module).await;
+    let event = make(&mut tx, input).await?;
+    let view = view(&mut tx, event).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(view)))
+}
+
+pub async fn make(tx: &mut TenantTx, input: BusinessEventInput) -> Result<BusinessEvent> {
+    let exists = modules::check_exists(tx, &input.module).await;
     exists.map_err(|error| match error {
         Error::NotFound => {
             let key = input.module.clone();
@@ -300,9 +369,9 @@ async fn create(
         }
         error => error,
     })?;
-    let language = culture::reference(&mut tx).await?.language();
+    let language = culture::reference(tx).await?.language();
     let labels = input.labels.validated("labels", language)?;
-    check_key(&mut tx, &input.key).await?;
+    check_key(tx, &input.key).await?;
     let event: BusinessEvent = sqlx::query_as(
         "INSERT INTO schemas.events (id, module, key, labels) VALUES ($1, $2, $3, $4)
          RETURNING *",
@@ -314,11 +383,9 @@ async fn create(
     .fetch_one(tx.conn())
     .await?;
     let name = labels.get(language).unwrap_or(&event.key);
-    store::ensure_for(&mut tx, &event.target(), name).await?;
-    events::record(&mut tx, objects::BUSINESS_EVENT_CREATED, event.id).await?;
-    let view = view(&mut tx, event).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(view)))
+    store::ensure_for(tx, &event.target(), name).await?;
+    events::record(tx, objects::BUSINESS_EVENT_CREATED, event.id).await?;
+    Ok(event)
 }
 
 /// Refuses the key of any event of the application, even in an archived module.
@@ -358,7 +425,7 @@ struct BusinessEventUpdate {
     labels: Labels,
 }
 
-async fn find(tx: &mut TenantTx, id: Uuid) -> Result<BusinessEvent> {
+pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<BusinessEvent> {
     let all = all(tx).await?.into_iter();
     all.into_iter()
         .find(|event| event.id == id)
@@ -372,41 +439,52 @@ async fn update(
     Json(input): Json<BusinessEventUpdate>,
 ) -> Result<Json<BusinessEventView>> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    find(&mut tx, id).await?;
-    let language = culture::reference(&mut tx).await?.language();
-    let labels = input.labels.validated("labels", language)?;
+    let event = rename(&mut tx, id, input.labels).await?;
+    let view = view(&mut tx, event).await?;
+    tx.commit().await?;
+    Ok(Json(view))
+}
+
+pub async fn rename(tx: &mut TenantTx, id: Uuid, labels: Labels) -> Result<BusinessEvent> {
+    find(tx, id).await?;
+    let language = culture::reference(tx).await?.language();
+    let labels = labels.validated("labels", language)?;
     let event: BusinessEvent =
         sqlx::query_as("UPDATE schemas.events SET labels = $2 WHERE id = $1 RETURNING *")
             .bind(id)
             .bind(Jsonb(&labels))
             .fetch_one(tx.conn())
             .await?;
-    events::record(&mut tx, objects::BUSINESS_EVENT_UPDATED, id).await?;
+    events::record(tx, objects::BUSINESS_EVENT_UPDATED, id).await?;
     if let Some(name) = labels.get(language) {
-        store::name_again(&mut tx, &event.target(), name).await?;
+        store::name_again(tx, &event.target(), name).await?;
     }
-    let view = view(&mut tx, event).await?;
+    Ok(event)
+}
+
+async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    remove(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(Json(view))
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Refused while anything sends it, listens to it or fills in one of its fields. What
 /// was sent stays in the journal as it is.
-async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Result<StatusCode> {
-    let mut tx = modules::begin(&db, &ctx).await?;
-    let event = find(&mut tx, id).await?;
+pub async fn remove(tx: &mut TenantTx, id: Uuid) -> Result<()> {
+    let event = find(tx, id).await?;
     let target = event.target();
-    uses::lock(&mut tx).await?;
-    let mut used_by = uses::of(&mut tx, sent(&event.key)).await?;
-    used_by.extend(uses::of(&mut tx, heard("", &event.name())).await?);
-    let schema = store::for_target(&mut tx, &target).await?;
+    uses::lock(tx).await?;
+    let mut used_by = uses::of(tx, sent(&event.key)).await?;
+    used_by.extend(uses::of(tx, heard("", &event.name())).await?);
+    let schema = store::for_target(tx, &target).await?;
     for field in schema.iter().flat_map(Definition::active_fields) {
         let field = Setting {
             kind: links::FIELD,
             within: &target,
             key: &field.key,
         };
-        used_by.extend(uses::of(&mut tx, field).await?);
+        used_by.extend(uses::of(tx, field).await?);
     }
     let mut known = HashSet::new();
     used_by.retain(|one| known.insert((one.object, one.id)));
@@ -424,9 +502,7 @@ async fn delete(State(db): State<Db>, ctx: Context, Path(id): Path<Uuid>) -> Res
         .bind(id)
         .execute(tx.conn())
         .await?;
-    events::record(&mut tx, objects::BUSINESS_EVENT_DELETED, id).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    events::record(tx, objects::BUSINESS_EVENT_DELETED, id).await
 }
 
 /// What sends an event, and what it gives it.
