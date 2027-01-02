@@ -788,6 +788,18 @@ export const reasons: ReasonTexts = {
   },
   service_method_gone: ({ method }) => `Der Vertrag hat die Methode „${method}“ nicht mehr. Nichts wurde gesendet.`,
   service_too_many_calls: "Zu viele Aufrufe von Diensten in kurzer Zeit. Warten Sie eine Minute.",
+  rust_refused: ({ message }) => `„${named(message)}“`,
+  rust_crashed: "Der Dienst ist mitten in der Berechnung stehen geblieben. Es wurde nichts gespeichert.",
+  rust_too_long: ({ seconds }) => `Der Dienst hat länger als ${number(seconds)} Sekunden gebraucht: Er wurde angehalten.`,
+  rust_too_much_memory: ({ mebibytes }) => `Der Dienst hat mehr als ${number(mebibytes)} MB Speicher gebraucht: Er wurde angehalten.`,
+  rust_answer_wrong: ({ field }) =>
+    field ? `Der Dienst hat „${named(field)}“ nicht wie angekündigt geliefert. Sagen Sie seinem Entwickler Bescheid.` : "Der Dienst hat nicht wie angekündigt geantwortet. Sagen Sie seinem Entwickler Bescheid.",
+  rust_values_too_big: "Die Werte für den Dienst sind zu lang.",
+  rust_file_missing: "Die Datei dieses Dienstes fehlt in diesem CRM. Wählen Sie seine Version noch einmal, um sie zurückzuholen.",
+  rust_file_asks: ({ what }) => `Diese Datei will ihre Box verlassen (${what.join(", ")}). Ein Dienst des CRM rechnet nur.`,
+  rust_service_to_choose: ({ services }) => `Dieses Paket enthält mehrere Dienste: ${services.join(", ")}. Wählen Sie einen.`,
+  rust_service_gone: ({ service }) => `Diese Version hat den Dienst „${service}“ nicht mehr.`,
+  rust_change_used: ({ used_by }) => `Diese Version entfernt, was ${uses(used_by)} verwendet. Entfernen Sie es zuerst dort.`,
 
   automation_key_taken: ({ key, name }) =>
     `Der Schlüssel „${key}“ gehört bereits zur Automatisierung „${named(name)}“ dieses Moduls.`,
@@ -872,6 +884,7 @@ export const reasons: ReasonTexts = {
   latest_version: "Dieser Eintrag folgt bereits der neuesten Version.",
   followed_archived: "Dieser Eintrag ist archiviert: Er geht nicht mehr weiter. Stellen Sie ihn zuerst wieder her.",
   action_key_taken: ({ key }) => `Der Schlüssel „${key}“ gehört bereits zu einer anderen Aktion.`,
+  service_changed_since: ({ name }) => `„${named(name)}“ passt nicht mehr zu einem Dienst in Rust, den es aufruft: Ein Wert fehlt, oder es liest ein Ergebnis, das der Dienst nicht mehr liefert.`,
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `Dieser Wert kommt aus Aktion ${rank} ${where}, die nach dieser ausgeführt wird. Setzen Sie sie davor.`;

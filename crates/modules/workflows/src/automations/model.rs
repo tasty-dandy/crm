@@ -11,6 +11,7 @@ use ts_rs::TS;
 use crate::Reason;
 use crate::composing::{Origin, origin};
 use crate::model::{Action, Button, Definition, Maker, Moment, Start, Step, Transition};
+use crate::results::RESULT;
 use crate::wrongs::Wrongs;
 
 /// Most times that a way back can be taken.
@@ -366,8 +367,11 @@ impl Automation {
                 alone.values.retain(|other, _| other == key);
                 let mut made = alone
                     .sources()
-                    .filter_map(|(at, _)| at.strip_prefix("made."));
-                let after = made.find(|made| steps.maker(made, spot) == Some(Maker::After));
+                    .filter_map(|(at, _)| at.strip_prefix("made.").or(at.strip_prefix(RESULT)));
+                let after = made.find(|made| {
+                    let both = [steps.maker(made, spot), steps.computer(made, spot)];
+                    both.contains(&Some(Maker::After))
+                });
                 let of = after.and_then(|made| self.boxes.iter().position(|one| one.key == made));
                 if let Some(place) = of {
                     let refused = Error::invalid(Reason::BoxDoneAfter { rank: place + 1 });
@@ -392,7 +396,7 @@ impl Automation {
         for one in &self.boxes {
             let action = one.action();
             let made = action.sources().filter_map(|(at, _)| {
-                let rest = at.strip_prefix("made.")?;
+                let rest = at.strip_prefix("made.").or(at.strip_prefix(RESULT))?;
                 Some(rest.split('.').next().unwrap_or(rest).to_owned())
             });
             for key in made.collect::<BTreeSet<_>>() {

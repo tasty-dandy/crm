@@ -24,6 +24,7 @@ use crate::call::{self, Answer, Inputs};
 use crate::lasting::{Asks, Lasting};
 use crate::model::{Found, InputType, Service};
 use crate::native::{self, Act, Native};
+use crate::rust::{self, RustService};
 use crate::sending::{self, Departure};
 use crate::{Reason, categories, store};
 
@@ -86,6 +87,8 @@ pub struct Offer {
     pub undoable: bool,
     /// It ends later: only an automation can call it, that stops there and goes on then.
     pub lasts: bool,
+    /// What it gives to what comes after, in the same transaction.
+    pub results: Vec<Field>,
     #[serde(skip)]
     #[ts(skip)]
     what: What,
@@ -98,6 +101,7 @@ enum What {
     Lasting(Lasting),
     Addresses,
     Outside(Box<Service>),
+    Rust(Box<RustService>),
 }
 
 impl From<Native> for Offer {
@@ -111,6 +115,7 @@ impl From<Native> for Offer {
             context: native.context().to_vec(),
             undoable: true,
             lasts: false,
+            results: Vec::new(),
             what: What::Native(native),
         }
     }
@@ -127,6 +132,7 @@ impl From<Lasting> for Offer {
             context: lasting.context().to_vec(),
             undoable: true,
             lasts: lasting == Lasting::Wait,
+            results: Vec::new(),
             what: What::Lasting(lasting),
         }
     }
@@ -144,6 +150,7 @@ impl Offer {
             context: sending::CONTEXT.to_vec(),
             undoable: true,
             lasts: false,
+            results: Vec::new(),
             what: What::Sending,
         }
     }
@@ -159,6 +166,7 @@ impl Offer {
             context: Vec::new(),
             undoable: false,
             lasts: false,
+            results: Vec::new(),
             what: What::Addresses,
         }
     }
@@ -175,7 +183,25 @@ impl From<Service> for Offer {
             context: Vec::new(),
             undoable: false,
             lasts: false,
+            results: Vec::new(),
             what: What::Outside(Box::new(service)),
+        }
+    }
+}
+
+impl From<RustService> for Offer {
+    fn from(service: RustService) -> Self {
+        Self {
+            name: service.name(),
+            key: service.key.clone(),
+            labels: service.labels.clone(),
+            module: Some(service.module.clone()),
+            category: None,
+            context: Vec::new(),
+            undoable: true,
+            lasts: false,
+            results: service.definition.content.results(),
+            what: What::Rust(Box::new(service)),
         }
     }
 }
@@ -184,10 +210,12 @@ impl From<Service> for Offer {
 /// module can call, its own and those of the modules that it needs.
 pub async fn offers(tx: &mut TenantTx, by: Option<&str>) -> Result<Vec<Offer>> {
     let mut services = store::all(tx).await?;
+    let mut in_rust = rust::store::all(tx).await?;
     if let Some(by) = by {
         crm_schemas::check_module(tx, by).await?;
         let needs = crm_schemas::needs_of(tx, by).await?;
         services.retain(|service| service.module == by || needs.contains(&service.module));
+        in_rust.retain(|service| service.module == by || needs.contains(&service.module));
     }
     let categories = categories::of_contracts(tx).await?;
     let outside = services.into_iter().map(|service| Offer {
@@ -199,6 +227,7 @@ pub async fn offers(tx: &mut TenantTx, by: Option<&str>) -> Result<Vec<Offer>> {
         .chain([Offer::addresses(), Offer::sending()])
         .chain(Lasting::ALL.into_iter().map(Offer::from))
         .chain(outside)
+        .chain(in_rust.into_iter().map(Offer::from))
         .collect())
 }
 
@@ -216,11 +245,28 @@ pub async fn find(tx: &mut TenantTx, name: &str) -> Result<Offer> {
     if let Some(lasting) = Lasting::ALL.into_iter().find(|one| one.name() == name) {
         return Ok(lasting.into());
     }
-    let service = store::named(tx, name).await?.map(Offer::from);
+    let service = match rust::is_rust(name) {
+        true => rust::store::named(tx, name).await?.map(Offer::from),
+        false => store::named(tx, name).await?.map(Offer::from),
+    };
     service.ok_or_else(|| Error::invalid(Reason::UnknownService).on("service"))
 }
 
 impl Offer {
+    /// What it found, each value as the fields of the CRM have it.
+    pub fn given(&self, found: Found) -> Inputs {
+        let values = found.into_iter().filter_map(|(key, text)| {
+            let field = self.results.iter().find(|field| field.key == key)?;
+            let value = match field.kind {
+                Kind::Number => Value::Number(serde_json::from_str(&text).ok()?),
+                Kind::Boolean => Value::Bool(text == "true"),
+                _ => Value::String(text),
+            };
+            Some((key, value))
+        });
+        values.collect()
+    }
+
     /// What to give it in this context. Without any expected, always the same.
     pub async fn fields(&self, tx: &mut TenantTx, given: &Given) -> Result<Vec<Field>> {
         match &self.what {
@@ -229,6 +275,7 @@ impl Offer {
             What::Lasting(lasting) => Ok(lasting.within(tx, given).await?.fields()),
             What::Addresses => Ok(addresses::fields()),
             What::Outside(service) => call::fields(tx, &service.definition).await,
+            What::Rust(service) => Ok(service.definition.content.fields()),
         }
     }
 
@@ -260,6 +307,10 @@ impl Offer {
                 let values = call::prepared(tx, &service.definition, values).await?;
                 Ready::Outside(service.clone(), values)
             }
+            What::Rust(service) => {
+                let values = check(&service.definition.content.fields(), &[], values)?;
+                Ready::Rust(service.clone(), values)
+            }
         }))
     }
 }
@@ -274,6 +325,8 @@ enum Ready {
     /// Looks for this text.
     Addresses(String),
     Outside(Box<Service>, Inputs),
+    /// Computes, and changes nothing by itself.
+    Rust(Box<RustService>, Inputs),
 }
 
 impl Call {
@@ -285,6 +338,14 @@ impl Call {
     pub fn asks(&self) -> Option<&Asks> {
         match &self.0 {
             Ready::Asking(asks) => Some(asks),
+            _ => None,
+        }
+    }
+
+    /// The service written in Rust that this calls: what it finds is for what comes after.
+    pub fn computes(&self) -> Option<&RustService> {
+        match &self.0 {
+            Ready::Rust(service, _) => Some(service),
             _ => None,
         }
     }
@@ -304,7 +365,7 @@ impl Call {
         match &self.0 {
             Ready::Here(act) => act.needs(),
             Ready::Sending(departure) => departure.needs(),
-            Ready::Asking(_) | Ready::Addresses(_) | Ready::Outside(..) => None,
+            Ready::Asking(_) | Ready::Addresses(_) | Ready::Outside(..) | Ready::Rust(..) => None,
         }
     }
 
@@ -315,6 +376,7 @@ impl Call {
         let done = match self.0 {
             Ready::Here(act) => native::run(tx, act).await,
             Ready::Sending(departure) => sending::run(tx, departure).await,
+            Ready::Rust(service, values) => rust::compute(tx, &service.definition, &values).await,
             Ready::Asking(_) => Err(Error::Internal(
                 "whoever calls does what this service asks".to_owned(),
             )),

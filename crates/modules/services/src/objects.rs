@@ -5,6 +5,7 @@ use crm_kernel::events::names::{CREATED, DELETED, UPDATED};
 use crm_kernel::events::{Column, ObjectType};
 use crm_kernel::structure::MODULE;
 
+use crate::rust::{RUST, RUST_SERVICES};
 use crate::{CATEGORIES, CATEGORY, CONTRACT, CONTRACTS, FILL, FILLS, SERVICE, SERVICES};
 
 crm_kernel::declare_events! { CATEGORY_EVENTS:
@@ -25,13 +26,19 @@ crm_kernel::declare_events! { SERVICE_EVENTS:
     SERVICE_DELETED = "service.deleted", DELETED;
 }
 
+crm_kernel::declare_events! { RUST_EVENTS:
+    RUST_CREATED = "rust_service.created", CREATED;
+    RUST_UPDATED = "rust_service.updated", UPDATED;
+    RUST_DELETED = "rust_service.deleted", DELETED;
+}
+
 crm_kernel::declare_events! { FILL_EVENTS:
     FILL_CREATED = "service_fill.created", CREATED;
     FILL_UPDATED = "service_fill.updated", UPDATED;
     FILL_DELETED = "service_fill.deleted", DELETED;
 }
 
-pub static OBJECTS: [ObjectType; 4] = [
+pub static OBJECTS: [ObjectType; 5] = [
     ObjectType {
         name: CATEGORY,
         names: Names::new(
@@ -175,6 +182,49 @@ pub static OBJECTS: [ObjectType; 4] = [
         parts: &[],
         properties: None,
         events: SERVICE_EVENTS,
+    },
+    ObjectType {
+        name: RUST,
+        names: Names::new(
+            "Service en Rust",
+            "Service in Rust",
+            "Servicio en Rust",
+            "Dienst in Rust",
+            "Servizio in Rust",
+        ),
+        table: RUST_SERVICES,
+        list: None,
+        id: "id",
+        title: &["labels"],
+        links: &[("module", MODULE)],
+        fields: &[
+            Column {
+                key: "module",
+                names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+            },
+            Column {
+                key: "key",
+                names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+            },
+            Column {
+                key: "labels",
+                names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+            },
+            Column {
+                key: "definition",
+                names: Names::new(
+                    "Réglage",
+                    "Settings",
+                    "Ajustes",
+                    "Einstellung",
+                    "Impostazione",
+                ),
+            },
+        ],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: RUST_EVENTS,
     },
     ObjectType {
         name: FILL,

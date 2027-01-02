@@ -185,7 +185,7 @@ const usedBy = (box: AutomationBox): string[] => [
   ...new Set(
     Object.values(box.values)
       .flatMap((fill) => (fill ? sourcesIn(fill) : []))
-      .flatMap((source) => /^made\.([^.]+)/.exec(source)?.[1] ?? []),
+      .flatMap((source) => /^(?:made|result)\.([^.]+)/.exec(source)?.[1] ?? []),
   ),
 ];
 

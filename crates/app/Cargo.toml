@@ -64,6 +64,7 @@ rsa.workspace = true
 serde.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
 tower.workspace = true
+wat.workspace = true
 
 [[bin]]
 name = "crm"

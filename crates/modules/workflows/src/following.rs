@@ -39,6 +39,7 @@ use crate::moving::{self, Moved};
 use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, RUN_STARTED, START_REFUSED, STARTED};
 use crate::origin::{self, Aimed, Arrival, Known, Left, Reach, Unstarted, Why};
 use crate::person;
+use crate::results::{Computed, InRust};
 use crate::sending::{self, EventSent, Sender};
 use crate::stays::{self, Limit, Stay};
 use crate::store::{self, Held, Workflow, objects};
@@ -139,6 +140,10 @@ pub struct Passage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub chosen: Option<Vec<Chosen>>,
+    /// The services written in Rust that its actions called then, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub computed: Option<Vec<Computed>>,
     /// How many actions of the step that it left were still to come, and never will.
     #[serde(default, skip_serializing_if = "is_none")]
     #[ts(as = "Option<u32>", optional)]
@@ -1281,6 +1286,7 @@ async fn start(
             sent_events: None,
             kept: None,
             chosen: None,
+            computed: None,
             dropped: 0,
         };
         sqlx::query("UPDATE workflows.instances SET last = $2 WHERE id = $1")
@@ -1308,6 +1314,7 @@ async fn start(
         sent_events: None,
         kept: None,
         chosen: None,
+        computed: None,
         dropped: 0,
     };
     let id = Uuid::now_v7();
@@ -1537,6 +1544,7 @@ pub async fn advance(
         sent_events: None,
         kept: None,
         chosen: None,
+        computed: None,
         dropped: timing::leave(tx, instance.id, instance.record_id).await?,
     };
     sqlx::query(
@@ -2263,6 +2271,7 @@ pub async fn check_held(
     // What is put aside is no longer there for them.
     let (before, after) = (crm_schemas::present(before), crm_schemas::present(after));
     let catalogue = Catalogue::load(tx).await?;
+    let (was, is) = (InRust::kept(&before)?, InRust::kept(&after)?);
     let gone = |table: &str, same: &dyn Fn(&Value) -> bool| {
         let has = |state: &SettingsState| state.get(table).into_iter().flatten().any(same);
         has(&before) && !has(&after)
@@ -2297,15 +2306,21 @@ pub async fn check_held(
         };
         let service = || {
             let actions = one.definition.actions();
-            let mut called = actions.filter(|(.., action)| action.leaves_to().is_some());
+            let mut called = actions.filter(|(.., action)| action.served_by().is_some());
             called.any(|(.., action)| {
-                gone("services.services", &|row| {
+                let (table, name_of): (_, fn(&str, &str) -> String) = match action.computes() {
+                    true => ("services.rust_services", crm_services::rust_name_of),
+                    false => ("services.services", crm_services::name_of),
+                };
+                gone(table, &|row| {
                     let (module, key) = (row["module"].as_str(), row["key"].as_str());
-                    let name = module.zip(key).map(|(a, b)| crm_services::name_of(a, b));
+                    let name = module.zip(key).map(|(a, b)| name_of(a, b));
                     name.as_ref() == Some(&action.service)
                 })
             })
         };
+        // Another version of it does not take or give the same any more.
+        let given = || was.suit(&one.definition) && !is.suit(&one.definition);
         let automation = || {
             let mut started = one
                 .definition
@@ -2321,6 +2336,7 @@ pub async fn check_held(
         };
         object
             || automation()
+            || given()
             || guard()
             || event()
             || sent()

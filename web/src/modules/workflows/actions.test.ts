@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
+import type { ServiceOffer } from "../../api/types/ServiceOffer.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import {
   actionText,
@@ -7,6 +8,7 @@ import {
   CREATE,
   insertablesOf,
   isOutside,
+  isRust,
   isMissing,
   madeText,
   linksOf,
@@ -14,6 +16,7 @@ import {
   maybeNobody,
   placesAt,
   readsPerson,
+  resultPlace,
   sourceKey,
   sourcesOf,
   suits,
@@ -322,4 +325,18 @@ describe("someone of a team", () => {
     expect(withGuardIn(cases, 0, "running")).toEqual({ ...cases, cases: [{ guard: "running", text: [] }] });
     expect(withGuardIn(undefined, 0, "running")).toBeNull();
   });
+});
+
+it("lets what a service in Rust gives be used by what comes after it", () => {
+  const PRICE = "m_support.rust:price";
+  expect([isRust(PRICE), isOutside(PRICE)]).toEqual([true, false]);
+  const offer = {
+    name: PRICE,
+    labels: { fr: "Calculer un prix" },
+    results: [field("total", { labels: { fr: "Prix total" }, type: "number" })],
+  } as unknown as ServiceOffer;
+  const price: DraftAction = { ...create(1, "account"), key: "price", service: PRICE };
+  const given = resultPlace(price, [offer], (name) => `${name}, avant`);
+  expect(given).toMatchObject({ key: "result.price", label: "Calculer un prix, avant" });
+  expect(resultPlace(create(2, "account"), [offer], String)).toBeNull();
 });

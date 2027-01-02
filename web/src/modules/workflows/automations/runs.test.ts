@@ -14,6 +14,7 @@ const passage: AutomationPassage = {
   field: null,
   made: null,
   sent: null,
+  computed: null,
   launched: null,
   kept: null,
   chosen: null,

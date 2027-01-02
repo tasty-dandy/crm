@@ -22,6 +22,9 @@
 //!   Here, a table whose new rows it fills in (`fills`); elsewhere, a form that says
 //!   that it needs it.
 //!
+//! It also proposes services written in Rust, from the registries of packages that the CRM
+//! allows: see `rust`. They only compute, in the transaction of whoever calls.
+//!
 //! No transaction is ever open while a site is waited for.
 
 mod addresses;
@@ -38,6 +41,7 @@ mod objects;
 mod reason;
 mod records;
 mod routes;
+mod rust;
 mod scripts;
 mod sending;
 mod store;
@@ -50,12 +54,14 @@ use crm_kernel::culture::Labels;
 use crm_kernel::deeds::Deed;
 use crm_kernel::elements::{self, Detail, Element, Kind, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::registries;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
     Code, Context, Db, Migration, Module, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use crm_schemas::Table;
+use rust::RUST_SERVICES;
 use serde_json::{Map, Value};
 
 pub use base::{
@@ -66,6 +72,11 @@ pub use lasting::{Asks, time as wait_of};
 pub use model::{Found, Service, name_of};
 pub use reason::Reason;
 pub use records::{Giving, Reading, check as check_read};
+pub use rust::{
+    INPUT as RUST_INPUT, INPUT_CHOICE as RUST_INPUT_CHOICE, OUTPUT as RUST_OUTPUT, RUST,
+    RustContent, RustKind, RustService, is_rust, name_of as rust_name_of,
+    store::{all as rust_services, kept as rust_kept, named as rust_named},
+};
 pub use sending::EVENT;
 pub use store::{all, check_reach, kept, named, out_of_reach, relies};
 
@@ -124,6 +135,10 @@ impl Module for Services {
                 version: 6,
                 sql: include_str!("../migrations/0006_addresses.sql"),
             },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_rust.sql"),
+            },
         ]
     }
 
@@ -141,6 +156,9 @@ impl Module for Services {
                 SettingsTable::new(SERVICES)
                     .named_by(&["module", "key"])
                     .in_modules(|all| crm_schemas::rows_told(all, SERVICES, "module")),
+                SettingsTable::new(RUST_SERVICES)
+                    .named_by(&["module", "key"])
+                    .in_modules(|all| crm_schemas::rows_told(all, RUST_SERVICES, "module")),
                 SettingsTable::new(FILLS)
                     .named_by(&["target"])
                     .in_modules(fills::in_modules),
@@ -159,7 +177,7 @@ impl Module for Services {
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {
         let text =
             |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or_default().to_owned();
-        for table in [CONTRACTS, SERVICES] {
+        for table in [CONTRACTS, SERVICES, RUST_SERVICES] {
             if let Some(rows) = state.get_mut(table) {
                 rows.retain(|row| !whole.is_module(&text(row, "module")));
             }
@@ -174,6 +192,7 @@ impl Module for Services {
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(async {
             let mut unsound = store::unsound(tx).await?;
+            unsound.extend(rust::store::unsound(tx).await?);
             unsound.extend(fills::unsound(tx, self.tables).await?);
             Ok(unsound)
         })
@@ -182,7 +201,15 @@ impl Module for Services {
     fn check_settings(&self, settings: &SettingsState, _: &[Block]) -> Result<()> {
         contracts::check_settings(settings)?;
         store::check_settings(settings)?;
+        rust::store::check_settings(settings)?;
         fills::check_settings(settings)
+    }
+
+    fn packages<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+    ) -> BoxFuture<'a, Result<Vec<registries::PackageUse>>> {
+        Box::pin(rust::store::packages(tx))
     }
 
     fn code(&self, settings: &SettingsState) -> Result<Vec<Code>> {
@@ -218,6 +245,8 @@ impl Module for Services {
             };
             let mut all = elements::rows(tx, Kind::Contract, CONTRACTS, contract).await?;
             all.extend(elements::rows(tx, Kind::Service, SERVICES, elements::IN_A_MODULE).await?);
+            let in_rust = elements::rows(tx, Kind::Service, RUST_SERVICES, elements::IN_A_MODULE);
+            all.extend(in_rust.await?);
             all.extend(elements::rows(tx, Kind::ServiceCategory, CATEGORIES, category).await?);
             Ok(all)
         })

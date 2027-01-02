@@ -16,6 +16,7 @@ use super::running::Launched;
 use crate::acting::Made;
 use crate::does;
 use crate::following::{ADVANCING, By, seen};
+use crate::results::Computed;
 use crate::sending::EventSent;
 use crate::turns::Chosen;
 
@@ -97,6 +98,9 @@ struct Passage {
     /// How someone of a team was chosen for its fields, or why nobody was.
     #[sqlx(json(nullable))]
     chosen: Option<Vec<Chosen>>,
+    /// The service written in Rust that it called, and its version.
+    #[sqlx(json(nullable))]
+    computed: Option<Computed>,
     /// Nothing really left.
     example: bool,
 }
@@ -129,7 +133,7 @@ pub async fn of_record(tx: &mut TenantTx, object: &str, record: Uuid, ended: u32
     let ids: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
     let passages: Vec<Passage> = sqlx::query_as(
         "SELECT id, run_id, service, turn, asked_at, due_at, ended_at, outcome, reason, field,
-                made, sent, launched, kept, chosen, example
+                made, sent, launched, kept, chosen, computed, example
          FROM workflows.passages WHERE run_id = ANY ($1) ORDER BY rank",
     )
     .bind(&ids)

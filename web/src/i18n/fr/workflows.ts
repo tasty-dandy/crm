@@ -636,6 +636,7 @@ export default {
     because: (event: string) => `Tout seul, à cause de : ${event}`,
     /** Of this event. */
     sentBy: (workflow: string, step: string) => `Déclenché par le workflow « ${workflow} », à l'étape « ${step} »`,
+    computed: (service: string, version: string) => `« ${service} » a calculé (version ${version})`,
     sent: (event: string) => `A déclenché « ${event} »`,
     button: (button: string) => `Bouton « ${button} »`,
     forced: (workflow: string, from: string, to: string) => `a forcé « ${workflow} » : ${from} → ${to}`,

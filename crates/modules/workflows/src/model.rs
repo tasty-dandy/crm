@@ -202,10 +202,10 @@ pub struct Spot<'a> {
     pub rank: usize,
 }
 
-/// Another action whose record is asked for.
+/// Another action whose record, or result, is asked for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Maker<'a> {
-    /// With the type of the records that it makes.
+    /// With the type of the records that it makes, or the service that gives the result.
     Before(&'a str),
     /// It may be done before, but this one never is after it.
     After,
@@ -220,7 +220,18 @@ impl Action {
     /// Key of the module that has its service, if this is an outside one: it is called
     /// last, once the passage is saved.
     pub fn leaves_to(&self) -> Option<&str> {
+        self.served_by().filter(|_| !self.computes())
+    }
+
+    /// Key of the module that has its service, outside or written in Rust.
+    pub fn served_by(&self) -> Option<&str> {
         crm_schemas::module_of(&self.service)
+    }
+
+    /// Whether its service is written in Rust: what it gives is for the actions that come
+    /// after. See [`crate::results`].
+    pub fn computes(&self) -> bool {
+        crm_services::is_rust(&self.service)
     }
 
     /// The type of record that it adds.
@@ -861,18 +872,34 @@ impl Definition {
         let mut actions = self.actions();
         let (_, there, action) = actions.find(|(_, _, action)| action.key == key)?;
         let object = action.makes()?;
-        let before = if there.step.key == spot.step.key {
-            let when = |one: &Spot<'_>| (one.moment, one.step.turn(one.moment, one.rank));
-            when(&there) < when(&spot)
-        } else {
-            self.reached_from(there.step.next().collect())
-                .contains(spot.step.key.as_str())
-        };
-        Some(if before {
-            Maker::Before(object)
-        } else {
-            Maker::After
+        Some(match self.is_before(&there, &spot) {
+            true => Maker::Before(object),
+            false => Maker::After,
         })
+    }
+
+    /// The same for what a service written in Rust gives, with the name of this one. `None` if
+    /// it gives nothing that is known there: a record that leaves a step takes none of it along,
+    /// unless everything is remembered.
+    pub fn computer(&self, key: &str, spot: Spot<'_>) -> Option<Maker<'_>> {
+        let mut actions = self.actions();
+        let (_, there, action) = actions.find(|(_, _, action)| action.key == key)?;
+        if !action.computes() || (there.step.key != spot.step.key && !self.remembers) {
+            return None;
+        }
+        Some(match self.is_before(&there, &spot) {
+            true => Maker::Before(&action.service),
+            false => Maker::After,
+        })
+    }
+
+    fn is_before(&self, there: &Spot<'_>, spot: &Spot<'_>) -> bool {
+        if there.step.key == spot.step.key {
+            let when = |one: &Spot<'_>| (one.moment, one.step.turn(one.moment, one.rank));
+            return when(there) < when(spot);
+        }
+        let reached = self.reached_from(there.step.next().collect());
+        reached.contains(spot.step.key.as_str())
     }
 
     /// The events that can have the actions of a spot done.

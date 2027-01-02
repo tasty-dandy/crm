@@ -613,6 +613,7 @@ const workflows: Texts["workflows"] = {
     because: (event) => `Von selbst, wegen: ${event}`,
     /** Of this event. */
     sentBy: (workflow, step) => `Ausgelöst vom Workflow „${workflow}“ beim Schritt „${step}“`,
+    computed: (service, version) => `„${service}“ hat gerechnet (Version ${version})`,
     sent: (event) => `Hat „${event}“ ausgelöst`,
     button: (button) => `Schaltfläche „${button}“`,
     forced: (workflow, from, to) => `hat „${workflow}“ erzwungen: ${from} → ${to}`,

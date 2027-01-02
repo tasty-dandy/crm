@@ -300,6 +300,7 @@ async fn tell(
         sent_events: None,
         kept: None,
         chosen: None,
+        computed: None,
         dropped: 0,
     };
     sqlx::query("UPDATE workflows.instances SET late_at = $2, last = $3 WHERE id = $1")

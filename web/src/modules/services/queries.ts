@@ -19,7 +19,9 @@ export const fillAddress = (target: string) => `${SERVICES}/fills/${encodeURICom
 /** Full name of a service, as what uses it has it. */
 export const fullName = ({ module, key }: Pick<Service, "module" | "key">) => `m_${module}:${key}`;
 
-/** Every service that something of this module can call, and who proposes it. */
+/** The same of one in Rust. */
+export const rustName = ({ module, key }: Pick<Service, "module" | "key">) => `m_${module}.rust:${key}`;
+
 /** What a module can call. `module`: `null` for what is ready in every one. */
 export function useOffers(module: string | null, enabled: boolean) {
   const { tenant, api } = useTenant();

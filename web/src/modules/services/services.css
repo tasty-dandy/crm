@@ -99,3 +99,10 @@
   display: block;
   font-weight: 400;
 }
+
+/* What another version changes, one under the other. */
+.rust-changes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

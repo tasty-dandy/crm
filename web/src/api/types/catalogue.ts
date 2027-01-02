@@ -67,7 +67,9 @@ export const WRITABLE = {
       "postal_code",
       "city",
       "country",
-      "is_primary"
+      "is_primary",
+      "latitude",
+      "longitude"
     ],
     "keys": [
       "kind",
@@ -256,6 +258,13 @@ export const TABLES = {
         "es": "País",
         "fr": "Pays",
         "it": "Paese"
+      },
+      "is_position_outdated": {
+        "de": "Position zu prüfen",
+        "en": "Position to review",
+        "es": "Posición por revisar",
+        "fr": "Position à revoir",
+        "it": "Posizione da rivedere"
       },
       "is_primary": {
         "de": "Hauptadresse",

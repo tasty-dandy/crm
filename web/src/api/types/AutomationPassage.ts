@@ -2,6 +2,7 @@
 import type { Labels } from "./Labels";
 import type { LaunchedAutomation } from "./LaunchedAutomation";
 import type { TeamChoice } from "./TeamChoice";
+import type { WorkflowComputed } from "./WorkflowComputed";
 import type { WorkflowRecord } from "./WorkflowRecord";
 import type { WorkflowSentEvent } from "./WorkflowSentEvent";
 import type { JsonValue } from "./serde_json/JsonValue";
@@ -42,6 +43,10 @@ kept: Labels | null,
  * How someone of a team was chosen for its fields, or why nobody was.
  */
 chosen: Array<TeamChoice> | null, 
+/**
+ * The service written in Rust that it called, and its version.
+ */
+computed: WorkflowComputed | null, 
 /**
  * Nothing really left.
  */

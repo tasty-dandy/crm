@@ -777,6 +777,18 @@ export const reasons: ReasonTexts = {
   },
   service_method_gone: ({ method }) => `Il contratto non ha più il metodo «${method}». Nulla è stato inviato.`,
   service_too_many_calls: "Troppe chiamate a servizi in poco tempo. Attenda un minuto.",
+  rust_refused: ({ message }) => `«${named(message)}»`,
+  rust_crashed: "Il servizio si è fermato durante il calcolo. Non è stato salvato nulla.",
+  rust_too_long: ({ seconds }) => `Il servizio ha superato ${number(seconds)} secondi: è stato fermato.`,
+  rust_too_much_memory: ({ mebibytes }) => `Il servizio ha superato ${number(mebibytes)} MB di memoria: è stato fermato.`,
+  rust_answer_wrong: ({ field }) =>
+    field ? `Il servizio non ha restituito «${named(field)}» come annunciato. Avvisi il suo sviluppatore.` : "Il servizio non ha risposto come annunciato. Avvisi il suo sviluppatore.",
+  rust_values_too_big: "I valori dati al servizio sono troppo lunghi.",
+  rust_file_missing: "Il file di questo servizio manca in questo CRM. Scelga di nuovo la sua versione per riprenderlo.",
+  rust_file_asks: ({ what }) => `Questo file chiede di uscire dalla sua scatola (${what.join(", ")}). Un servizio del CRM si limita a calcolare.`,
+  rust_service_to_choose: ({ services }) => `Questo pacchetto contiene più servizi: ${services.join(", ")}. Ne scelga uno.`,
+  rust_service_gone: ({ service }) => `Questa versione non ha più il servizio «${service}».`,
+  rust_change_used: ({ used_by }) => `Questa versione toglie ciò che è usato da ${uses(used_by)}. Lo tolga prima da lì.`,
 
   automation_key_taken: ({ key, name }) =>
     `La chiave «${key}» è già quella dell'automatismo «${named(name)}» di questo modulo.`,
@@ -861,6 +873,7 @@ export const reasons: ReasonTexts = {
   latest_version: "Questa scheda segue già l'ultima versione.",
   followed_archived: "Questa scheda è archiviata: non avanza più. La ripristini prima.",
   action_key_taken: ({ key }) => `La chiave «${key}» è già quella di un'altra azione.`,
+  service_changed_since: ({ name }) => `«${named(name)}» non va più bene per un servizio in Rust che chiama: manca un valore, o legge un risultato che il servizio non restituisce più.`,
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `Questo valore viene dall'azione ${rank} ${where}, che si esegue dopo questa. La metta prima.`;

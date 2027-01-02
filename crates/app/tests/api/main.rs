@@ -115,6 +115,7 @@ mod removal;
 mod reports;
 mod retention;
 mod row_specializations;
+mod rust_services;
 mod schemas;
 mod script_records;
 mod scripts;

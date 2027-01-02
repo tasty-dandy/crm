@@ -159,7 +159,9 @@ pub async fn compose(
             }
             Some(Origin::Field(place, key)) => (place, key),
         };
-        let later = ["made.", "event.", "origin.", "started.", "arrived."];
+        let later = [
+            "made.", "result.", "event.", "origin.", "started.", "arrived.",
+        ];
         if place == PERSON || later.iter().any(|start| place.starts_with(start)) {
             pieces.push(unknown(Why::Later));
             continue;

@@ -23,7 +23,7 @@ use self::client::Client;
 use crate::culture::Labels;
 use crate::outside::Http;
 use crate::services::{Caller, Secret};
-use crate::{Context, Db, Error, Permission, Reason, Result};
+use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 
 pub use self::address::is_newer;
 pub(crate) use self::routes::routes;
@@ -74,6 +74,12 @@ struct Kept {
 pub async fn all(db: &Db) -> Result<Vec<Registry>> {
     let query = "SELECT name, address FROM system.registries ORDER BY lower(name)";
     Ok(sqlx::query_as(query).fetch_all(db.system()).await?)
+}
+
+/// The same, for whoever works in a company.
+pub async fn all_for(tx: &TenantTx) -> Result<Vec<Registry>> {
+    let query = "SELECT name, address FROM system.registries ORDER BY lower(name)";
+    Ok(sqlx::query_as(query).fetch_all(&tx.system).await?)
 }
 
 /// Its address, and what opens it.
@@ -211,6 +217,21 @@ pub async fn kept(db: &Db, digest: &str) -> Result<Option<Vec<u8>>> {
     let query = "SELECT content FROM system.service_files WHERE digest = $1";
     let found = sqlx::query_scalar(query).bind(digest);
     Ok(found.fetch_optional(db.system()).await?)
+}
+
+/// The same, for whoever works in a company.
+pub async fn kept_for(tx: &TenantTx, digest: &str) -> Result<Option<Vec<u8>>> {
+    let query = "SELECT content FROM system.service_files WHERE digest = $1";
+    let found = sqlx::query_scalar(query).bind(digest);
+    Ok(found.fetch_optional(&tx.system).await?)
+}
+
+/// Those of these files that are not here: their settings came from another CRM.
+pub async fn missing(tx: &TenantTx, digests: &[String]) -> Result<Vec<String>> {
+    let query = "SELECT one FROM unnest($1::text[]) one
+         WHERE NOT EXISTS (SELECT FROM system.service_files WHERE digest = one)";
+    let found = sqlx::query_scalar(query).bind(digests);
+    Ok(found.fetch_all(&tx.system).await?)
 }
 
 /// A service that a company has from a registry, for whoever administers the CRM.

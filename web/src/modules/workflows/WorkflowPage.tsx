@@ -1174,6 +1174,7 @@ function Editing({
             allEvents,
             data.objects,
             person.data,
+            offers.data,
           )}
           warning={
             readsPerson(action.values) && maybeNobody(draft, step, moment) ? texts.nobody : null

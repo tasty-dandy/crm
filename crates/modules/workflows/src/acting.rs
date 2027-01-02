@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use chrono::{DateTime, Days, NaiveDate, TimeDelta, Utc};
-use crm_guards::Catalogue;
+use crm_guards::{Catalogue, Information};
 use crm_kernel::culture::Labels;
 use crm_kernel::events::{self, Sent};
 use crm_kernel::records::{EXTENDED, RecordType};
@@ -34,6 +34,7 @@ use crate::objects::{RECORDS_FOUND, RECORDS_MADE};
 use crate::origin::Known;
 use crate::person;
 use crate::reason::Failed;
+use crate::results::{self, Computed, RESULT, Results};
 use crate::sending::{self, EventSent, Sender};
 use crate::sources::{At, Place, RECORD, information, place};
 use crate::turns::{self, Chosen};
@@ -104,9 +105,16 @@ impl Made {
 /// By key of the action: the last record that each one added.
 pub type AllMade = BTreeMap<String, Uuid>;
 
-/// What an action is given its values with: the records made so far, and the name of the
+/// What the actions that were done before left to this one.
+#[derive(Clone, Copy)]
+pub struct Before<'a> {
+    pub made: &'a AllMade,
+    pub results: &'a Results,
+}
+
+/// What an action is given its values with: what the others did so far, and the name of the
 /// service outside the CRM that will have them, if it is one.
-type Giving<'a> = (&'a AllMade, Option<&'a Labels>);
+type Giving<'a> = (Before<'a>, Option<&'a Labels>);
 
 /// A record that goes to another step, or starts.
 pub struct Going<'a> {
@@ -147,6 +155,9 @@ pub async fn act(
     made: &mut AllMade,
 ) -> Result<()> {
     if moved.actions.is_empty() {
+        if going.from.is_some() {
+            results::forget(tx, going.instance).await?;
+        }
         return Ok(());
     }
     let asking = events::react(tx, ADVANCING, going.instance).await?;
@@ -170,10 +181,26 @@ impl Going<'_> {
         actions.sort_by_key(|(.., action)| action.leaves_to().is_some());
         let (mut added, mut sent_events, mut calls) = (Vec::new(), Vec::new(), Vec::new());
         let (mut kept, mut told, mut chosen) = (Vec::new(), Vec::new(), Vec::new());
+        let mut computed = Vec::new();
+        let is_about = |(.., action): &(_, _, _, &Action)| {
+            action.computes() || action.sources().any(|(place, _)| place.starts_with(RESULT))
+        };
+        let computes = actions.iter().any(is_about);
+        // Those of the step where the record was, until one of the next step is done.
+        let mut results = match (computes, self.from) {
+            (true, Some(_)) => results::of(tx, self.instance).await?,
+            _ => Results::new(),
+        };
+        let mut is_there = self.from.is_none();
         for (step, moment, rank, action) in actions {
+            if moment == Moment::Enter && !is_there {
+                results.clear();
+                is_there = true;
+            }
             if !self.meets(tx, action.guard.as_deref()).await? {
                 // What it made another time is not from now.
                 made.remove(&action.key);
+                results.remove(&action.key);
                 continue;
             }
             let mut context = Doing {
@@ -185,7 +212,11 @@ impl Going<'_> {
                 fields: Vec::new(),
                 chosen: Vec::new(),
             };
-            let done = self.one(tx, &mut context, made).await;
+            let before = Before {
+                made,
+                results: &results,
+            };
+            let done = self.one(tx, &mut context, before).await;
             chosen.append(&mut context.chosen);
             match done {
                 Ok(Done::Here | Done::Launched(_)) => {}
@@ -195,6 +226,10 @@ impl Going<'_> {
                     told.extend(seen);
                 }
                 Ok(Done::Kept(field)) => kept.push(field),
+                Ok(Done::Computed(what, values)) => {
+                    results.insert(action.key.clone(), values);
+                    computed.push(what);
+                }
                 Ok(Done::Wait(_)) => {
                     return Err(Error::Internal("a step does not wait".to_owned()));
                 }
@@ -216,6 +251,26 @@ impl Going<'_> {
             settling.check(told)?;
         }
         calling::ask(tx, self, calls).await?;
+        let stays = (moved.actions.iter()).any(|(moment, _)| *moment == Moment::During);
+        if !is_there && !stays {
+            // Nothing of a step is for the next one.
+            results.clear();
+        }
+        if computes {
+            results::keep(tx, self.instance, self.to, results).await?;
+        } else if self.from.is_some() && !stays {
+            results::forget(tx, self.instance).await?;
+        }
+        if !computed.is_empty() {
+            sqlx::query(
+                "UPDATE workflows.instances
+                 SET last = last || jsonb_build_object('computed', $2::jsonb) WHERE id = $1",
+            )
+            .bind(self.instance)
+            .bind(Json(&computed))
+            .execute(tx.conn())
+            .await?;
+        }
         if !kept.is_empty() {
             sqlx::query(
                 "UPDATE workflows.instances
@@ -291,7 +346,7 @@ impl Going<'_> {
         &self,
         tx: &mut TenantTx,
         doing: &mut Doing<'_>,
-        made: &AllMade,
+        before: Before<'_>,
     ) -> Result<Done> {
         let action = doing.action;
         let service = crm_services::find(tx, &action.service).await?;
@@ -338,7 +393,7 @@ impl Going<'_> {
                 continue;
             }
             let spot = (doing.step, doing.moment);
-            let value = self.value(tx, spot, fill, (made, out.as_ref())).await?;
+            let value = self.value(tx, spot, fill, (before, out.as_ref())).await?;
             if value.is_none() && action.changes() && person::is_read(fill) {
                 let kept = self.keep(tx, action, &values, Reason::NobodyThere).await;
                 return kept.map(Done::Kept);
@@ -393,8 +448,16 @@ impl Going<'_> {
             }
             return Ok(Done::Made(Box::new(made), told));
         }
+        let computed = call.computes().map(|service| Computed {
+            service: service.labels.clone(),
+            version: service.definition.version.clone(),
+        });
         let found = call.run(tx).await?;
         let found = found.into_iter().next().unwrap_or_default();
+        if let Some(computed) = computed {
+            let values = doing.service.as_ref().map(|service| service.given(found));
+            return Ok(Done::Computed(computed, values.unwrap_or_default()));
+        }
         if let Some(event) = sending::sent(tx, action, &found).await? {
             return Ok(Done::Sent(event));
         }
@@ -472,7 +535,7 @@ impl Going<'_> {
                 day.map(|day| day.to_string().into())
             }
             Fill::Link { source } => {
-                let there = match self.there(tx, source, made.0).await? {
+                let there = match self.there(tx, source, made.0.made).await? {
                     // Nothing can lead to an archived record, and whoever set this could
                     // not know that the one of the click would be.
                     Some((object, id)) if self.is_gone(tx, source, &object, id).await? => None,
@@ -522,7 +585,7 @@ impl Going<'_> {
         tx: &mut TenantTx,
         place: &'a str,
         key: &str,
-        (made, out): Giving<'_>,
+        (before, out): Giving<'_>,
     ) -> Result<Option<(Value, Place<'a>, bool)>> {
         let Some(found) = self.place(place) else {
             return Ok(None);
@@ -540,6 +603,10 @@ impl Going<'_> {
             });
             return Ok(value.map(|value| (value, found, false)));
         }
+        if let At::Result(action) = found.at {
+            let value = before.results.get(action).and_then(|one| one.get(key));
+            return Ok(value.map(|value| (value.clone(), found, false)));
+        }
         if let At::Person = found.at {
             let value = match self.person {
                 Some(person) => person::told(tx, person, key).await?,
@@ -547,7 +614,7 @@ impl Going<'_> {
             };
             return Ok(value.map(|value| (value, found, false)));
         }
-        let Some((object, id)) = self.there(tx, place, made).await? else {
+        let Some((object, id)) = self.there(tx, place, before.made).await? else {
             return Ok(None);
         };
         let Some(row) = self.read(tx, &object, id).await? else {
@@ -603,11 +670,22 @@ impl Going<'_> {
                 }
                 Some(Origin::Field(place, key)) => {
                     let told = self.told(tx, place, key, made).await?;
-                    let told = told.and_then(|(value, place, _)| {
-                        Some((value, information(self.catalogue, &place, key)?))
-                    });
                     match told {
-                        Some((value, field)) => writer.value(tx, &value, field, hole.look).await?,
+                        Some((value, place, _)) => match place.at {
+                            At::Result(_) => {
+                                let field = self.given(tx, place.object, key).await?;
+                                match field {
+                                    Some(field) => {
+                                        writer.value(tx, &value, &field, hole.look).await?
+                                    }
+                                    None => None,
+                                }
+                            }
+                            _ => match information(self.catalogue, &place, key) {
+                                Some(field) => writer.value(tx, &value, field, hole.look).await?,
+                                None => None,
+                            },
+                        },
                         None => None,
                     }
                 }
@@ -615,6 +693,21 @@ impl Going<'_> {
             pieces.push(Writer::piece(hole, value));
         }
         Ok(composing::whole(pieces).map(Value::from))
+    }
+
+    /// What a service written in Rust tells of something that it gives.
+    async fn given(
+        &self,
+        tx: &mut TenantTx,
+        service: &str,
+        key: &str,
+    ) -> Result<Option<Information>> {
+        let Some(service) = crm_services::rust_named(tx, service).await? else {
+            return Ok(None);
+        };
+        let fields = service.definition.content.results();
+        let field = fields.iter().find(|field| field.key == key);
+        Ok(field.and_then(results::information))
     }
 
     /// The type and the id of the record of a place, if there is one now.
@@ -644,7 +737,7 @@ impl Going<'_> {
                 let from = self.sent.and_then(|sent| sent.record.as_ref());
                 from.filter(|(from, _)| from == object).map(|(_, id)| *id)
             }
-            At::Started(_) | At::Arrived(_) | At::Person => None,
+            At::Result(_) | At::Started(_) | At::Arrived(_) | At::Person => None,
         };
         Ok(id.map(|id| (found.object.to_owned(), id)))
     }
@@ -717,6 +810,8 @@ pub enum Done {
     Made(Box<Made>, Option<ToSettle>),
     Sent(EventSent),
     Launched(Launched),
+    /// What a service written in Rust gave, by key.
+    Computed(Computed, Inputs),
     /// Nobody makes the passage: the field with this name stays as it was.
     Kept(Labels),
     /// Nothing more until this time is over.

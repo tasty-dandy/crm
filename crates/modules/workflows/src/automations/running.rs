@@ -20,6 +20,7 @@ use crm_kernel::events::{self, Due, EventType};
 use crm_kernel::merging::Merge;
 use crm_kernel::people::Person;
 use crm_kernel::{Error, Result, TenantTx};
+use crm_services::Inputs;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::AssertSqlSafe;
@@ -30,12 +31,13 @@ use uuid::Uuid;
 use super::engine::{self, Taken};
 use super::model::{Automation as Definition, Outcome};
 use super::store::{self, Automation};
-use crate::acting::{AllMade, Doing, Done, Going, Made, Named, refused};
+use crate::acting::{AllMade, Before, Doing, Done, Going, Made, Named, refused};
 use crate::drawing::Places;
 use crate::following::{ADVANCING, By, Cause, is_archived, now, point, rounds, seen};
 use crate::model::Moment;
 use crate::objects::{RUN_ENDED, RUN_FAILED, RUN_FOUND, RUN_MADE, RUN_STARTED, RUN_STOPPED};
 use crate::origin;
+use crate::results::{Computed, Results};
 use crate::sending::{EventSent, Sender};
 use crate::store::{Held, Workflow};
 use crate::turns::Chosen;
@@ -300,6 +302,8 @@ struct Run {
     made: AllMade,
     #[sqlx(json)]
     taken: Taken,
+    #[sqlx(json)]
+    results: Results,
     module: String,
     #[sqlx(json)]
     definition: Definition,
@@ -310,7 +314,8 @@ impl Run {
         Ok(sqlx::query_as(
             "SELECT r.id, r.object, r.record_id, r.labels, r.about, r.event_id, r.person_id,
                     r.made,
-                    COALESCE(p.taken, '{}') AS taken, v.module, v.definition
+                    COALESCE(p.taken, '{}') AS taken,
+                    COALESCE(p.results, '{}') AS results, v.module, v.definition
              FROM workflows.runs r JOIN workflows.automation_versions v ON v.id = r.version_id
                  LEFT JOIN workflows.progress p ON p.run_id = r.id
              WHERE r.id = $1",
@@ -380,6 +385,9 @@ pub struct Answer {
     /// Who was chosen in a team, or why nobody was.
     #[serde(skip)]
     pub(super) chosen: Vec<Chosen>,
+    /// The service written in Rust that was called, and what it gave.
+    #[serde(skip)]
+    pub(super) computed: Option<(Computed, Inputs)>,
 }
 
 impl Answer {
@@ -511,8 +519,12 @@ async fn perform(
         fields: Vec::new(),
         chosen: Vec::new(),
     };
+    let before = Before {
+        made: &run.made,
+        results: &run.results,
+    };
     point(tx, "SAVEPOINT performing").await?;
-    let done = going.one(tx, &mut doing, &run.made).await;
+    let done = going.one(tx, &mut doing, before).await;
     if done.is_err() {
         point(tx, "ROLLBACK TO SAVEPOINT performing").await?;
     }
@@ -526,6 +538,7 @@ async fn perform(
         Ok(Done::Made(made, _)) => answer.made = Some(*made),
         Ok(Done::Sent(event)) => answer.sent = Some(event),
         Ok(Done::Kept(field)) => answer.kept = Some(field),
+        Ok(Done::Computed(what, values)) => answer.computed = Some((what, values)),
         Ok(Done::Launched(launched)) => answer.launched = Some(launched),
         Ok(Done::Wait(time)) => {
             wait(tx, run, pending, going.at, time).await?;
@@ -630,7 +643,8 @@ async fn finish(
     sqlx::query(
         "UPDATE workflows.passages
          SET ended_at = now(), outcome = $2, reason = $3, field = $4, made = $5, sent = $6,
-             launched = $7, example = $8, kept = $9, chosen = $10
+             launched = $7, example = $8, kept = $9, chosen = $10,
+             computed = $11
          WHERE id = $1",
     )
     .bind(pending.passage_id)
@@ -643,6 +657,7 @@ async fn finish(
     .bind(answer.example)
     .bind(answer.kept.as_ref().map(Json))
     .bind((!answer.chosen.is_empty()).then_some(Json(&answer.chosen)))
+    .bind(answer.computed.as_ref().map(|(what, _)| Json(what)))
     .execute(tx.conn())
     .await?;
     sqlx::query("DELETE FROM workflows.pending WHERE passage_id = $1")
@@ -650,6 +665,9 @@ async fn finish(
         .execute(tx.conn())
         .await?;
     lead(tx, run, pending, outcome).await?;
+    if let Some((_, values)) = &answer.computed {
+        run.results.insert(pending.key.clone(), values.clone());
+    }
     keep(tx, run).await?;
     if let Some(made) = &answer.made {
         run.made.insert(pending.key.clone(), made.id);
@@ -669,14 +687,15 @@ async fn finish(
     end_if_over(tx, run).await
 }
 
-/// Keeps how many times each way was taken.
+/// Keeps how many times each way was taken, and what the services written in Rust gave.
 async fn keep(tx: &mut TenantTx, run: &Run) -> Result<()> {
     sqlx::query(
-        "INSERT INTO workflows.progress (run_id, taken) VALUES ($1, $2)
-         ON CONFLICT (run_id) DO UPDATE SET taken = EXCLUDED.taken",
+        "INSERT INTO workflows.progress (run_id, taken, results) VALUES ($1, $2, $3)
+         ON CONFLICT (run_id) DO UPDATE SET taken = EXCLUDED.taken, results = EXCLUDED.results",
     )
     .bind(run.id)
     .bind(Json(&run.taken))
+    .bind(Json(&run.results))
     .execute(tx.conn())
     .await?;
     Ok(())

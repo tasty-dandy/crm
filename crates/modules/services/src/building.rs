@@ -31,10 +31,11 @@ use crate::model::{
     ServiceTry, ServiceType, name_of,
 };
 use crate::native::RECORD;
+use crate::rust::{self, RUST_SERVICES, RustService};
 use crate::words::*;
 use crate::{CONTRACTS, Reason, SERVICES, call, categories, records, store};
 
-type Given = Map<String, Value>;
+pub(crate) type Given = Map<String, Value>;
 
 const ADD_A_CONTRACT: &str = "add_contract";
 const ADD_A_SERVICE: &str = "add_service";
@@ -42,7 +43,7 @@ const UPDATE: &str = "update";
 const DELETE: &str = "delete";
 const FIND: &str = "find_methods";
 const READ: &str = "read_method";
-const TRY: &str = "try";
+pub(crate) const TRY: &str = "try";
 const REMOVE: &str = "remove_input";
 
 const KEY: &str = "key";
@@ -64,6 +65,7 @@ const EFFECTS: [(&str, Names); 2] = [("reads", READS), ("changes", CHANGES)];
 enum Of {
     Contract(Stored),
     Service(Service),
+    Rust(Box<RustService>),
 }
 
 /// Nothing for what is neither, nor for what is archived with its module.
@@ -81,6 +83,7 @@ async fn of(tx: &mut TenantTx, element: &Element) -> Result<Option<Of>> {
     Ok(match element.table {
         Some(CONTRACTS) => Some(Of::Contract(contracts::find(tx, element.id).await?)),
         Some(SERVICES) => Some(Of::Service(store::get(tx, element.id).await?)),
+        Some(RUST_SERVICES) => Some(Of::Rust(Box::new(rust::store::get(tx, element.id).await?))),
         _ => None,
     })
 }
@@ -89,7 +92,7 @@ fn told_off(off: Option<&Error>) -> Option<Error> {
     off.map(|off| Error::conflict(off.told()))
 }
 
-fn used(used_by: Vec<Usage>) -> Option<Error> {
+pub(crate) fn used(used_by: Vec<Usage>) -> Option<Error> {
     (!used_by.is_empty()).then(|| Error::conflict(Common::SettingUsed { used_by }))
 }
 
@@ -108,7 +111,9 @@ pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
             deed(ADD_A_CONTRACT, ADD_CONTRACT.into(), lock.as_ref()),
             deed(ADD_A_SERVICE, ADD_SERVICE.into(), lock.as_ref()),
         ];
-        return Ok(all.into_iter().filter(|_| is_open).collect());
+        let in_rust = rust::building::of_module(|key, names| deed(key, names, lock.as_ref()));
+        let all = all.into_iter().chain(in_rust);
+        return Ok(all.filter(|_| is_open).collect());
     }
     let look = |key: &str, names: Names| Deed::new(key, names, None);
     Ok(match own(tx, site).await? {
@@ -123,6 +128,12 @@ pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
                 deed(UPDATE, change, lock.as_ref()),
                 deed(DELETE, delete, lock.as_ref().or(used.as_ref())),
             ]
+        }
+        Some(Of::Rust(one)) => {
+            let with_lock = |key: &str, names: Labels, off: Option<&Error>| {
+                deed(key, names, lock.as_ref().or(off))
+            };
+            rust::building::deeds(tx, &one, with_lock).await?
         }
         Some(Of::Service(one)) => {
             let used = used(uses::of(tx, store::setting(&one.module, &one.key)).await?);
@@ -145,12 +156,12 @@ pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
     })
 }
 
-fn text<'a>(given: &'a Given, name: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(given: &'a Given, name: &str) -> Option<&'a str> {
     let text = given.get(name)?.as_str()?.trim();
     (!text.is_empty()).then_some(text)
 }
 
-fn owned(given: &Given, name: &str) -> Option<String> {
+pub(crate) fn owned(given: &Given, name: &str) -> Option<String> {
     text(given, name).map(str::to_owned)
 }
 
@@ -166,11 +177,15 @@ fn choices(all: &[(&str, Names)]) -> Vec<ParameterChoice> {
         .collect()
 }
 
-fn asked(key: impl Into<String>, names: impl Into<Labels>, kind: ParameterKind) -> Parameter {
+pub(crate) fn asked(
+    key: impl Into<String>,
+    names: impl Into<Labels>,
+    kind: ParameterKind,
+) -> Parameter {
     Parameter::new(key, names, GENERAL, kind)
 }
 
-fn form_of(parameters: Vec<Parameter>, start: Given, version: Option<String>) -> Form {
+pub(crate) fn form_of(parameters: Vec<Parameter>, start: Given, version: Option<String>) -> Form {
     Form {
         groups: crm_schemas::asked_groups(&parameters),
         parameters,
@@ -392,7 +407,7 @@ async fn save_contract(
     })
 }
 
-fn table(columns: Vec<Column>, lines: Vec<Line>) -> Table {
+pub(crate) fn table(columns: Vec<Column>, lines: Vec<Line>) -> Table {
     let total = i64::try_from(lines.len()).unwrap_or(i64::MAX);
     Table {
         object: None,
@@ -401,7 +416,7 @@ fn table(columns: Vec<Column>, lines: Vec<Line>) -> Table {
     }
 }
 
-fn line(id: Option<Uuid>, values: Value) -> Line {
+pub(crate) fn line(id: Option<Uuid>, values: Value) -> Line {
     let values = match values {
         Value::Object(values) => values,
         _ => Given::new(),
@@ -930,12 +945,12 @@ async fn said_of(
 
 // ---- Both
 
-fn came<T: Serialize>(ready: &T) -> Result<Came> {
+pub(crate) fn came<T: Serialize>(ready: &T) -> Result<Came> {
     let ready = (READY.to_owned(), serde_json::to_value(ready)?);
     Ok(Came::Ready(Given::from_iter([ready])))
 }
 
-fn ready<T: serde::de::DeserializeOwned>(values: &Given) -> Result<T> {
+pub(crate) fn ready<T: serde::de::DeserializeOwned>(values: &Given) -> Result<T> {
     let ready = values.get(READY).cloned().unwrap_or_default();
     Ok(serde_json::from_value(ready)?)
 }
@@ -959,12 +974,15 @@ pub async fn form(
                 let parameters = for_service(tx, &draft).await?;
                 ahead(form_of(parameters, draft.start(), None))
             }
-            _ => None,
+            _ => rust::building::form_for_module(tx, key).await?,
         });
     }
     let Some(own) = own(tx, site).await? else {
         return Ok(None);
     };
+    if let Of::Rust(one) = own {
+        return rust::building::form(tx, &one, key).await;
+    }
     let for_good = || confirmed(&[FOR_GOOD.into()]).into_iter().collect();
     Ok(match (own, key) {
         (Of::Contract(stored), UPDATE) => {
@@ -1028,11 +1046,11 @@ pub async fn confirmation(tx: &mut TenantTx, site: &Site, key: &str) -> Result<O
 
 pub async fn ahead(asked: Ahead<'_>) -> Result<Option<Came>> {
     let (key, values) = (asked.key, asked.values);
-    if let Site::Module { key: module, .. } = asked.site {
+    if let Site::Module { id, key: module } = asked.site {
         return Ok(match key {
             ADD_A_CONTRACT => Some(came(&read_new(&asked).await?)?),
             ADD_A_SERVICE => Some(check_service(&asked, Draft::new(module, values)).await?),
-            _ => None,
+            _ => rust::building::ahead_for_module(&asked, *id).await?,
         });
     }
     let mut tx = asked.db.begin(asked.ctx, WRITE).await?;
@@ -1047,6 +1065,7 @@ pub async fn ahead(asked: Ahead<'_>) -> Result<Option<Came>> {
             Some(check_service(&asked, Draft::of(&service)).await?)
         }
         (Some(Of::Service(service)), TRY) => Some(try_service(&asked, service).await?),
+        (Some(Of::Rust(one)), _) => rust::building::ahead(&asked, *one).await?,
         _ => None,
     })
 }
@@ -1068,6 +1087,10 @@ pub async fn build(
                 let draft = Draft::new(module, values);
                 Some(save_service(tx, tables, draft, values).await?)
             }
+            rust::building::ADD_ONE => {
+                crm_schemas::enter_module(tx).await?;
+                Some(rust::building::add(tx, module, values).await?)
+            }
             _ => None,
         });
     }
@@ -1080,6 +1103,9 @@ pub async fn build(
     }
     crm_schemas::enter_module(tx).await?;
     uses::lock(tx).await?;
+    if let Of::Rust(one) = own {
+        return rust::building::build(tx, *one, (key, values)).await;
+    }
     if key == DELETE {
         if let Some(wrong) = check_confirmed(&[FOR_GOOD.into()], values) {
             return Ok(Some(wrong));
@@ -1093,6 +1119,7 @@ pub async fn build(
                 store::delete(tx, service.id).await?;
                 service.id
             }
+            Of::Rust(one) => one.id,
         };
         return Ok(Some(id.into()));
     }
@@ -1120,7 +1147,7 @@ pub async fn built(db: &Db, ctx: &Context, site: &Site, key: &str) -> Result<()>
     }
 }
 
-fn section(key: &str, names: Names, columns: Vec<Column>, lines: Vec<Line>) -> Section {
+pub(crate) fn section(key: &str, names: Names, columns: Vec<Column>, lines: Vec<Line>) -> Section {
     Section {
         key: key.to_owned(),
         names: names.into(),
@@ -1130,13 +1157,13 @@ fn section(key: &str, names: Names, columns: Vec<Column>, lines: Vec<Line>) -> S
     }
 }
 
-fn named(key: &str, all: &[(&str, Names)]) -> Value {
+pub(crate) fn named(key: &str, all: &[(&str, Names)]) -> Value {
     let names = all.iter().find(|(one, _)| *one == key);
     let labels: Labels = names.map(|(_, names)| (*names).into()).unwrap_or_default();
     json!({ "key": key, "labels": labels })
 }
 
-fn users(used_by: Vec<Usage>) -> Section {
+pub(crate) fn users(used_by: Vec<Usage>) -> Section {
     let lines = used_by.into_iter();
     let lines = lines.map(|one| line(Some(one.id), json!({ "name": one.labels })));
     let name = vec![Column::new("name", NAME, Told::Labels)];
@@ -1149,6 +1176,7 @@ pub async fn detail(tx: &mut TenantTx, element: &Element) -> Result<Option<Detai
         None => None,
         Some(Of::Contract(stored)) => Some(of_contract(tx, stored).await?),
         Some(Of::Service(service)) => Some(of_service(tx, service).await?),
+        Some(Of::Rust(one)) => Some(rust::building::detail(tx, *one).await?),
     })
 }
 

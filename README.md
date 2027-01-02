@@ -1248,6 +1248,31 @@ Il sert à trois choses : remplir ce qu'on saisit dans une table (groupe « Remp
 - **`Idempotency-Key`** : un appel que le CRM peut refaire de lui-même (celui d'un workflow) porte cet en-tête, le même à chaque essai, sauf si le service règle déjà le sien. Un site qui le respecte ne fait pas deux fois la même chose.
 - **À portée de son module**, comme les formes : une table, une forme ou un workflow prend les services de son module et de ceux de son « A besoin de ». Un service part, s'archive et revient avec son module.
 
+### Services en Rust
+
+Un service en Rust est un calcul écrit par un développeur avec [`sdk`](sdk/GUIDE.md), publié dans un registre, puis ajouté à un module : « Modules », « Services », puis « Service en Rust ». Les registres permis se règlent dans « Administration ». Son nom est `m_support.rust:price`, et workflows et automatismes l'appellent comme les autres (`crates/modules/services/src/rust/`).
+
+Un module peut donc contenir du code que le serveur exécute, mais seulement ainsi : un fichier WebAssembly, dans une boîte fermée (`crates/sandbox`).
+
+| Appel | Effet |
+|---|---|
+| `GET /api/services/rust`, `GET …/{id}` | Ceux des modules, avec les registres permis et l'action `add`, puis un seul. Demande `schemas.write` |
+| `GET /api/services/rust/versions?registry=&package=` | Les versions d'un paquet, la plus récente d'abord. Demande aussi `schemas.create_modules`, comme les suivants |
+| `GET /api/services/rust/content?registry=&package=&version=` | Ce que le fichier dit de lui-même : ses services, ce qu'ils reçoivent et ce qu'ils rendent |
+| `POST /api/services/rust` | L'ajouter, dans une copie : `module`, `registry`, `package`, `version`, et `service` si le paquet en a plusieurs |
+| `GET /api/services/rust/{id}/newest`, `GET …/changes?version=` | La version sortie depuis, puis ce qu'une autre version change et qui s'en sert |
+| `PUT /api/services/rust/{id}`, `DELETE …` | Changer de version (`version`, et `from`, l'empreinte du fichier actuel), ou le supprimer si rien ne l'utilise |
+| `POST /api/services/rust/{id}/try` | L'essayer avec des valeurs (`inputs`) : le résultat et le temps |
+
+- **Rien ne se saisit** : le nom, ce qu'il reçoit et ce qu'il rend viennent du fichier.
+- **Le CRM garde le fichier** (`system.service_files`), une seule fois pour toutes les entreprises. Une version publiée de nouveau, un registre fermé ou un paquet effacé n'y changent rien. Production, copies et sauvegardes appellent le même fichier, à l'octet près.
+- **Il ne voit que ce qu'on lui donne** : ni réseau, ni fichiers, ni base, ni heure, ni reste d'un autre appel. Avec les mêmes valeurs, il rend la même chose.
+- **Ses limites** : 5 secondes, 64 Mio de mémoire, 20 Mio pour le fichier. S'il les dépasse, s'arrête ou rend autre chose que ce qu'il annonce, l'action échoue avec sa raison, rien n'est enregistré et le CRM continue.
+- **Un refus prévu**, comme « Remise trop grande », s'affiche tel quel sur la fiche.
+- **Il est fait à sa place dans l'étape**, pas à la fin comme un service extérieur. Les actions suivantes de l'étape se servent de ce qu'il rend : `result.{clé de l'action}.fields.{champ}`. L'historique dit le service et sa version.
+- **Une version qui retire ce qu'un workflow ou un automatisme utilise est refusée** (`rust_change_used`), tant qu'il l'utilise.
+- **Un service part, s'archive et revient avec son module.**
+
 ### Workflows
 
 Un workflow est réglé dans un module, sous « Workflows ». Il démarre sur un évènement d'une fiche, puis un autre évènement, ou l'expiration de l'étape, la fait passer d'une étape à la suivante, avec un guard si on veut.

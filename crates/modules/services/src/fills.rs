@@ -19,6 +19,7 @@ use crate::call::{self, Inputs};
 use crate::model::{
     Definition, FillInput, FillView, Filled, Found, Proposal, Service, ServiceFill,
 };
+use crate::rust::{self, RustService};
 use crate::{FILL, FILLS, Reason, SERVICE, addresses, objects, store};
 
 /// In front of the key of a property.
@@ -31,22 +32,45 @@ const PROPERTY: &str = "schema.field";
 pub enum Filler {
     Addresses,
     Outside(Box<Service>),
+    Rust(Box<RustService>),
+}
+
+/// Those that the modules propose.
+struct Own {
+    outside: Vec<Service>,
+    rust: Vec<RustService>,
+}
+
+impl Own {
+    async fn all(tx: &mut TenantTx) -> Result<Self> {
+        Ok(Self {
+            outside: store::all(tx).await?,
+            rust: rust::store::all(tx).await?,
+        })
+    }
 }
 
 impl Filler {
     /// The one with this full name among `services`.
-    fn among(services: &[Service], name: &str) -> Option<Self> {
+    fn among(services: &Own, name: &str) -> Option<Self> {
         if name == addresses::name() {
             return Some(Self::Addresses);
         }
-        let mut services = services.iter();
-        let service = services.find(|service| service.name() == name)?;
+        if rust::is_rust(name) {
+            let service = services.rust.iter().find(|one| one.name() == name)?;
+            return Some(Self::Rust(Box::new(service.clone())));
+        }
+        let service = services.outside.iter().find(|one| one.name() == name)?;
         Some(Self::Outside(Box::new(service.clone())))
     }
 
     async fn named(tx: &mut TenantTx, name: &str) -> Result<Option<Self>> {
         if name == addresses::name() {
             return Ok(Some(Self::Addresses));
+        }
+        if rust::is_rust(name) {
+            let service = rust::store::named(tx, name).await?;
+            return Ok(service.map(|service| Self::Rust(Box::new(service))));
         }
         let service = store::named(tx, name).await?;
         Ok(service.map(|service| Self::Outside(Box::new(service))))
@@ -56,6 +80,7 @@ impl Filler {
         match self {
             Self::Addresses => true,
             Self::Outside(service) => service.definition.suits_a_table(),
+            Self::Rust(service) => service.definition.content.typed().is_some(),
         }
     }
 
@@ -63,6 +88,7 @@ impl Filler {
         match self {
             Self::Addresses => addresses::GIVES.contains(&output),
             Self::Outside(service) => service.definition.gives.iter().any(|one| one == output),
+            Self::Rust(service) => service.definition.content.gives(output),
         }
     }
 
@@ -84,6 +110,12 @@ impl Filler {
                 labels: service.labels,
                 countries: Vec::new(),
             },
+            Self::Rust(service) => FillView {
+                fill,
+                input: service.definition.content.typed()?.labels.clone(),
+                labels: service.labels,
+                countries: Vec::new(),
+            },
         })
     }
 
@@ -98,6 +130,13 @@ impl Filler {
         let service = match self {
             Self::Addresses => return Ok(addresses::search(caller, ctx, text).await?),
             Self::Outside(service) => service,
+            Self::Rust(service) => {
+                let input = service.definition.content.typed().ok_or(Error::NotFound)?;
+                let inputs = Inputs::from_iter([(input.key.clone(), text.trim().into())]);
+                return Ok(vec![
+                    rust::computed(db, ctx, &service.definition, &inputs).await?,
+                ]);
+            }
         };
         let input = service.definition.inputs.first().ok_or(Error::NotFound)?;
         let inputs = Inputs::from_iter([(input.key.clone(), text.trim().into())]);
@@ -118,7 +157,7 @@ async fn all(tx: &mut TenantTx) -> Result<Vec<ServiceFill>> {
 
 /// For everyone: the screens that add something need them.
 pub async fn views(tx: &mut TenantTx) -> Result<Vec<FillView>> {
-    let services = store::all(tx).await?;
+    let services = Own::all(tx).await?;
     let view = |fill: ServiceFill| Filler::among(&services, &fill.service)?.view(fill);
     Ok(all(tx).await?.into_iter().filter_map(view).collect())
 }
@@ -410,12 +449,35 @@ pub async fn relying_on(
     tables: &'static [Table],
     setting: &Setting<'_>,
 ) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | SERVICE | MODULE) {
+    let kinds = [
+        PROPERTY,
+        SERVICE,
+        MODULE,
+        rust::RUST,
+        rust::INPUT,
+        rust::OUTPUT,
+    ];
+    if !kinds.contains(&setting.kind) {
         return Ok(Vec::new());
     }
     let mut fills = all(tx).await?;
     let service = crate::name_of(setting.within, setting.key);
+    let in_rust = rust::name_of(setting.within, setting.key);
+    let typed = match setting.kind {
+        rust::INPUT => rust::store::named(tx, setting.within).await?,
+        _ => None,
+    };
+    let typed = typed
+        .as_ref()
+        .and_then(|one| one.definition.content.typed());
+    let is_typed = typed.is_some_and(|one| one.key == setting.key);
     fills.retain(|fill| match setting.kind {
+        rust::RUST => fill.service == in_rust,
+        rust::INPUT => is_typed && fill.service == setting.within,
+        rust::OUTPUT => {
+            let mut fields = fill.fields.iter();
+            fill.service == setting.within && fields.any(|one| one.output == setting.key)
+        }
         SERVICE => fill.service == service,
         MODULE => store::relies(&fill.target, &fill.service, setting),
         _ => {
@@ -432,7 +494,7 @@ pub async fn unsound(tx: &mut TenantTx, tables: &'static [Table]) -> Result<Vec<
     if fills.is_empty() {
         return Ok(Vec::new());
     }
-    let services = store::all(tx).await?;
+    let services = Own::all(tx).await?;
     let known = crm_schemas::tables(tx, tables).await?;
     fills.retain(|fill| {
         let service = Filler::among(&services, &fill.service);
@@ -471,7 +533,10 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
     if fills.is_empty() {
         return Ok(());
     }
-    let services = store::kept(settings)?;
+    let services = Own {
+        outside: store::kept(settings)?,
+        rust: rust::store::kept(settings)?,
+    };
     let needs = crm_schemas::needs_in(settings)?;
     for fill in fills {
         let service = Filler::among(&services, &fill.service);

@@ -11,7 +11,7 @@ use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{Error, Result, SettingsState, TenantTx, Whole, events};
 use crm_schemas::{BusinessEvent, HEARD, RECORDS, SENT};
-use crm_services::SERVICE;
+use crm_services::{RUST, RUST_INPUT, RUST_INPUT_CHOICE, RUST_OUTPUT, SERVICE};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
@@ -25,6 +25,7 @@ use crate::model::{Action, Awaited, Change, Definition, Records, check_key};
 use crate::objects::{
     INSTANCE, OBJECTS, OVERDUE, WORKFLOW_CREATED, WORKFLOW_DELETED, WORKFLOW_UPDATED,
 };
+use crate::results::{self, InRust};
 use crate::sources::{self, Checks};
 use crate::stays;
 use crate::wrongs::Wrongs;
@@ -395,7 +396,7 @@ fn using(definition: &Definition, module: &str) -> Option<String> {
     action(&of_block, "context.object")
         .or_else(|| action(&|one| named(one.sends()), "context.event"))
         .or_else(|| action(&|one| named(one.starts()), "context.automation"))
-        .or_else(|| action(&|one| one.leaves_to() == Some(module), "service"))
+        .or_else(|| action(&|one| one.served_by() == Some(module), "service"))
         .or_else(records)
         .or_else(follows)
 }
@@ -521,7 +522,7 @@ fn blocks<'a>(
     let services = services.filter_map(|(.., action)| {
         let sent = || action.sends().and_then(crm_schemas::module_of);
         let started = || action.starts().and_then(crm_schemas::module_of);
-        action.leaves_to().or_else(sent).or_else(started)
+        action.served_by().or_else(sent).or_else(started)
     });
     let blocks = objects.map(crm_schemas::block_of);
     blocks.chain(events).chain(services)
@@ -625,10 +626,13 @@ fn usages(found: impl Iterator<Item = Held>) -> Vec<Usage> {
 /// The workflows and the automations that rely on a setting, even if only a version that
 /// something still follows does.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(
-        setting.kind,
-        PROPERTY | GUARD | HEARD | SENT | MODULE | ROLE | TEAM | SERVICE | AUTOMATION
-    ) {
+    let of_rust = [RUST, RUST_INPUT, RUST_INPUT_CHOICE, RUST_OUTPUT].contains(&setting.kind);
+    if !of_rust
+        && !matches!(
+            setting.kind,
+            PROPERTY | GUARD | HEARD | SENT | MODULE | ROLE | TEAM | SERVICE | AUTOMATION
+        )
+    {
         return Ok(Vec::new());
     }
     let workflows = all(tx).await?.into_iter();
@@ -664,6 +668,21 @@ async fn relying_among(
     if setting.kind == SERVICE {
         let service = crm_services::name_of(setting.within, setting.key);
         return Ok(usages(held.into_iter().filter(|held| held.calls(&service))));
+    }
+    let (within, key) = (setting.within, setting.key);
+    let of_rust: Option<fn(&Definition, &str, &str) -> bool> = match setting.kind {
+        RUST => {
+            let service = crm_services::rust_name_of(within, key);
+            return Ok(usages(held.into_iter().filter(|held| held.calls(&service))));
+        }
+        RUST_INPUT => Some(results::uses_input),
+        RUST_INPUT_CHOICE => Some(results::uses_choice),
+        RUST_OUTPUT => Some(results::uses_output),
+        _ => None,
+    };
+    if let Some(uses) = of_rust {
+        let is_used = |held: &Held| uses(&held.definition, within, key);
+        return Ok(usages(held.into_iter().filter(is_used)));
     }
     if setting.kind == ROLE {
         let id: Option<Uuid> = setting.key.parse().ok();
@@ -721,6 +740,7 @@ async fn unsound_among(
         .collect();
     let services = crm_services::all(tx).await?;
     let services: BTreeSet<_> = services.iter().map(crm_services::Service::name).collect();
+    let in_rust = InRust::all(tx).await?;
     let started = automations::as_workflows(tx).await?;
     let started: BTreeSet<_> = started
         .iter()
@@ -759,6 +779,7 @@ async fn unsound_among(
                 let mut asked = button.asks.iter().filter(own);
                 asked.all(|one| has_field(&catalogue, object, &one.field))
             })
+            && in_rust.suit(definition)
             && definition.shared().all(|one| teams.contains(&one.team))
             && sources::objects(definition).all(|name| catalogue.record(name).is_ok())
             && definition.actions().all(|(.., action)| {
@@ -793,6 +814,7 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
     let events = crm_schemas::events_in(settings);
     let services = crm_services::kept(settings)?;
     let services: BTreeSet<_> = services.iter().map(crm_services::Service::name).collect();
+    let in_rust = InRust::kept(settings)?;
     for one in all {
         let Some(needs) = needs.get(&one.module) else {
             return Err(Error::conflict(crm_schemas::Reason::NeededModuleMissing {
@@ -816,6 +838,11 @@ pub fn check_settings(settings: &SettingsState) -> Result<()> {
         let mut actions = one.definition.actions();
         if actions.any(|(.., one)| one.leaves_to().is_some() && !services.contains(&one.service)) {
             return Err(Error::conflict(crm_services::Reason::UnknownService));
+        }
+        if !in_rust.suit(&one.definition) {
+            return Err(Error::conflict(Reason::ServiceChangedSince {
+                name: one.labels,
+            }));
         }
         let mut actions = one.definition.actions();
         if actions.any(|(.., one)| one.starts().is_some_and(|name| !started.contains(name))) {

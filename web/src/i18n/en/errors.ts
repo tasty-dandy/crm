@@ -781,6 +781,18 @@ export const reasons: ReasonTexts = {
   },
   service_method_gone: ({ method }) => `The contract no longer has the method “${method}”. Nothing was sent.`,
   service_too_many_calls: "Too many calls to services in a short time. Wait a minute.",
+  rust_refused: ({ message }) => `“${named(message)}”`,
+  rust_crashed: "The service stopped in the middle of its calculation. Nothing was saved.",
+  rust_too_long: ({ seconds }) => `The service took more than ${number(seconds)} seconds: it was stopped.`,
+  rust_too_much_memory: ({ mebibytes }) => `The service took more than ${number(mebibytes)} MB of memory: it was stopped.`,
+  rust_answer_wrong: ({ field }) =>
+    field ? `The service did not give “${named(field)}” as announced. Tell its developer.` : "The service did not answer as announced. Tell its developer.",
+  rust_values_too_big: "The values given to the service are too long.",
+  rust_file_missing: "The file of this service is missing in this CRM. Choose its version again to get it back.",
+  rust_file_asks: ({ what }) => `This file asks to get out of its box (${what.join(", ")}). A service of the CRM only calculates.`,
+  rust_service_to_choose: ({ services }) => `This package holds several services: ${services.join(", ")}. Choose one.`,
+  rust_service_gone: ({ service }) => `This version no longer has the service “${service}”.`,
+  rust_change_used: ({ used_by }) => `This version removes what is used by ${uses(used_by)}. Remove it from there first.`,
 
   automation_key_taken: ({ key, name }) =>
     `The key “${key}” is already that of the automation “${named(name)}” of this module.`,
@@ -865,6 +877,7 @@ export const reasons: ReasonTexts = {
   latest_version: "This record already follows the latest version.",
   followed_archived: "This record is archived: it no longer moves forward. Restore it first.",
   action_key_taken: ({ key }) => `The key “${key}” is already that of another action.`,
+  service_changed_since: ({ name }) => `“${named(name)}” no longer suits a service in Rust that it calls: a value is missing, or it reads a result that the service no longer gives.`,
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `This value comes from action ${rank} ${where}, which is done after this one. Put it before.`;

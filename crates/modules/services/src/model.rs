@@ -19,7 +19,7 @@ use crate::Reason;
 use crate::native::RECORD;
 use crate::way::Way;
 
-const MAX_KEY: usize = 40;
+pub(crate) const MAX_KEY: usize = 40;
 const MAX_INPUTS: usize = 10;
 
 /// How a service is made. The only one for now.

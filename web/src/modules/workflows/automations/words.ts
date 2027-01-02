@@ -10,7 +10,7 @@ import type { WorkflowEvent } from "../../../api/types/WorkflowEvent.ts";
 import type { WorkflowRelation } from "../../../api/types/WorkflowRelation.ts";
 import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
-import { CREATE, FILL, FOLLOWED, madeText, objectText, personPlace, type Place, SEND, START, WAIT } from "../actions.ts";
+import { CREATE, FILL, FOLLOWED, madeText, objectText, personPlace, type Place, resultPlace, SEND, START, WAIT } from "../actions.ts";
 import type { DraftAction, DraftStart } from "../draft.ts";
 import { originPlaces } from "../origins.ts";
 import type { Sendable } from "../sending.ts";
@@ -49,7 +49,7 @@ export function serviceName({ offers }: Pick<Names, "offers">, service: string):
 
 /** « Service du module Téléphonie ». */
 export function providerText({ offers, modules }: Pick<Names, "offers" | "modules">, service: string) {
-  const by = offers.find(({ name }) => name === service)?.module ?? /^m_(.+):/.exec(service)?.[1];
+  const by = offers.find(({ name }) => name === service)?.module ?? /^m_(.+?)(?:\.rust)?:/.exec(service)?.[1];
   if (!by) return t.automations.byCrm;
   const module = modules.find(({ key }) => key === by);
   return t.automations.byModule(module ? named(module.labels) : by);
@@ -162,8 +162,11 @@ export function placesFor(
     })),
   ];
   names.boxes.forEach((other, rank) => {
+    if (other.key === box.key || !leads(names.boxes, other, box.key)) return;
+    const given = resultPlace(other, names.offers, (name) => t.automations.numbered(rank + 1, name));
+    if (given) places.push(given);
     const made = other.service === CREATE && other.context.object;
-    if (!made || other.key === box.key || !leads(names.boxes, other, box.key)) return;
+    if (!made) return;
     places.push({
       key: `made.${other.key}`,
       object: made,

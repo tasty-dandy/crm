@@ -1,3 +1,4 @@
+use crm_kernel::culture::Labels;
 use crm_kernel::uses::Usage;
 use serde::Serialize;
 use ts_rs::TS;
@@ -109,4 +110,41 @@ pub enum Reason {
     /// Presets and services fill nothing there.
     UnknownFillTarget,
     FieldFilledTwice,
+    /// A service written in Rust answers this instead of a result, as it told it could.
+    RustRefused {
+        message: Labels,
+    },
+    /// It stopped in the middle.
+    RustCrashed,
+    RustTooLong {
+        seconds: u64,
+    },
+    RustTooMuchMemory {
+        mebibytes: usize,
+    },
+    /// It gave back something else than what it tells, for `field` if it is known.
+    RustAnswerWrong {
+        field: Option<Labels>,
+    },
+    /// All the values together are too long for it.
+    RustValuesTooBig,
+    /// The CRM does not have its file: its settings came from elsewhere. Choosing its version
+    /// again brings it.
+    RustFileMissing,
+    /// The file asks for something out of itself: network, files, clock…
+    RustFileAsks {
+        what: Vec<String>,
+    },
+    /// The file holds several services: one has to be chosen among these.
+    RustServiceToChoose {
+        services: Vec<String>,
+    },
+    /// This version does not have the service any more.
+    RustServiceGone {
+        service: String,
+    },
+    /// This version takes away what these use.
+    RustChangeUsed {
+        used_by: Vec<Usage>,
+    },
 }

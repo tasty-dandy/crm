@@ -28,6 +28,7 @@ use crate::following::{
 };
 use crate::model::Definition;
 use crate::objects::MOVED;
+use crate::results;
 use crate::store::{self, Workflow};
 use crate::timing;
 use crate::versions::name_of;
@@ -176,6 +177,7 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
         sent_events: None,
         kept: None,
         chosen: None,
+        computed: None,
         dropped: timing::leave(tx, one.id, one.record_id).await?,
     };
     let version = version_of(tx, &workflow).await?;
@@ -198,6 +200,9 @@ pub async fn change_version(tx: &mut TenantTx, id: Uuid, asked: Move) -> Result<
     .bind(to.key == one.step)
     .execute(tx.conn())
     .await?;
+    if to.key != one.step {
+        results::forget(tx, one.id).await?;
+    }
     // What the former version could not do is not to be tried again.
     Failure::of(&one).clear(tx).await?;
     let followed = timing::Followed {

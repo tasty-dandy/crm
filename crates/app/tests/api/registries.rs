@@ -42,8 +42,6 @@ struct Inside {
     down: bool,
 }
 
-// 28.2 is what publishes files there.
-#[allow(dead_code)]
 impl FakeRegistry {
     pub async fn start() -> Self {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -175,16 +173,21 @@ async fn answer(State(fake): State<FakeRegistry>, request: Request) -> Response 
     missing()
 }
 
-/// The CRM that reads registries of this machine, and its administrator.
-pub async fn administrator(db: &Db, private: bool) -> Client {
+/// The CRM, that reads registries of this machine if they can be private.
+pub fn reading(db: &Db, private: bool) -> Router {
     let config = OidcConfig {
         public_url: "https://crm.example.com".to_owned(),
         secret_key: secret_key(),
         allow_private_network: true,
     };
     let oidc = Oidc::new(config).unwrap();
+    app_with(db, oidc.reading_private_registries(private))
+}
+
+/// The CRM that reads registries of this machine, and its administrator.
+pub async fn administrator(db: &Db, private: bool) -> Client {
     let mut ada = Client {
-        app: app_with(db, oidc.reading_private_registries(private)),
+        app: reading(db, private),
         token: String::new(),
         tenant: None,
     };

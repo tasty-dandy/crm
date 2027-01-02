@@ -97,6 +97,11 @@ pub enum Reason {
     ActionKeyTaken {
         key: String,
     },
+    /// It does not suit the services written in Rust that it calls any more: one of them asks
+    /// for something more, or does not give what it reads.
+    ServiceChangedSince {
+        name: Labels,
+    },
     /// Uses a record that an action makes, but this one is done after it.
     MadeAfter {
         /// The step of the action that makes it, and its rank there, from 1.

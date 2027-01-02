@@ -19,6 +19,7 @@ import { useExternalContract } from "./contracts/queries.ts";
 import { contractChoices, NONE, objectChoices } from "./choices.ts";
 import type { ServiceSettings } from "./draft.ts";
 import { fullName } from "./queries.ts";
+import { RustSteps } from "./rust/RustSteps.tsx";
 
 /** Shown at once: a contract can have hundreds of them. */
 const SHOWN = 100;
@@ -53,9 +54,30 @@ export function NewSteps({
   const [method, setMethod] = useState<string | null>(null);
   const [object, setObject] = useState(NONE);
   const [asked, setAsked] = useState(false);
+  const [type, setType] = useState("open_api");
   usePageTitle(texts.create);
   const chosen = contracts.find((one) => fullName(one) === contract);
   const adding = <LinkButton to={path(newContractPath(module.key, true))}>{t.contracts.create}</LinkButton>;
+  const kinds = (
+    <section className="card stack tight">
+      <h2 id={`${id}-type`}>{texts.steps.type}</h2>
+      <div className="arrange-cards" role="radiogroup" aria-labelledby={`${id}-type`}>
+        {[
+          { key: "open_api", name: "OpenAPI", under: texts.openApi },
+          { key: "rust", name: t.rust.type, under: t.rust.typeHelp },
+        ].map(({ key, name, under }) => (
+          <label key={key}>
+            <input type="radio" name={`${id}-type`} checked={key === type} onChange={() => setType(key)} />
+            <span>
+              <strong>{name}</strong>
+              {under && <small>{under}</small>}
+            </span>
+          </label>
+        ))}
+      </div>
+      <p className="muted">{texts.onlyType}</p>
+    </section>
+  );
   return (
     <Layout
       side={<ModuleSide structure={data.structure} modules={data.modules} module={module.key} />}
@@ -70,6 +92,11 @@ export function NewSteps({
             <div className="row">{lock.action}</div>
           </>
         ) : (
+          kinds
+        )}
+        {lock ? null : type === "rust" ? (
+          <RustSteps module={module} />
+        ) : (
           <form
             noValidate
             className="stack"
@@ -80,21 +107,6 @@ export function NewSteps({
               if (contract && method) onChosen({ contract, method, object: object || null });
             }}
           >
-            <section className="card stack tight">
-              <h2 id={`${id}-type`}>{texts.steps.type}</h2>
-              <div className="arrange-cards" role="radiogroup" aria-labelledby={`${id}-type`}>
-                {[{ key: "open_api", name: "OpenAPI", under: texts.openApi }].map(({ key, name, under }) => (
-                  <label key={key}>
-                    <input type="radio" name={`${id}-type`} defaultChecked />
-                    <span>
-                      <strong>{name}</strong>
-                      {under && <small>{under}</small>}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <p className="muted">{texts.onlyType}</p>
-            </section>
             <section className="card stack tight">
               <h2>{texts.steps.contract}</h2>
               {choices.length > 0 ? (
@@ -152,7 +164,7 @@ export function NewSteps({
             </div>
           </form>
         )}
-        {!lock && choices.length === 0 && <p className="muted">{texts.contractsOf(named(module.labels))}</p>}
+        {!lock && type !== "rust" && choices.length === 0 && <p className="muted">{texts.contractsOf(named(module.labels))}</p>}
       </div>
     </Layout>
   );

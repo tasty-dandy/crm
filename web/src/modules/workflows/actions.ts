@@ -2,6 +2,7 @@
 import type { Labels } from "../../api/types/Labels.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { ServiceField } from "../../api/types/ServiceField.ts";
+import type { ServiceOffer } from "../../api/types/ServiceOffer.ts";
 import type { WidgetObject } from "../../api/types/WidgetObject.ts";
 import type { WorkflowActionName } from "../../api/types/WorkflowActionName.ts";
 import type { WorkflowEvent } from "../../api/types/WorkflowEvent.ts";
@@ -25,8 +26,11 @@ export const START = "crm:start_automation";
 /** The record that follows the workflow, as a source. */
 export const FOLLOWED = "record";
 
+/** Whether a service is written in Rust: what it gives is for the actions that come after. */
+export const isRust = (service: string) => /^m_[^:]+\.rust:/.test(service);
+
 /** Whether a service leaves the CRM: those of the modules do. It is called last. */
-export const isOutside = (service: string) => service.startsWith("m_");
+export const isOutside = (service: string) => service.startsWith("m_") && !isRust(service);
 
 /** A new call of a service, on the record that follows the workflow unless it makes one. */
 export function called(service: string, object: string): Pick<DraftAction, "service" | "context" | "values"> {
@@ -35,7 +39,7 @@ export function called(service: string, object: string): Pick<DraftAction, "serv
     const values = { amount: { mode: "constant", value: 1 }, unit: { mode: "constant", value: "hours" } } as const;
     return { service, context: {}, values };
   }
-  if (service === CREATE || service === START || isOutside(service)) return { service, context: {}, values: {} };
+  if (service === CREATE || service === START || service.startsWith("m_")) return { service, context: {}, values: {} };
   return {
     service,
     context: { object },
@@ -167,6 +171,17 @@ const leftAlone = (step: DraftStep): boolean =>
 export const maybeNobody = (draft: WorkflowDraft, step: DraftStep, moment: WorkflowMoment) =>
   moment === "exit" ? leftAlone(step) : reachedAlone(draft, step);
 
+/** What a service written in Rust gave, for what comes after. `null` for another one. */
+export function resultPlace(
+  { key, service }: Pick<DraftAction, "key" | "service">,
+  offers: Pick<ServiceOffer, "name" | "labels" | "results">[],
+  placed: (name: string) => string,
+): Place | null {
+  const offer = isRust(service) && offers.find(({ name }) => name === service);
+  if (!offer) return null;
+  return { key: `result.${key}`, object: service, label: placed(named(offer.labels)), fields: offer.results };
+}
+
 /** Whether something leads from the end of a step to another one, maybe itself. */
 function leads(steps: DraftStep[], from: DraftStep, to: DraftStep): boolean {
   const seen = new Set<number>();
@@ -192,6 +207,8 @@ export function placesAt(
   objects: Objects,
   /** What is known of whoever makes the passage. */
   person: ServiceField[] = [],
+  /** The services that are known, for what those in Rust give. */
+  offers: Pick<ServiceOffer, "name" | "labels" | "results">[] = [],
 ): Place[] {
   const texts = t.workflows;
   const name = objectText(objects, object);
@@ -213,15 +230,20 @@ export function placesAt(
           (moment === spot.moment
             ? rank < spot.rank
             : MOMENTS.indexOf(moment) < MOMENTS.indexOf(spot.moment));
-        if (!before || action.service !== CREATE || !action.context.object) return;
-        const what = texts.actionNumber(rank + 1, madeText(action, objects));
+        if (!before) return;
+        const placed = (what: string) => {
+          const numbered = texts.actionNumber(rank + 1, what);
+          return here && moment === spot.moment
+            ? numbered
+            : texts.passedStep(texts.momentOf[moment](named(step.labels) || texts.unnamed), numbered);
+        };
+        const given = here && resultPlace(action, offers, placed);
+        if (given) places.push(given);
+        if (action.service !== CREATE || !action.context.object) return;
         places.push({
           key: `made.${action.key}`,
           object: action.context.object,
-          label:
-            here && moment === spot.moment
-              ? what
-              : texts.passedStep(texts.momentOf[moment](named(step.labels) || texts.unnamed), what),
+          label: placed(madeText(action, objects)),
         });
       });
     }

@@ -7,6 +7,10 @@ export const CONTRACT = "contrat";
 export const newServicePath = (module: string, contract?: string) =>
   `${SERVICES_PATH}/nouveau?${new URLSearchParams({ [MODULE]: module, ...(contract && { [CONTRACT]: contract }) })}`;
 
+/** One that is written in Rust. */
+export const RUST_PATH = "objets/services-rust";
+export const rustPath = (id: string) => `${RUST_PATH}/${id}`;
+
 /** Leads to the table that a service fills in. */
 export const FILLS_PATH = "objets/remplissages";
 export const fillPath = (id: string) => `${FILLS_PATH}/${id}`;

@@ -57,6 +57,7 @@ mod objects;
 mod origin;
 mod person;
 mod reason;
+mod results;
 mod routes;
 mod sending;
 mod sources;
@@ -220,6 +221,10 @@ impl Module for Workflows {
                 version: 16,
                 sql: include_str!("../migrations/0016_stays.sql"),
             },
+            Migration {
+                version: 17,
+                sql: include_str!("../migrations/0017_results.sql"),
+            },
         ]
     }
 
@@ -299,6 +304,7 @@ impl Module for Workflows {
             "workflows.waiting_calls",
             "workflows.passages",
             "workflows.progress",
+            "workflows.results",
             "workflows.pending",
         ]
     }
@@ -322,6 +328,7 @@ impl Module for Workflows {
     fn forget<'a>(&'a self, tx: &'a mut TenantTx, person: &'a Person) -> BoxFuture<'a, Result<()>> {
         Box::pin(async {
             calling::forget(tx, person).await?;
+            results::forget_person(tx, person).await?;
             automations::forget(tx, person).await
         })
     }

@@ -592,8 +592,9 @@ function passageLine(event: Event, member?: (id: string) => string): Line | null
   const dropped = passage.dropped ? [told.dropped(passage.dropped)] : [];
   const kept = (passage.kept ?? []).map((field) => told.kept(named(field)));
   const filled = filledTexts(passage.made ?? []);
+  const computed = (passage.computed ?? []).map(({ service, version }) => told.computed(named(service), version));
   const chosen = chosenTexts(passage.chosen ?? [], member);
-  const reasons = [why, ...guard, ...from, ...sent, ...filled, ...chosen, ...kept, ...dropped];
+  const reasons = [why, ...guard, ...from, ...sent, ...computed, ...filled, ...chosen, ...kept, ...dropped];
   const isAdded = event.kind === "workflow_instance.record_added";
   const look: Pick<Line, "icon" | "color" | "records"> = {
     icon: "tree",

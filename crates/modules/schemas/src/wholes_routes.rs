@@ -164,7 +164,7 @@ fn used(usage: Usage) -> ModuleUse {
         "public_form" => ModuleUse::PublicForm(usage.labels),
         "transaction" => ModuleUse::Transaction(usage.labels),
         "service_fill" => ModuleUse::Fill(usage.labels),
-        "service" => ModuleUse::Service(usage.labels),
+        "service" | "rust_service" => ModuleUse::Service(usage.labels),
         duplicates::RULE => ModuleUse::DuplicateRule(usage.labels),
         _ => ModuleUse::Screen(usage.labels),
     }

@@ -54,6 +54,7 @@ export function passageDetails(
     ...filledTexts(passage.made ? [passage.made] : []),
     ...(passage.sent ? [texts.sent(named(passage.sent.labels))] : []),
     ...(passage.launched ? [texts.launched(named(passage.launched.labels))] : []),
+    ...(passage.computed ? [t.workflows.told.computed(named(passage.computed.service), passage.computed.version)] : []),
     ...chosenTexts(passage.chosen ?? [], member),
     ...(passage.kept ? [texts.kept(named(passage.kept))] : []),
     ...(passage.example ? [t.workflows.calls.example] : []),

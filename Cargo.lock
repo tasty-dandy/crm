@@ -811,6 +811,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "wat",
 ]
 
 [[package]]
@@ -1142,6 +1143,7 @@ dependencies = [
  "crm-kernel",
  "crm-openapi",
  "crm-presets",
+ "crm-sandbox",
  "crm-schemas",
  "crm-scripts",
  "hex",

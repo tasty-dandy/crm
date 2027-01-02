@@ -25,7 +25,7 @@ use crate::{
 };
 
 const COLUMNS: &str = "id, module, key, labels, definition";
-const THERE: &str = "NOT schemas.is_archived('m_' || module || '.')";
+pub(crate) const THERE: &str = "NOT schemas.is_archived('m_' || module || '.')";
 
 /// Not those of what is archived.
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Service>> {

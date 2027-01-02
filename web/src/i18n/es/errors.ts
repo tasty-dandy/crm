@@ -779,6 +779,18 @@ export const reasons: ReasonTexts = {
   },
   service_method_gone: ({ method }) => `El contrato ya no tiene el método «${method}». No se ha enviado nada.`,
   service_too_many_calls: "Demasiadas llamadas a servicios en poco tiempo. Espere un minuto.",
+  rust_refused: ({ message }) => `«${named(message)}»`,
+  rust_crashed: "El servicio se ha detenido en pleno cálculo. No se ha guardado nada.",
+  rust_too_long: ({ seconds }) => `El servicio ha superado ${number(seconds)} segundos: se ha detenido.`,
+  rust_too_much_memory: ({ mebibytes }) => `El servicio ha superado ${number(mebibytes)} MB de memoria: se ha detenido.`,
+  rust_answer_wrong: ({ field }) =>
+    field ? `El servicio no ha devuelto «${named(field)}» como estaba anunciado. Avise a su desarrollador.` : "El servicio no ha respondido como estaba anunciado. Avise a su desarrollador.",
+  rust_values_too_big: "Los valores dados al servicio son demasiado largos.",
+  rust_file_missing: "Falta el archivo de este servicio en este CRM. Elija de nuevo su versión para recuperarlo.",
+  rust_file_asks: ({ what }) => `Este archivo pide salir de su caja (${what.join(", ")}). Un servicio del CRM solo calcula.`,
+  rust_service_to_choose: ({ services }) => `Este paquete contiene varios servicios: ${services.join(", ")}. Elija uno.`,
+  rust_service_gone: ({ service }) => `Esta versión ya no tiene el servicio «${service}».`,
+  rust_change_used: ({ used_by }) => `Esta versión quita lo que usa ${uses(used_by)}. Quítelo primero de ahí.`,
 
   automation_key_taken: ({ key, name }) =>
     `La clave «${key}» ya es la del automatismo «${named(name)}» de este módulo.`,
@@ -863,6 +875,7 @@ export const reasons: ReasonTexts = {
   latest_version: "Esta ficha ya sigue la última versión.",
   followed_archived: "Esta ficha está archivada: ya no avanza. Restáurela primero.",
   action_key_taken: ({ key }) => `La clave «${key}» ya es la de otra acción.`,
+  service_changed_since: ({ name }) => `«${named(name)}» ya no conviene a un servicio en Rust que llama: le falta un valor, o lee un resultado que el servicio ya no devuelve.`,
   made_after: ({ step, moment, rank }) => {
     const where = workflows.momentOf[moment](named(step));
     return `Este valor viene de la acción ${rank} ${where}, que se hace después de esta. Colóquela antes.`;

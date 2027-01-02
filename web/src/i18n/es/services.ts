@@ -30,7 +30,7 @@ const services: Texts["services"] = {
     object: "4. El objeto",
   },
   openApi: "Llama a un método de un contrato externo.",
-  onlyType: "El único tipo por ahora. Los servicios del CRM, como «Crear una ficha», están ahí sin añadir nada.",
+  onlyType: "Los servicios del CRM, como «Crear una ficha», están ahí sin añadir nada.",
   contract: "Contrato",
   chooseContract: "Elija un contrato",
   contractFrom: (name, module) => `${name} (módulo «${module}»)`,

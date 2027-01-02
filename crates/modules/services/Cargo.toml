@@ -13,6 +13,7 @@ workspace = true
 crm-kernel.workspace = true
 crm-openapi.workspace = true
 crm-presets.workspace = true
+crm-sandbox.workspace = true
 crm-schemas.workspace = true
 crm-scripts.workspace = true
 axum.workspace = true

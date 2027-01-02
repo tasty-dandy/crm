@@ -29,7 +29,7 @@ export default {
     object: "4. L'objet",
   },
   openApi: "Appelle une méthode d'un contrat externe.",
-  onlyType: "Seul type pour l'instant. Les services du CRM, comme « Créer une fiche », restent là sans rien ajouter.",
+  onlyType: "Les services du CRM, comme « Créer une fiche », restent là sans rien ajouter.",
   contract: "Contrat",
   chooseContract: "Choisissez un contrat",
   contractFrom: (name: string, module: string) => `${name} (module « ${module} »)`,

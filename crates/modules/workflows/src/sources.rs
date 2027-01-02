@@ -4,6 +4,8 @@
 //! - `record`: the one that follows the workflow, and `record.<relation>` the one that it
 //!   leads to, when there can only be one.
 //! - `made.<action>`: the one that an action done before made.
+//! - `result.<action>`: what the service written in Rust that an action called before gave:
+//!   see [`results`].
 //! - `event.<type>`: another one that the event was about.
 //! - `origin.<type>`: the one that the event of the tenant that started the workflow was
 //!   sent from, if it is of this type.
@@ -18,6 +20,7 @@
 //!
 //! [`copied`]: crate::model::copied
 //! [`person`]: crate::person
+//! [`results`]: crate::results
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -36,6 +39,7 @@ use crate::Reason;
 use crate::composing::{self, Origin, StepFact};
 use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
 use crate::person::{self, PERSON};
+use crate::results::{self, RESULT};
 use crate::sending;
 use crate::store::{changing, is_about};
 use crate::turns;
@@ -58,6 +62,8 @@ pub enum At<'a> {
     Relation(&'static str),
     /// Key of the action.
     Made(&'a str),
+    /// Key of the action. No record either: its type is the full name of the service.
+    Result(&'a str),
     Event,
     /// With its type.
     Origin(&'a str),
@@ -72,7 +78,10 @@ pub enum At<'a> {
 impl At<'_> {
     /// Whether a record is there, that a link can lead to.
     pub fn is_record(&self) -> bool {
-        !matches!(self, Self::Started(_) | Self::Arrived(_) | Self::Person)
+        !matches!(
+            self,
+            Self::Result(_) | Self::Started(_) | Self::Arrived(_) | Self::Person
+        )
     }
 }
 
@@ -104,6 +113,14 @@ pub fn place<'a>(
             Some(Place {
                 object: action.makes()?,
                 at: At::Made(rest),
+            })
+        }
+        "result" => {
+            let mut actions = definition.actions();
+            let (.., action) = actions.find(|(.., action)| action.key == rest)?;
+            action.computes().then_some(Place {
+                object: &action.service,
+                at: At::Result(rest),
             })
         }
         "event" => catalogue.record(rest).ok().map(|record| Place {
@@ -225,7 +242,8 @@ impl From<&crm_guards::Information> for Single {
     }
 }
 
-/// The information that a place has with this key, of a record or of an event.
+/// The information that a place has with this key, of a record or of an event. Not of a
+/// result: see [`results::information`].
 pub fn information<'a>(
     catalogue: &'a Catalogue,
     place: &Place<'_>,
@@ -237,6 +255,7 @@ pub fn information<'a>(
             crm_guards::find(catalogue.all_of(place.object), key).ok()
         }
         At::Person => person::information(key),
+        At::Result(_) => None,
         _ => changing(catalogue, place.object, key),
     }
 }
@@ -317,6 +336,7 @@ pub fn properties<'a>(
                     let key = field.strip_prefix(EXTENDED)?.strip_prefix('.')?;
                     Some((event.target, key))
                 }
+                At::Result(_) => None,
                 _ => of(there.object, field),
             }));
         }
@@ -367,6 +387,8 @@ pub struct Checks<'a> {
     creation: Offer,
     /// Those of each type of record, already asked for.
     fields: HashMap<String, Vec<Field>>,
+    /// What each service written in Rust that it calls gives, by full name.
+    results: HashMap<String, Vec<Field>>,
 }
 
 impl<'a> Checks<'a> {
@@ -376,6 +398,13 @@ impl<'a> Checks<'a> {
         object: &'a str,
         definition: &'a Definition,
     ) -> Result<Self> {
+        let mut results = HashMap::new();
+        for (.., action) in definition.actions().filter(|(.., one)| one.computes()) {
+            if let Some(service) = crm_services::rust_named(tx, &action.service).await? {
+                let given = service.definition.content.results();
+                results.insert(action.service.clone(), given);
+            }
+        }
         Ok(Self {
             catalogue,
             object,
@@ -384,6 +413,7 @@ impl<'a> Checks<'a> {
             countries: countries::codes(tx).await?,
             creation: crm_services::find(tx, CREATE).await?,
             fields: HashMap::new(),
+            results,
         })
     }
 
@@ -397,6 +427,11 @@ impl<'a> Checks<'a> {
             matches!(maker, Some(Maker::Before(_)))
         });
         all.extend(made.map(|(.., action)| format!("made.{}", action.key)));
+        let given = self.definition.actions().filter(|(.., action)| {
+            let computer = self.definition.computer(&action.key, spot);
+            matches!(computer, Some(Maker::Before(_)))
+        });
+        all.extend(given.map(|(.., action)| format!("{RESULT}{}", action.key)));
         let told = |object: &str| {
             let mut events = self.definition.events_to(spot);
             object != self.object && events.any(|event| is_about(self.catalogue, event, object))
@@ -603,6 +638,12 @@ impl<'a> Checks<'a> {
             Origin::Step(_) => Ok(Information::Date),
             Origin::Field(place, key) => {
                 let place = self.place(spot, place)?;
+                if let At::Result(_) = place.at {
+                    let mut given = self.results.get(place.object).into_iter().flatten();
+                    let field = given.find(|one| one.key == key);
+                    let shown = field.and_then(results::information);
+                    return shown.map(|one| one.kind).ok_or_else(unknown);
+                }
                 let field = information(self.catalogue, &place, key);
                 let field = field.filter(|field| !field.archived);
                 field.map(|field| field.kind).ok_or_else(unknown)
@@ -616,7 +657,16 @@ impl<'a> Checks<'a> {
         let found = place(self.catalogue, self.object, self.definition, key);
         let found = found.ok_or_else(unknown)?;
         match found.at {
-            At::Made(action) if self.definition.maker(action, spot) == Some(Maker::After) => {
+            At::Result(action) if self.definition.computer(action, spot).is_none() => {
+                Err(unknown())
+            }
+            At::Made(action) | At::Result(action)
+                if [
+                    self.definition.maker(action, spot),
+                    self.definition.computer(action, spot),
+                ]
+                .contains(&Some(Maker::After)) =>
+            {
                 let mut actions = self.definition.actions();
                 let there = actions.find(|(.., one)| one.key == action);
                 let (_, there, _) = there.ok_or_else(unknown)?;
@@ -648,6 +698,7 @@ impl<'a> Checks<'a> {
             let fields = match place.at {
                 At::Started(event) | At::Arrived(event) => event_fields(tx, event).await?,
                 At::Person => person::fields(),
+                At::Result(_) => self.results.get(object).cloned().unwrap_or_default(),
                 _ => {
                     let given = Given::from([("object".to_owned(), object.to_owned())]);
                     self.creation.fields(tx, &given).await?
