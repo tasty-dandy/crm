@@ -162,7 +162,7 @@ fn holds(module: &dyn Module, (table, column): (&str, &str)) -> bool {
 }
 
 /// The same once its tables are there: a column that leads to a type of record, or that is
-/// called as if it did.
+/// called as if it did. What a tenant adds is not its own: the schemas see to it.
 pub(crate) async fn check_holdings(
     tx: &mut PgConnection,
     module: &dyn Module,
@@ -180,6 +180,11 @@ pub(crate) async fn check_holdings(
            AND NOT EXISTS (SELECT FROM pg_trigger t
                            WHERE t.tgrelid = c.oid
                              AND t.tgfoid = 'kernel.refuse_locked_settings'::regproc)
+           -- Nor the columns and the tables of values that a tenant adds.
+           AND NOT starts_with(a.attname::text, 'x_')
+           AND NOT EXISTS (SELECT FROM pg_trigger t
+                           WHERE t.tgrelid = c.oid
+                             AND t.tgfoid = 'kernel.track_inner'::regproc)
            AND (a.attname IN ('record_id', 'object_id') OR EXISTS (
                SELECT FROM pg_constraint k
                    JOIN pg_class t ON t.oid = k.confrelid

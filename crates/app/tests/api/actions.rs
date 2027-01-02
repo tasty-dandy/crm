@@ -404,6 +404,7 @@ async fn the_screens_have_the_same_buttons(pool: PgPool) {
     let keys: Vec<_> = told.map(|one| one["key"].as_str().unwrap()).collect();
     let expected = [
         "edit",
+        "merge",
         "archive",
         "customize",
         "make_customer",
