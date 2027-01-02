@@ -1,4 +1,5 @@
-import { addProperty, expect, nameIt, nameList, test } from "./company.ts";
+import { addProperty, expect, nameIt, nameList, test, act } from "./company.ts";
+import { opened } from "./families.ts";
 
 test("a field, its new list and its values", async ({ page, company }) => {
   const admin = await company.admin();
@@ -12,7 +13,7 @@ test("a field, its new list and its values", async ({ page, company }) => {
   const key = page.getByLabel("Clé", { exact: true });
   const create = page.getByRole("button", { name: "Créer le champ" });
 
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await expect(page.getByRole("heading", { name: "Nouveau champ" })).toBeVisible();
   await nameIt(page, "Origine du contact", "Contact source");
   await expect(grid.getByText("contact_source", { exact: true })).toBeVisible();
@@ -49,14 +50,17 @@ test("a field, its new list and its values", async ({ page, company }) => {
   ).toBeVisible();
 
   const add = async (name: string, english: string, as?: string) => {
-    await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
-    await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
     await nameIt(page, name, english);
     if (as) await key.fill(as);
     await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
   };
+  // One after the other, without leaving.
+  await grid.getByRole("button", { name: "Ajouter une valeur" }).click();
+  await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
   await add("Salon", "Trade fair");
   await expect(grid.getByText("« Salon » est ajoutée.")).toBeVisible();
+  await expect(label).toHaveValue("");
+  await expect(label).toBeFocused();
   await add("Site web", "Website", "web");
   await expect(grid.getByText("« Site web » est ajoutée.")).toBeVisible();
   await add("salon", "Trade fair");
@@ -71,6 +75,8 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await key.fill("");
   await expect(key).toHaveValue("phone_call");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Appel » est ajoutée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Fermer" }).click();
   await expect(grid.getByRole("button", { name: "Valeurs (3)" })).toBeVisible();
 
   // Several of them in a record, which has their keys.
@@ -94,7 +100,7 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await grid.getByRole("button", { name: "Salon" }).click();
   await expect(grid.getByText("trade_fair", { exact: true })).toBeVisible();
   await label.fill("Salon professionnel");
-  await grid.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   await expect(grid.getByRole("button", { name: "Supprimer" })).toHaveCount(0);
   await grid.getByRole("button", { name: "Retirer" }).click();
@@ -109,13 +115,13 @@ test("a field, its new list and its values", async ({ page, company }) => {
   await page.goto(`/${company.slug}/objets`);
   await diagram.getByRole("button", { name: "Origine du contact Liste" }).click();
   await grid.getByRole("radio", { name: "Une seule" }).check();
-  await grid.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("1 fiche a plusieurs valeurs : corrigez-les d'abord.")).toBeVisible();
   await admin.api("PUT", `/accounts/${id}`, {
     version: 2,
     account: { name: "Brasserie", status: "prospect", extended: { contact_source: ["web"] } },
   });
-  await grid.getByRole("button", { name: "Enregistrer" }).click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   expect((await saved()).extended).toEqual({ contact_source: "web" });
   await page.goto(`/${company.slug}/comptes/${id}/modifier`);
@@ -174,11 +180,16 @@ test("whoever changes the fields changes their lists, and nobody else", async ({
   await nameIt(page, "Salon");
   await expect(page.getByLabel("Fait partie de")).toHaveValue("top");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Salon » est ajoutée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Fermer" }).click();
   await grid.getByRole("button", { name: "Salon" }).click();
   await grid.getByRole("button", { name: "Ajouter dans Salon" }).click();
   await expect(page.getByRole("heading", { name: "Nouvelle valeur" })).toBeVisible();
   await nameIt(page, "Paris");
   await grid.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await expect(grid.getByText("« Paris » est ajoutée.")).toBeVisible();
+  await grid.getByRole("button", { name: "Fermer" }).click();
+  await admin.open(page, "objets/account/tables/origines");
   await expect(grid.getByRole("listitem").nth(1)).toHaveAttribute("aria-level", "2");
 });
 
@@ -210,12 +221,13 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   const grid = page.locator(".pg");
   const title = (name: string) => page.getByRole("heading", { name, exact: true });
   const label = page.getByLabel("Nom", { exact: true });
-  const lists = page.getByRole("navigation", { name: "Listes de Norélia" });
-  const save = grid.getByRole("button", { name: "Enregistrer" });
+  const lists = page.getByRole("navigation", { name: "Listes de valeurs", exact: true });
+  const save = page.getByRole("button", { name: "Enregistrer", exact: true });
   const remove = grid.getByRole("button", { name: "Supprimer" });
 
   // Used, even by an archived field: it stays.
   await admin.open(page, "objets");
+  await opened(page, "Listes de valeurs");
   await expect(lists.getByRole("link")).toHaveText(["Motifs de perte", "Origines du contact"]);
   await lists.getByRole("link", { name: "Motifs de perte" }).click();
   await expect(title("Motifs de perte")).toBeVisible();
@@ -229,18 +241,18 @@ test("the lists of the company are found, renamed and deleted", async ({ page, c
   await grid.getByRole("button", { name: "Comptes, Motif de perte (archivé)" }).click();
   await expect(title("Motif de perte")).toBeVisible();
 
-  // Its last field goes: the list is still on the left, alone in the diagram.
+  // Its last field goes: the list is still on the left, and beside the object.
   await remove.click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer le champ" }).click();
   await expect(title("Comptes")).toBeVisible();
   await expect(
-    grid.getByText("Sa liste « Motifs de perte » reste dans « Listes de Norélia »."),
+    grid.getByText("Sa liste « Motifs de perte » reste dans « Listes de valeurs »."),
   ).toBeVisible();
   await lists.getByRole("link", { name: "Motifs de perte Aucun champ" }).click();
   await expect(title("Motifs de perte")).toBeVisible();
-  const alone = page.getByRole("region", { name: "Diagramme de la liste Motifs de perte" });
-  await expect(alone.getByRole("button", { name: "Motifs de perte, Liste de valeurs" })).toBeVisible();
-  await expect(alone.getByRole("button", { name: "Comptes, Objet" })).toHaveCount(0);
+  const diagram = page.getByRole("region", { name: /^Diagramme/ });
+  await expect(diagram.getByRole("button", { name: "Motifs de perte, Liste de valeurs" })).toBeVisible();
+  await expect(diagram.getByRole("button", { name: "Comptes, Objet" })).toBeVisible();
   await expect(grid.getByText("Aucun champ", { exact: true })).toBeVisible();
 
   // Another name, in both languages.
@@ -298,7 +310,7 @@ test("a list opens in the object that uses it", async ({ page, company }) => {
     new_list: { labels: { fr: "Humeurs" } },
   });
   await admin.open(page, "objets");
-  await page.getByRole("link", { name: "Humeurs" }).click();
+  await (await opened(page, "Listes de valeurs")).getByRole("link", { name: "Humeurs" }).click();
   await expect(page).toHaveURL(/objets\/contact\/tables\/humeurs$/);
   await expect(page.getByRole("heading", { name: "Humeurs", exact: true })).toBeVisible();
   // Its former address, from another object.
@@ -323,6 +335,6 @@ test("settings locked: a list of the company is only read", async ({ page, compa
     grid.getByText("Changez la liste dans un environnement de test, puis appliquez-la en production."),
   ).toBeVisible();
   await expect(grid.getByRole("textbox")).toHaveCount(0);
-  await expect(grid.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Enregistrer", exact: true })).toHaveCount(0);
   await expect(grid.getByRole("link", { name: "Voir les environnements" })).toBeVisible();
 });

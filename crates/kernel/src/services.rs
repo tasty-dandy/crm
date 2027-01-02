@@ -13,7 +13,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use axum::http::{Request, Response};
+use axum::http::{Request, Response, header};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
@@ -26,7 +26,10 @@ pub use openidconnect::url::Url;
 use crate::auth::Oidc;
 use crate::culture::Labels;
 use crate::db::SystemTx;
-use crate::environments::{SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN};
+use crate::environments::{
+    SERVICE_CHANGED, SERVICE_FORGOTTEN, SERVICE_KEY_GIVEN, SITE_APPROVED, SITE_WITHDRAWN,
+};
+use crate::events::Fault;
 use crate::outside::{Http, Unanswered};
 use crate::{Context, Db, Error, Permission, Reason, Result, events};
 
@@ -36,6 +39,8 @@ const PER_PERSON: usize = 120;
 const PER_TENANT: usize = 600;
 /// Calls of a tenant that wait at the same time.
 const AT_ONCE: usize = 10;
+/// Times that a file that is read can have moved.
+const MAX_MOVES: usize = 5;
 /// Of a key. Some are signed texts.
 const MAX_KEY: usize = 4096;
 
@@ -48,6 +53,12 @@ pub enum ServiceFailure {
     ServiceSilent,
     /// The address leads to an internal network.
     ServiceNotPublic,
+    /// A program added its contract, and no person approved this site here yet.
+    ServiceSiteToApprove {
+        site: String,
+        /// Where a person does it.
+        contract: Uuid,
+    },
     /// Nobody gave this environment a key for this site.
     ServiceKeyMissing,
     /// The site does not recognise the key.
@@ -61,6 +72,46 @@ pub enum ServiceFailure {
     ServiceUnreadable,
     /// Someone, or the tenant, calls too often.
     ServiceTooManyCalls,
+    /// One of its scripts gives nothing. The words of the engine are not here: they may
+    /// quote what it was given.
+    ServiceScript {
+        script: ServiceScript,
+        why: ScriptTrouble,
+        line: Option<usize>,
+        column: Option<usize>,
+    },
+    /// What its scripts give is not what the method expects: nothing was sent.
+    ServiceUnfit {
+        faults: Vec<Fault>,
+    },
+    /// Its contract does not have this method any more, or is not there.
+    ServiceMethodGone {
+        method: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceScriptTrouble")]
+pub enum ScriptTrouble {
+    /// It is badly written, or can never work.
+    Script,
+    /// It does not work with what it was given.
+    Data,
+    /// It takes too long, or too much room.
+    TooHeavy,
+}
+
+/// A script of a service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceScript")]
+pub enum ServiceScript {
+    /// What goes in the address and the headers.
+    Parameters,
+    Body,
+    /// What is kept of the answer.
+    Keep,
 }
 
 impl From<ServiceFailure> for Error {
@@ -73,6 +124,12 @@ impl From<ServiceFailure> for Error {
 #[derive(Clone)]
 pub struct Caller {
     http: Option<Http>,
+    /// For what takes time.
+    patient: Option<Http>,
+    /// For the registries of services, that have their own rule about internal networks.
+    registries: Option<Http>,
+    translator: Option<Url>,
+    address_finder: Option<Url>,
     turns: Arc<Mutex<Turns>>,
 }
 
@@ -109,6 +166,27 @@ impl Turns {
     }
 }
 
+impl From<Unanswered> for ServiceFailure {
+    fn from(error: Unanswered) -> Self {
+        match error {
+            Unanswered::NotPublic => Self::ServiceNotPublic,
+            Unanswered::TooLarge => Self::ServiceTooLarge,
+            // Its text has the whole address, maybe with the key: it is not logged.
+            Unanswered::Other(_) => Self::ServiceSilent,
+        }
+    }
+}
+
+pub(crate) fn accepted(
+    answer: Response<Vec<u8>>,
+) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
+    match answer.status().as_u16() {
+        200..=299 => Ok(answer),
+        401 | 403 => Err(ServiceFailure::ServiceKeyRefused),
+        status => Err(ServiceFailure::ServiceRefuses { status }),
+    }
+}
+
 impl Caller {
     pub(crate) fn new(oidc: &Oidc) -> Self {
         let http = oidc.outside_services();
@@ -117,6 +195,10 @@ impl Caller {
         }
         Self {
             http: http.ok(),
+            patient: oidc.patient().ok(),
+            registries: oidc.registries().ok(),
+            translator: oidc.translator().cloned(),
+            address_finder: oidc.address_finder().cloned(),
             turns: Arc::default(),
         }
     }
@@ -125,6 +207,19 @@ impl Caller {
     /// checked once more at each call, on the addresses that it really leads to.
     pub fn allows(&self, url: &Url) -> bool {
         self.http.as_ref().is_none_or(|http| http.allows(url))
+    }
+
+    /// That of a service that someone types, in the field `address`.
+    pub(crate) fn address(&self, typed: String) -> crate::Result<Url> {
+        let typed = crate::text::required("address", typed)?;
+        let refused = || Error::invalid(crate::Reason::InvalidAddress).on("address");
+        let url = Url::parse(&typed).map_err(|_| refused())?;
+        let plain = url.query().is_none() && url.fragment().is_none() && url.username().is_empty();
+        if plain && url.password().is_none() && self.allows(&url) {
+            Ok(url)
+        } else {
+            Err(refused())
+        }
     }
 
     /// Whether its name leads out of internal networks. Told early, for whoever
@@ -143,23 +238,79 @@ impl Caller {
         ctx: &Context,
         request: Request<Vec<u8>>,
     ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
-        let place = {
-            let mut turns = self.turns.lock().expect("never poisoned");
-            turns.take(ctx.tenant_id, &ctx.actor, Instant::now())
-        };
-        let _place = place.ok_or(ServiceFailure::ServiceTooManyCalls)?;
+        let _place = self.take_place(ctx)?;
+        self.ask(request).await
+    }
+
+    /// The same for the CRM itself, when the answer takes time: more than a minute. Any
+    /// answer is given back, refusals too: they tell why.
+    pub(crate) async fn ask_patiently(
+        &self,
+        request: Request<Vec<u8>>,
+    ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
+        let http = self.patient.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
+        Ok(http.ask(request).await?)
+    }
+
+    /// Where addresses are found.
+    pub fn address_finder(&self) -> Option<&Url> {
+        self.address_finder.as_ref()
+    }
+
+    /// Where names are translated, if it is not at the usual place.
+    pub(crate) fn translator(&self) -> Option<&Url> {
+        self.translator.as_ref()
+    }
+
+    /// The same for the CRM itself: nobody's calls are counted.
+    pub(crate) async fn ask(
+        &self,
+        request: Request<Vec<u8>>,
+    ) -> std::result::Result<Response<Vec<u8>>, ServiceFailure> {
         let http = self.http.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
-        let answer = http.ask(request).await.map_err(|error| match error {
-            Unanswered::NotPublic => ServiceFailure::ServiceNotPublic,
-            Unanswered::TooLarge => ServiceFailure::ServiceTooLarge,
-            // Its text has the whole address, maybe with the key: it is not logged.
-            Unanswered::Other(_) => ServiceFailure::ServiceSilent,
-        })?;
-        match answer.status().as_u16() {
-            200..=299 => Ok(answer),
-            401 | 403 => Err(ServiceFailure::ServiceKeyRefused),
-            status => Err(ServiceFailure::ServiceRefuses { status }),
+        accepted(http.ask(request).await?)
+    }
+
+    pub(crate) fn registries(&self) -> Option<&Http> {
+        self.registries.as_ref()
+    }
+
+    pub(crate) fn take_place(
+        &self,
+        ctx: &Context,
+    ) -> std::result::Result<OwnedSemaphorePermit, ServiceFailure> {
+        let mut turns = self.turns.lock().expect("never poisoned");
+        let place = turns.take(ctx.tenant_id, &ctx.actor, Instant::now());
+        place.ok_or(ServiceFailure::ServiceTooManyCalls)
+    }
+
+    /// Reads a file that someone published, of `max_size` bytes at most, and says where
+    /// it is in the end. Nothing is sent but the address, so unlike a call, this goes
+    /// where the site leads: a few times, and only to addresses that may be called.
+    pub async fn read(
+        &self,
+        ctx: &Context,
+        mut address: Url,
+        max_size: usize,
+    ) -> std::result::Result<(Url, Vec<u8>), ServiceFailure> {
+        let http = self.http.as_ref().ok_or(ServiceFailure::ServiceSilent)?;
+        for _ in 0..=MAX_MOVES {
+            // Told apart from a site that is silent: nobody is asked.
+            if !http.allows(&address) {
+                return Err(ServiceFailure::ServiceNotPublic);
+            }
+            let _place = self.take_place(ctx)?;
+            let request = Request::get(address.as_str()).body(Vec::new());
+            let request = request.map_err(|_| ServiceFailure::ServiceSilent)?;
+            let answer = http.ask_up_to(request, max_size).await?;
+            if !matches!(answer.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+                return Ok((address, accepted(answer)?.into_body()));
+            }
+            let moved = answer.headers().get(header::LOCATION);
+            let moved = moved.and_then(|place| address.join(place.to_str().ok()?).ok());
+            address = moved.ok_or(ServiceFailure::ServiceUnreadable)?;
         }
+        Err(ServiceFailure::ServiceSilent)
     }
 }
 
@@ -182,7 +333,12 @@ impl Secret {
         Err(Error::invalid(refused).on(field))
     }
 
-    /// To put it in a request, and nowhere else.
+    /// As it was kept: it was checked then.
+    pub(crate) fn stored(secret: String) -> Self {
+        Self(secret)
+    }
+
+    /// To put it in a request, or to check one, and nowhere else.
     pub fn reveal(&self) -> &str {
         &self.0
     }
@@ -287,7 +443,7 @@ pub async fn open(db: &Db, ctx: &Context, service: Uuid, site: &str) -> Result<O
     .fetch_optional(tx.conn())
     .await?;
     let key = match key {
-        Some((id, key)) => Some(Secret(db.secret_key()?.decrypt(id, &key)?)),
+        Some((id, key)) => Some(Secret::stored(db.secret_key()?.decrypt(id, &key)?)),
         None => None,
     };
     Ok(Opened { copy, access, key })
@@ -431,6 +587,110 @@ pub async fn forget(db: &Db, ctx: &Context, services: &[Uuid]) -> Result<()> {
     .await?;
     for id in gone {
         events::record_system(&mut tx, SERVICE_FORGOTTEN, id).await?;
+    }
+    tx.commit().await
+}
+
+/// A site that a person approved here for a contract.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct ApprovedSite {
+    #[sqlx(rename = "contract_id")]
+    pub contract: Uuid,
+    /// `https://api.example.com`
+    pub site: String,
+    #[sqlx(rename = "approved_by")]
+    pub by: String,
+    #[sqlx(rename = "approved_at")]
+    pub at: DateTime<Utc>,
+}
+
+/// Those of an environment.
+#[derive(Debug)]
+pub struct ApprovedSites {
+    /// It is not a production. There, an administrator accepts what each service sends, and
+    /// its site with it: nothing else is asked.
+    pub copy: bool,
+    pub all: Vec<ApprovedSite>,
+}
+
+impl ApprovedSites {
+    /// Whether a service of this contract, that a program added, can call this site.
+    pub fn allows(&self, contract: Uuid, site: &str) -> bool {
+        let mut all = self.all.iter();
+        !self.copy || all.any(|one| one.contract == contract && one.site == site)
+    }
+}
+
+/// `contract`: only its own.
+pub async fn approved_sites(
+    db: &Db,
+    ctx: &Context,
+    contract: Option<Uuid>,
+) -> Result<ApprovedSites> {
+    let mut tx = db.begin_system(ctx, Permission::Member).await?;
+    let all = sqlx::query_as(
+        "SELECT contract_id, site, approved_by, approved_at FROM system.approved_sites
+         WHERE $1 IS NULL OR contract_id = $1 ORDER BY approved_at, site",
+    )
+    .bind(contract)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(ApprovedSites {
+        copy: is_copy(&mut tx).await?,
+        all,
+    })
+}
+
+/// The same in the middle of a transaction of the company.
+pub async fn approved_sites_in(tx: &mut crate::TenantTx, contract: Uuid) -> Result<ApprovedSites> {
+    approved_sites(tx.db(), tx.context(), Some(contract)).await
+}
+
+/// Lets the services of a contract call these sites from this copy. Whoever asks was already
+/// found to be able to make modules, and is a person: no program does it, whatever they can.
+pub async fn approve_sites(
+    db: &Db,
+    ctx: &Context,
+    contract: Uuid,
+    labels: &Labels,
+    sites: &[String],
+) -> Result<()> {
+    if ctx.is_program() {
+        return Err(Error::forbidden(Reason::OnlyPeople));
+    }
+    let mut tx = db.begin_system(ctx, Permission::Member).await?;
+    if !is_copy(&mut tx).await? {
+        return Err(Error::conflict(Reason::OnlyInCopy));
+    }
+    for site in sites {
+        let id: Option<Uuid> = sqlx::query_scalar(
+            "INSERT INTO system.approved_sites (id, contract_id, labels, site)
+             VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING id",
+        )
+        .bind(Uuid::now_v7())
+        .bind(contract)
+        .bind(Json(labels))
+        .bind(site)
+        .fetch_optional(tx.conn())
+        .await?;
+        if let Some(id) = id {
+            events::record_system(&mut tx, SITE_APPROVED, id).await?;
+        }
+    }
+    tx.commit().await
+}
+
+/// None of the sites of this contract is called any more from here. Also once the contract is
+/// gone.
+pub async fn withdraw_sites(db: &Db, ctx: &Context, contract: Uuid) -> Result<()> {
+    let mut tx = db.begin_system(ctx, Permission::Member).await?;
+    let gone: Vec<Uuid> =
+        sqlx::query_scalar("DELETE FROM system.approved_sites WHERE contract_id = $1 RETURNING id")
+            .bind(contract)
+            .fetch_all(tx.conn())
+            .await?;
+    for id in gone {
+        events::record_system(&mut tx, SITE_WITHDRAWN, id).await?;
     }
     tx.commit().await
 }

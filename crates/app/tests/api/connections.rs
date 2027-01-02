@@ -49,6 +49,8 @@ async fn tenant(db: &Db, name: &str) -> String {
 #[sqlx::test(migrations = false)]
 async fn sixty_tenants_share_twenty_connections(pool: PgPool) {
     let registry = crm_app::registry().unwrap().with_connections(LIMIT);
+    // All of them are served in turn: how fast depends on the machine.
+    let registry = registry.with_patience(Duration::from_secs(60));
     let db = db_of(&pool, &registry).await;
     let mut clients = Vec::new();
     for part in 0..20 {
@@ -96,6 +98,38 @@ async fn sixty_tenants_share_twenty_connections(pool: PgPool) {
     assert!(0 < most && most <= allowed, "{most} connections");
 
     quiet(&pool).await;
+    running.stop().await;
+}
+
+/// Transactions in the databases of tenants so far.
+async fn transactions(pool: &PgPool) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COALESCE(sum(xact_commit + xact_rollback), 0)::bigint
+         FROM pg_stat_database d JOIN system.tenants t ON t.database_name = d.datname",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_tenant_with_nothing_to_do_is_left_alone(pool: PgPool) {
+    let registry = crm_app::registry().unwrap();
+    let db = db_of(&pool, &registry).await;
+    tenant(&db, "Quiet").await;
+    let running = registry.dispatcher(db.clone()).start();
+    // First, what comes with a new tenant.
+    let start = Instant::now();
+    loop {
+        let before = transactions(&pool).await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let some = transactions(&pool).await - before;
+        // A module that saves when it has nothing to do is asked again at once, for ever.
+        if some <= 5 {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(40), "{some} more");
+    }
     running.stop().await;
 }
 

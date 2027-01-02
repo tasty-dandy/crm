@@ -21,7 +21,7 @@ use super::model::{
     component_of, fingerprint, main_of,
 };
 use super::rights::{Right, SERVICE, service_of};
-use super::{FORM, apart};
+use super::{FORM, apart, building};
 use crate::component::Component;
 use crate::model::Widget;
 use crate::{Reason, WIDGET, check, objects, offer, store as widgets};
@@ -66,10 +66,12 @@ pub async fn detail(tx: &mut TenantTx, form: Form) -> Result<FormDetail> {
     let (key, module) = (form.key.clone(), form.module.clone());
     let used_by = uses::of(tx, setting(&module, &key)).await?;
     let files = files(tx, form.id).await?;
+    let actions = building::actions(tx, &used_by).await?;
     Ok(FormDetail {
         form,
         files,
         used_by,
+        actions,
     })
 }
 
@@ -212,7 +214,7 @@ fn usage(widget: &Widget) -> Usage {
 
 /// The widgets that say something else than what this component takes now, without what
 /// goes nowhere any more. What they lack stays missing until someone sets it.
-async fn unsuited(tx: &mut TenantTx, component: &Component) -> Result<Vec<Widget>> {
+pub async fn unsuited(tx: &mut TenantTx, component: &Component) -> Result<Vec<Widget>> {
     let mut found = widgets::all(tx).await?;
     found.retain(|widget| widget.component == component.key);
     if found.is_empty() {
@@ -224,7 +226,8 @@ async fn unsuited(tx: &mut TenantTx, component: &Component) -> Result<Vec<Widget
     for mut widget in found {
         let offers = offer::of(&catalogue, &widget.object);
         let mut definition = widget.definition.0.clone();
-        if check::definition(component, &offers, &mut definition, language).is_ok() {
+        let object = &widget.object;
+        if check::definition(component, object, &offers, &mut definition, language).is_ok() {
             continue;
         }
         let suits = |key: &str, plug: &_| {

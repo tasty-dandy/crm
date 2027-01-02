@@ -80,7 +80,7 @@ test("going through an object with the keyboard", async ({ page, company }) => {
   await diagram.getByRole("button", { name: "Agrandir" }).click();
   await expect(size).not.toHaveText(fitted);
   await size.click();
-  await expect(size).toHaveText(fitted);
+  await expect(size).toHaveText(/^100\s%$/);
 });
 
 test("arranging the tables of the diagram", async ({ page, company }) => {
@@ -321,20 +321,20 @@ test("the menu and the list of objects are hidden, and stay so", async ({ page, 
   await page.setViewportSize({ width: 1500, height: 900 });
   await admin.open(page, "objets");
   const menu = page.getByRole("navigation", { name: "Menu principal" });
-  const choices = page.getByRole("navigation", { name: "Ses objets" });
+  const choices = page.getByRole("navigation", { name: "Objets", exact: true });
   const diagram = page.locator(".objects-diagram");
   const { width } = (await diagram.boundingBox())!;
   await page.getByRole("button", { name: "Masquer le menu" }).click();
   await expect(menu).toBeHidden();
   await page.getByRole("button", { name: "Masquer la liste des objets" }).click();
   await expect(choices).toBeHidden();
-  await expect.poll(async () => (await diagram.boundingBox())!.width).toBe(width + 232 + 176);
+  await expect.poll(async () => (await diagram.boundingBox())!.width).toBe(width + 232 + 256);
   await page.reload();
   await expect(page.getByRole("button", { name: "Afficher la liste des objets" })).toBeVisible();
   await expect(menu).toBeHidden();
   await expect(choices).toBeHidden();
 
-  // On a phone both are above the rest, and always there.
+  // On a phone both are above the rest, and there on the page of a module.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(menu).toBeVisible();
   await expect(choices).toBeVisible();

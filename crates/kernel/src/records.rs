@@ -3,11 +3,16 @@
 
 use std::sync::Arc;
 
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
 use crate::assignment::Assignment;
 use crate::culture::Names;
 use crate::events::{ListKey, ObjectType, link_of};
 use crate::structure::{ObjectTable, PartLook};
-use crate::{Module, Permission, RegistryError};
+use crate::{Error, Module, Permission, RegistryError, TenantTx, merging};
 
 /// Kind of a relation among the settings that others use: it is a part of the type
 /// of record that it starts from.
@@ -54,6 +59,11 @@ pub struct RecordType {
     /// The permission to add some and change them, that of the module whose name ends
     /// in `.write`. `None` if nothing tells it.
     pub write: Option<Permission>,
+    /// The same to archive them and to restore them, whose name ends in `.archive`.
+    pub archive: Option<Permission>,
+    /// The same to merge two of them, whose name ends in `.merge`. It never comes with the
+    /// others: a merge cannot be undone.
+    pub merge: Option<Permission>,
     /// The columns of its table, and of those linked to it, that hold the key of
     /// a value of a list: the table, the column and the list.
     pub lists: Vec<(&'static str, &'static str, &'static str)>,
@@ -76,14 +86,20 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
     };
     for module in modules {
         let shown = module.structure().map_or(&[][..], |told| told.tables);
-        let mut permissions = module.permissions().iter().copied();
-        let write = permissions.find(|permission| permission.name().ends_with(".write"));
+        let permission = |end: &str| {
+            let mut permissions = module.permissions().iter().copied();
+            permissions.find(|permission| permission.name().ends_with(end))
+        };
+        let (write, archive) = (permission(".write"), permission(".archive"));
+        let merge = permission(merging::PERMISSION);
         for object in module.objects().iter().filter(|o| o.list.is_none()) {
             if let Some(table) = shown.iter().find(|table| table.object == object.name) {
                 records.push(RecordType {
                     object,
                     table,
                     write,
+                    archive,
+                    merge,
                     lists: (object.parts.iter())
                         .map(|part| (part.table, part.links))
                         .chain([(object.table, object.links)])
@@ -124,8 +140,9 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
             }
             // Linked tables are reached under their own name.
             let mut parts = records[from].table.parts.iter();
-            let part = parts
-                .any(|part| part.field == relation.key && matches!(part.look, PartLook::Table(_)));
+            let part = parts.any(|part| {
+                part.field == relation.key && !matches!(part.look, PartLook::Relation { .. })
+            });
             let known = &mut records[from].relations;
             if part || known.iter().any(|other| other.key == relation.key) {
                 return Err(refused("is told twice"));
@@ -134,4 +151,93 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
         }
     }
     Ok(records.into())
+}
+
+/// Some fields of a record: its own by their keys, then its properties by theirs in
+/// `extended`, as the API of its module takes them.
+pub type Values = Map<String, Value>;
+
+/// Where the properties are among the [`Values`].
+pub const EXTENDED: &str = "extended";
+
+/// Where the values of each specialization are among the [`Values`], by its key then by the
+/// key of each property.
+pub const SPECIALIZATIONS: &str = "specializations";
+
+/// Adds a record of any type, the way that its module does. Gives its id. Whoever calls
+/// this checked that the person may, and undoes the transaction if it fails.
+pub async fn create(tx: &mut TenantTx, object: &str, values: &Values) -> crate::Result<Uuid> {
+    write(tx, object, None, values).await
+}
+
+/// The same for some fields of a record: the others stay as they are.
+pub async fn change(
+    tx: &mut TenantTx,
+    object: &str,
+    id: Uuid,
+    values: &Values,
+) -> crate::Result<()> {
+    write(tx, object, Some(id), values).await?;
+    Ok(())
+}
+
+/// Archives a record of any type, or restores it. Does nothing if it is already so.
+pub async fn set_archived(
+    tx: &mut TenantTx,
+    object: &str,
+    id: Uuid,
+    archived: bool,
+) -> crate::Result<()> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        if module.archive_record(tx, object, id, archived).await? {
+            return Ok(());
+        }
+    }
+    Err(Error::Internal(format!("no module archives {object}")))
+}
+
+async fn write(
+    tx: &mut TenantTx,
+    object: &str,
+    id: Option<Uuid>,
+    values: &Values,
+) -> crate::Result<Uuid> {
+    let settings = tx.settings();
+    for module in settings.modules() {
+        if let Some(id) = module.write_record(tx, object, id, values).await? {
+            return Ok(id);
+        }
+    }
+    Err(Error::Internal(format!("no module writes {object}")))
+}
+
+/// What a module saves for a new record: these fields, and nothing in the others.
+pub fn input<T: DeserializeOwned>(values: &Values) -> crate::Result<T> {
+    Ok(serde_json::from_value(Value::Object(values.clone()))?)
+}
+
+/// The same for one that has these fields already.
+pub fn input_over<T: Serialize + DeserializeOwned>(
+    current: &T,
+    values: &Values,
+) -> crate::Result<T> {
+    let mut merged = serde_json::to_value(current)?;
+    for (key, value) in values {
+        match (value, merged[key].as_object_mut()) {
+            (Value::Object(given), Some(there)) if key == EXTENDED => {
+                there.extend(given.clone());
+            }
+            (Value::Object(given), Some(there)) if key == SPECIALIZATIONS => {
+                for (one, values) in given {
+                    match (values, there.get_mut(one).and_then(Value::as_object_mut)) {
+                        (Value::Object(values), Some(there)) => there.extend(values.clone()),
+                        _ => drop(there.insert(one.clone(), values.clone())),
+                    }
+                }
+            }
+            _ => merged[key] = value.clone(),
+        }
+    }
+    Ok(serde_json::from_value(merged)?)
 }

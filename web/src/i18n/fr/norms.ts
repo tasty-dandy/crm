@@ -1,11 +1,12 @@
 /** What a field asks of its values: a norm for a text, limits for a number or a date. */
 export default {
+  title: "Normes",
+  intro: "Une norme dit à quoi doit ressembler un texte, comme un numéro de contrat.",
   norm: "Norme",
   none: "Aucune",
   /** Titles of the parts of a list of norms. */
   ofCrm: "Du CRM",
   ofTenant: (tenant: string) => `De ${tenant}`,
-  own: (tenant: string) => `Normes de ${tenant}`,
   oneOf: (tenant: string) => `Norme de ${tenant}`,
 
   rule: "Règle",
@@ -26,10 +27,8 @@ export default {
   refused: "✕ Refusée",
 
   add: "Nouvelle norme",
-  create: "Créer la norme",
   created: (name: string) => `La norme « ${name} » est créée et choisie. Enregistrez maintenant le champ.`,
   createdAlone: (name: string) => `La norme « ${name} » est créée. Choisissez-la dans un champ « Texte ».`,
-  delete: "Supprimer la norme",
   deleted: (name: string) => `La norme « ${name} » est supprimée.`,
   unused: "Aucun champ ne l'utilise.",
   stays: (fields: number): string =>

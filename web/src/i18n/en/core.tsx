@@ -13,6 +13,17 @@ const core: Texts["core"] = {
   password: "Password",
   wrongPassword: "Wrong email or password. After 10 attempts, sign-in is blocked for 15 minutes.",
   lostPassword: "Forgotten password? Contact CRM support.",
+  forgottenPassword: "Forgotten password?",
+  forgottenTitle: "Forgotten password",
+  forgottenIntro: "Receive a link to choose another one.",
+  sendMeLink: "Send me a link",
+  linkMaySent: (email) => `If ${email} has access, an email has just been sent. The link works once, for 1 hour.`,
+  nothingReceived: "Nothing received? Look in your spam folder, or ask for a link again in a few minutes.",
+  newPasswordTitle: "New password",
+  newPasswordFor: (email) => `For ${email}`,
+  closesSessions: "All your open sessions will be closed, on all your devices.",
+  saveAndSignIn: "Save and sign in",
+  sendMeNewLink: "Send me a new link",
   otherServices:
     "Do you use Google, Microsoft or another service? Type your email, or open the address of your company.",
   unknownAddress: "Unknown address",
@@ -50,7 +61,7 @@ const core: Texts["core"] = {
   signUps: "Sign-ups",
   validateEmails: "Validate email addresses",
   validateEmailsLocked:
-    "Not available yet: the CRM does not send emails. Until then, anyone who signs up gets in without their address being checked.",
+    "Not available yet. Until then, anyone who signs up gets in without their address being checked.",
 
   invitation: "Invitation",
   invitationIntro: "Join your team in the CRM.",
@@ -98,6 +109,10 @@ const core: Texts["core"] = {
   copyGoneIntro: (name) => `The copy “${name}” no longer exists.`,
   copyGoneHelp: "An administrator of the company deleted it. Your work in the other companies is not affected.",
   seeMyTenants: "See my companies",
+  crashed: "This page ran into a problem",
+  crashedHelp: "It is not your doing. Reload the page, or go elsewhere. What was not saved is lost.",
+  reload: "Reload the page",
+  crashDetails: "Technical details, to report the problem",
   unknownPage: "Page not found",
   unknownPageTitle: "This page does not exist",
   backHome: "Back to the home page",
@@ -128,6 +143,20 @@ const core: Texts["core"] = {
       will keep working.
     </>
   ),
+
+  acceptedCurrencies: "Accepted currencies",
+  acceptedCurrenciesHelp: "Those your company works in. At first: that of the reference country.",
+  currency: "Currency",
+  proposedCurrency: (currency, country) =>
+    `Reference country: ${country}. Its currency, ${currency}, is not accepted.`,
+  acceptThis: (currency) => `Accept: ${currency}`,
+  acceptOne: "Accept",
+  searchCurrencies: "Name, code or country",
+  noSuchCurrency: "No currency matches.",
+  alreadyAccepted: "Already accepted",
+  currencyAccepted: (currency) => `Currency accepted: ${currency}.`,
+  currencyReferred: (currency) => `Reference currency: ${currency}.`,
+  currencyRemoved: (currency) => `Currency removed: ${currency}.`,
 
   languages: "Languages",
   languagesHelp:
@@ -167,9 +196,11 @@ const core: Texts["core"] = {
 
   countries: "Countries",
   countriesHelp: "Common to all companies. Accounts and addresses take their country from this list.",
-  searchCountries: "Country, code, culture, language or LCID",
+  searchCountries: "Country, currency, culture, language or code",
   countryCount: (count) => plural(count, "country", "countries"),
   noCountry: "No country matches.",
+  currencies: "Currencies",
+  noCurrency: "None",
   cultures: "Cultures",
   cultureCount: (count) => plural(count, "culture", "cultures"),
   noCulture: "None",

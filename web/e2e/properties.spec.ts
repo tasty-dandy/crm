@@ -1,4 +1,4 @@
-import { addProperty, expect, nameIt, test } from "./company.ts";
+import { addProperty, expect, nameIt, test, act } from "./company.ts";
 
 test("adding fields, and filling them", async ({ page, company }) => {
   const admin = await company.admin();
@@ -13,7 +13,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   const rows = diagram.getByRole("group", { name: "Comptes, Objet" }).getByRole("button");
 
   await expect(table).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await label.fill("Effectif");
   await create.click();
   const english = page.getByLabel("Nom en anglais", { exact: true });
@@ -30,7 +30,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
   await expect(page.getByText("0 compte", { exact: true })).toBeVisible();
 
   await table.click();
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Origine", "Origin");
   await type.selectOption("Date");
   // Placed before the other one.
@@ -46,7 +46,7 @@ test("adding fields, and filling them", async ({ page, company }) => {
 
   // Neither a field of the table itself, nor twice the same.
   await table.click();
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "statut", "Status");
   await create.click();
   await expect(page.getByText("Le champ « Statut » existe déjà dans la table Comptes")).toBeVisible();
@@ -95,7 +95,7 @@ test("a group of fields repeated in a record", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie");
   await admin.open(page, "objets");
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Sites");
   await page.getByLabel("Type", { exact: true }).selectOption("Groupe de champs");
   await page.getByLabel("Plusieurs").selectOption("Oui");
@@ -142,7 +142,9 @@ test("reading only", async ({ page, company }) => {
   await expect(page).toHaveURL(/objets\/contact$/);
   await expect(page.getByText("Lecture seule.")).toBeVisible();
   await page.getByRole("link", { name: "Compte", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Ajouter un champ" })).toBeDisabled();
+  await page.getByRole("button", { name: "Actions" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Voir les fiches"]);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Effectif Nombre" }).click();
   await expect(page.getByRole("button", { name: "Enregistrer" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Supprimer" })).toBeDisabled();
@@ -192,4 +194,84 @@ test("from several values to a single one, and back", async ({ page, company }) 
   await page.goto(`/${company.slug}/comptes/${id}`);
   await expect(page.locator("dt", { hasText: "Marques" })).toBeVisible();
   await expect(page.locator("dd", { hasText: "Quai" })).toBeVisible();
+});
+
+test("several fields are made one after the other, and all that is missing is told at once", async ({
+  page,
+  company,
+}) => {
+  const admin = await company.admin();
+  await admin.open(page, "objets/account/tables/accounts.accounts/nouveau-champ");
+  const grid = page.locator(".pg");
+  const name = grid.getByLabel("Nom", { exact: true });
+  const english = grid.getByLabel("Nom en anglais", { exact: true });
+  // Ready to type.
+  await expect(name).toBeFocused();
+  await grid.getByRole("button", { name: "Créer le champ", exact: true }).click();
+  await expect(name).toHaveAttribute("aria-invalid", "true");
+  await expect(english).toHaveAttribute("aria-invalid", "true");
+
+  const another = grid.getByRole("button", { name: "Créer et ajouter un autre" });
+  await name.fill("Étage");
+  await english.fill("Floor");
+  await expect(name).not.toHaveAttribute("aria-invalid", "true");
+  await another.click();
+  await expect(grid.getByText("Le champ « Étage » est créé.")).toBeVisible();
+  await expect(name).toHaveValue("");
+  await expect(name).toBeFocused();
+  await page.keyboard.type("Digicode");
+  await english.fill("Door code");
+  await another.click();
+  await expect(grid.getByText("Le champ « Digicode » est créé.")).toBeVisible();
+  // Nothing is left to save.
+  await grid.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const diagram = page.getByRole("region", { name: "Diagramme de l'objet Compte" });
+  await expect(diagram.getByText("Étage")).toBeVisible();
+  await expect(diagram.getByText("Digicode")).toBeVisible();
+});
+
+test("what is typed stays while the fields change", async ({ page, company }) => {
+  const admin = await company.admin();
+  const schema = await admin.api("PUT", "/schemas/tables/accounts");
+  const fields = `/schemas/${schema.id}/fields`;
+  const field = (key: string, name: string, required = false) => ({
+    key,
+    labels: { fr: name },
+    type: "text",
+    multiple: false,
+    required,
+  });
+  const priority = await admin.api("POST", fields, field("priority", "Priorité"));
+  const { id } = await admin.account("Brasserie");
+  await admin.open(page, `comptes/${id}/modifier`);
+  await page.getByLabel("Nom").fill("Brasserie du Quai");
+  await page.getByLabel("Priorité").fill("Haute");
+
+  // Someone else removes this field, and adds one that is required.
+  await admin.api("DELETE", `${fields}/${priority.id}`);
+  await admin.api("POST", fields, field("origin", "Origine", true));
+  const save = page.getByRole("button", { name: "Enregistrer la fiche" });
+  await save.click();
+  await expect(
+    page.getByText("Le champ « Priorité » vient d'être retiré. Votre fiche n'est pas enregistrée."),
+  ).toBeVisible();
+  await expect(page.getByLabel("Priorité")).toHaveCount(0);
+  await expect(page.getByLabel("Nom")).toHaveValue("Brasserie du Quai");
+  const origin = page.getByLabel("Origine");
+  await expect(origin).toBeVisible();
+  await origin.fill("Salon");
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
+
+  // Nobody typed in the field that has just become required.
+  await page.goto(`/${company.slug}/comptes/${id}/modifier`);
+  await expect(origin).toHaveValue("Salon");
+  await admin.api("POST", fields, field("zone", "Zone", true));
+  await save.click();
+  const zone = page.getByLabel("Zone");
+  await expect(zone).toHaveAttribute("aria-invalid", "true");
+  await zone.fill("Nord");
+  await save.click();
+  await expect(page.getByRole("heading", { name: "Brasserie du Quai" })).toBeVisible();
 });

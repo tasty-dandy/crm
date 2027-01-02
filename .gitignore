@@ -32,6 +32,9 @@ node_modules
 # Sauvegardes faites avant chaque mise en production
 /backups
 
+# Fichiers déposés dans les fiches
+/files
+
 # Compiled by Python
 __pycache__
 *.tsbuildinfo

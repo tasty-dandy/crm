@@ -4,33 +4,47 @@
 //! an account but its id. The accounts of a contact are only shown to people
 //! who may see accounts.
 
+mod anonymising;
+mod deeds;
+mod merging;
 mod model;
 mod objects;
 mod reach;
 mod reason;
+mod retention;
 mod routes;
 mod store;
 mod structure;
+mod views;
 
 use axum::Router;
 use crm_kernel::culture::Names;
-use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::records::Relation;
-use crm_kernel::screens::Supplied;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
+use crm_kernel::events::{BoxFuture, Change, Column, ObjectType};
+use crm_kernel::merging::{Holding, Merge, Moved};
+use crm_kernel::people::Anonymised;
+use crm_kernel::records::{Relation, Values};
+use crm_kernel::retention::leaving::Kept;
+use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
+use crm_kernel::views::{Asked, Lines, Listing, Page, Part, Sheet};
 use crm_kernel::{
-    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
-    SettingsState,
+    Assignment, CopiedTable, Db, IN_CHARGE, Mask, Migration, Module, Permission, Removal, Result,
+    SettingsState, TenantTx,
 };
 use crm_schemas::Table;
+use uuid::Uuid;
 
-use reach::{EMAILS, PHONES};
-
+pub use model::{ContactInput, LinkInput, LinkUpdate, NewContact};
+pub use reach::{Channel, EMAILS, PHONES, ReachInput};
 pub use reason::Reason;
+// Whoever writes with these checked that the person may.
+pub use store::{create_as, get, link_as, set_archived, unlink, update_link, write};
 
 pub const READ: Permission = Permission::new("contacts.read");
 pub const WRITE: Permission = Permission::needing("contacts.write", READ);
 pub const ARCHIVE: Permission = Permission::needing("contacts.archive", READ);
+pub const MERGE: Permission = Permission::needing("contacts.merge", READ);
 
 /// What tenants can extend with their own properties.
 pub const TABLE: Table = Table {
@@ -110,6 +124,7 @@ pub const TABLE: Table = Table {
     object: "contacts.contacts",
     read: READ,
     owner: None,
+    people: true,
 };
 
 const CONTACT: Names = Names::new("Contact", "Contact", "Contacto", "Kontakt", "Contatto");
@@ -142,6 +157,7 @@ pub const EMAIL_TABLE: Table = Table {
         key: "contact_id",
         names: CONTACT,
     }),
+    people: true,
 };
 
 /// Their phones.
@@ -172,6 +188,7 @@ pub const PHONE_TABLE: Table = Table {
         key: "contact_id",
         names: CONTACT,
     }),
+    people: true,
 };
 
 /// The accounts they work with. Only shown to people who may see accounts too.
@@ -208,7 +225,13 @@ pub const LINKS: Table = Table {
         key: "contact_id",
         names: CONTACT,
     }),
+    people: true,
 };
+
+/// What a contact is for the events.
+pub fn object() -> &'static ObjectType {
+    &objects::OBJECTS[0]
+}
 
 pub struct Contacts;
 
@@ -247,11 +270,23 @@ impl Module for Contacts {
                 version: 6,
                 sql: include_str!("../migrations/0006_linked_properties.sql"),
             },
+            Migration {
+                version: 7,
+                sql: include_str!("../migrations/0007_anonymised.sql"),
+            },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_retention.sql"),
+            },
+            Migration {
+                version: 9,
+                sql: include_str!("../migrations/0009_leaving.sql"),
+            },
         ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
-        &[READ, WRITE, ARCHIVE]
+        &[READ, WRITE, ARCHIVE, MERGE]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -264,6 +299,171 @@ impl Module for Contacts {
 
     fn relations(&self) -> &'static [Relation] {
         structure::RELATIONS
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        merging::HOLDINGS
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(merging::merge(tx, merge))
+    }
+
+    fn write_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Option<Uuid>,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
+        Box::pin(async move {
+            if object != "contact" {
+                return Ok(None);
+            }
+            store::write(tx, id, values).await.map(Some)
+        })
+    }
+
+    /// Someone anonymised stays so.
+    fn is_closed<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            Ok(object == "contact" && store::get(tx, id).await?.anonymised_at.is_some())
+        })
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(deeds::at(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(deeds::asks(tx, place, key, given))
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(deeds::act(tx, place, key, values))
+    }
+
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if object != "contact" {
+                return Ok(false);
+            }
+            store::set_archived(tx, id, archived).await?;
+            Ok(true)
+        })
+    }
+
+    fn anonymise_again<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        done: &'a Anonymised,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(anonymising::again(tx, done))
+    }
+
+    fn kept<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Kept>>> {
+        Box::pin(async { Ok(vec![retention::kept(tx).await?]) })
+    }
+
+    fn leave<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        _kept: &'a Kept,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(anonymising::for_good(tx, id))
+    }
+
+    fn in_menu(&self) -> &'static [&'static str] {
+        &["contact"]
+    }
+
+    fn listing<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Listing>>> {
+        Box::pin(async move {
+            match object {
+                "contact" => views::listing(tx).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn lines<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        asked: &'a Asked,
+    ) -> BoxFuture<'a, Result<Option<Lines>>> {
+        Box::pin(async move {
+            match object {
+                "contact" => views::lines(tx, asked).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn sheet<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Sheet>>> {
+        Box::pin(async move {
+            match object {
+                "contact" => views::sheet(tx, id).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn part<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        key: &'a str,
+        object: &'a str,
+        id: Uuid,
+        page: Page,
+    ) -> BoxFuture<'a, Result<Option<Part>>> {
+        let _ = object;
+        Box::pin(views::part(tx, key, id, page))
+    }
+
+    fn screens(&self) -> &'static [Screen] {
+        structure::SCREENS
     }
 
     fn supplied(&self) -> &'static [Supplied] {
@@ -323,6 +523,15 @@ impl Module for Contacts {
             .filter(|inner| !inner.free);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
         tables
+    }
+
+    /// The accounts that someone is linked to are only told to who sees them.
+    fn hide_changes<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        changes: &'a mut Vec<Change>,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(store::hide_links(tx, changes))
     }
 
     fn routes(&self) -> Router<Db> {

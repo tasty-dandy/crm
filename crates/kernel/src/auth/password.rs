@@ -4,6 +4,7 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
+use uuid::Uuid;
 
 use crate::{Error, Reason, Result};
 
@@ -38,6 +39,19 @@ fn hash_now(password: &str) -> Result<String> {
         .hash_password(password.as_bytes())
         .map(|hash| hash.to_string())
         .map_err(|error| Error::Internal(error.to_string()))
+}
+
+/// Of a short secret, always the same for the same owner: it is found again by it. As slow as
+/// for a password, which a short one needs.
+pub async fn fingerprint(secret: String, owner: Uuid) -> Result<String> {
+    in_background(move || {
+        let mut hash = [0; 32];
+        Argon2::default()
+            .hash_password_into(secret.as_bytes(), owner.as_bytes(), &mut hash)
+            .map(|()| hex::encode(hash))
+            .map_err(|error| Error::Internal(error.to_string()))
+    })
+    .await?
 }
 
 /// Checks the password of an address, counting failures. `stored` is `None`

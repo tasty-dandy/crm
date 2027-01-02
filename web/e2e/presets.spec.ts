@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { PresetObject } from "../src/api/types/PresetObject.ts";
 import type { TableName } from "../src/i18n/names.ts";
 import { addProperty, expect, test } from "./company.ts";
+import { opened } from "./families.ts";
 
 const constants = (values: Record<string, string>) =>
   Object.fromEntries(
@@ -16,9 +17,9 @@ test("a preset starts the new addresses in France", async ({ page, company }) =>
 
   // Built next to the objects.
   await claire.open(page, "objets");
-  await page.getByRole("link", { name: "Presets" }).click();
-  await expect(page.getByText("Un preset remplit d'avance")).toBeVisible();
-  await page.getByRole("link", { name: "Nouveau preset" }).click();
+  const presets = await opened(page, "Presets");
+  await expect(presets.getByText("Rien pour l'instant")).toBeVisible();
+  await presets.getByRole("link", { name: "Nouveau preset" }).click();
   await page.getByLabel("Nom du preset").fill("Espagne");
   await page.getByLabel("S'applique à").selectOption("Adresse");
   await page.getByRole("button", { name: "Créer le preset" }).click();
@@ -96,7 +97,7 @@ test("a preset starts the new addresses in France", async ({ page, company }) =>
   await dialog.getByRole("button", { name: "Annuler" }).click();
 
   await claire.open(page, "objets/presets");
-  await page.getByRole("link", { name: "Madrid" }).click();
+  await page.locator(".guards-center").getByRole("link", { name: "Madrid" }).click();
   await expect(page.getByLabel("S'applique à")).toBeDisabled();
   await page.getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(dialog).toContainText("Un profil l'utilise");
@@ -245,7 +246,7 @@ test("a preset fills the fields that the company added", async ({ page, company 
   await region.getByLabel("Valeur").fill("Bretagne");
   await page.getByRole("button", { name: "Enregistrer" }).click();
   await expect(row(page, "Région : Bretagne")).toHaveCount(1);
-  await page.getByRole("link", { name: "Ouest" }).click();
+  await page.locator(".guards-center").getByRole("link", { name: "Ouest" }).click();
   await expect(region.getByLabel("Valeur")).toHaveValue("Bretagne");
 });
 
@@ -283,7 +284,7 @@ test("a preset copies from the company and from the person signed in", async ({ 
 
   // It follows the settings of the company.
   await page.getByRole("link", { name: "Réglages" }).click();
-  await page.getByLabel("Pays de référence").selectOption("Belgique");
+  await page.getByLabel("Pays de référence", { exact: true }).selectOption("Belgique");
   await page.getByRole("button", { name: "Enregistrer" }).first().click();
   await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
   await claire.open(page, `comptes/${account}`);

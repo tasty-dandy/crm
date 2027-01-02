@@ -33,18 +33,11 @@ const NAMES: Names = Names::new("Essai", "Test", "Prueba", "Test", "Prova");
 /// Only screens, as a module that nobody wrote yet would have.
 struct Screens(&'static [Screen], &'static [Supplied]);
 
-const SCREENS: &[Screen] = &[
-    Screen {
-        key: "contact",
-        names: NAMES,
-        object: Some("contact"),
-    },
-    Screen {
-        key: "home",
-        names: NAMES,
-        object: None,
-    },
-];
+const SCREENS: &[Screen] = &[Screen {
+    key: "home",
+    names: NAMES,
+    object: None,
+}];
 
 impl Module for Screens {
     fn name(&self) -> &'static str {
@@ -134,7 +127,7 @@ async fn with_screens(pool: &PgPool) -> Client {
     client(&db, &app, "Tenant").await
 }
 
-fn information(key: &str) -> Value {
+pub fn information(key: &str) -> Value {
     json!([{ "type": "information", "key": key }])
 }
 
@@ -142,7 +135,7 @@ fn count() -> Value {
     json!([{ "type": "calculation", "calculation": "count" }])
 }
 
-fn widget(title: &str, component: &str, object: &str, definition: Value) -> Value {
+pub fn widget(title: &str, component: &str, object: &str, definition: Value) -> Value {
     json!({ "labels": { "fr": title }, "component": component, "object": object,
             "definition": definition })
 }
@@ -159,7 +152,7 @@ fn contacts() -> Value {
     )
 }
 
-fn section(key: &str, content: Value) -> Value {
+pub fn section(key: &str, content: Value) -> Value {
     json!({ "key": key, "width": "full", "arrangement": "top", "content": content })
 }
 
@@ -171,7 +164,7 @@ fn tab(key: &str, sections: Value) -> Value {
     json!({ "key": key, "labels": { "fr": key }, "sections": sections })
 }
 
-fn placed(key: &str, path: &[&str]) -> Value {
+pub fn placed(key: &str, path: &[&str]) -> Value {
     json!({ "type": "widget", "key": key, "widget": key, "path": path })
 }
 
@@ -186,7 +179,7 @@ fn inner(section: Value) -> Value {
 }
 
 /// Saves the layout over the current one.
-async fn try_save(
+pub async fn try_save(
     client: &Client,
     screen: &str,
     sections: Value,
@@ -197,13 +190,13 @@ async fn try_save(
     client.send("PUT", &path, layout).await
 }
 
-async fn save(client: &Client, screen: &str, sections: Value) -> Value {
+pub async fn save(client: &Client, screen: &str, sections: Value) -> Value {
     let (status, body) = try_save(client, screen, sections).await;
     assert!(status.is_success(), "{status} {body}");
     body
 }
 
-async fn add(client: &Client, widget: Value) -> Value {
+pub async fn add(client: &Client, widget: Value) -> Value {
     client.ok("POST", WIDGETS, widget).await
 }
 
@@ -284,7 +277,13 @@ async fn link(client: &Client, contact: &Value, account: &Value) {
     client.ok("POST", &path, link).await;
 }
 
-async fn guard(client: &Client, name: &str, object: &str, field: &str, comparison: &str) -> Value {
+pub async fn guard(
+    client: &Client,
+    name: &str,
+    object: &str,
+    field: &str,
+    comparison: &str,
+) -> Value {
     let condition = json!({ "type": "field", "field": field, "is": comparison });
     let definition = json!({ "matching": "all", "conditions": [condition] });
     let guard = json!({ "labels": { "fr": name }, "object": object, "definition": definition });
@@ -309,6 +308,8 @@ async fn a_screen_that_nobody_arranged_stays_as_it_was(pool: PgPool) {
         })
         .collect();
     let wide = [
+        "workflows.account",
+        "relations.account",
         "contacts.contacts",
         "accounts.properties",
         "accounts.addresses",
@@ -327,8 +328,9 @@ async fn a_screen_that_nobody_arranged_stays_as_it_was(pool: PgPool) {
     // As it was at some time, without what cannot tell.
     let path = format!("{ACCOUNT}/page?record={}&past=true", id(&quai));
     let past = client.ok("GET", &path, Value::Null).await;
-    let first = &past["sections"][0]["content"][0]["key"];
-    assert_eq!(first, "accounts.properties");
+    let first = past["sections"][0]["content"].as_array().unwrap().iter();
+    let first: Vec<_> = first.map(|one| one["key"].as_str().unwrap()).collect();
+    assert_eq!(first[..2], ["relations.account", "accounts.properties"]);
 
     // What nobody placed is at the end.
     let supplied = json!([{ "type": "supplied", "key": "accounts.history" }]);
@@ -652,7 +654,7 @@ async fn each_place_takes_what_suits_it(pool: PgPool) {
         ),
         (
             "list",
-            json!({ "places": named, "sort": { "information": "status" } }),
+            json!({ "places": named, "sort": { "information": "addresses.city" } }),
             is("sort.information", "unsuited_order"),
         ),
         (
@@ -700,16 +702,20 @@ async fn each_place_takes_what_suits_it(pool: PgPool) {
 async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
     let db = db(&pool).await;
     let app = app(&db);
-    let client = client(&db, &app, "Tenant").await;
+    let (_, client) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let schema = schema(&client).await;
     add_field(&client, &schema, "since", "Client depuis", "date").await;
     add_field(&client, &schema, "size", "Effectif", "number").await;
     add_field(&client, &schema, "origin", "Origine", "text").await;
     let group = account(&client, "Groupe", json!({})).await;
-    for (name, status, since, size, origin) in [
+    let me = client.get("/auth/me").await.1["user"]["id"].clone();
+    // By code it would be Austria, Belgium, then Germany.
+    for (name, status, country, owner, since, size, origin) in [
         (
             "Port",
             "customer",
+            "DE",
+            &Value::Null,
             Some("2024-03-12"),
             Some(5),
             Some("Salon"),
@@ -717,14 +723,17 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
         (
             "Halles",
             "prospect",
+            "BE",
+            &me,
             Some("2023-09-04"),
             Some(20),
             Some("salon"),
         ),
-        ("Quai", "customer", None, None, None),
+        ("Quai", "customer", "AT", &Value::Null, None, None, None),
     ] {
         let extended = json!({ "since": since, "size": size, "origin": origin });
-        let more = json!({ "status": status, "parent_id": group["id"], "extended": extended });
+        let more = json!({ "status": status, "country": country, "assigned_user_id": owner,
+                           "parent_id": group["id"], "extended": extended });
         account(&client, name, more).await;
     }
     let named = |more: Value| {
@@ -734,6 +743,7 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
         )
     };
     let by_size = json!({ "sort": { "information": "extended.size", "descending": true } });
+    let by = |key: &str, descending: bool| json!({ "sort": { "information": key, "descending": descending } });
     let grouped =
         |by: &str, value: Value| json!({ "places": { "group": information(by), "value": value } });
     let sum = json!([{ "type": "calculation", "calculation": "sum", "of": "extended.size" }]);
@@ -742,13 +752,25 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
     for (title, component, definition) in [
         ("noms", "table", named(json!({ "limit": 2 }))),
         ("tailles", "table", named(by_size)),
+        ("etapes", "table", named(by("status", false))),
+        ("pays", "table", named(by("country", false))),
+        ("responsables", "table", named(by("assigned_user_id", true))),
         ("statuts", "bars", grouped("status", count())),
         ("origines", "bars", grouped("extended.origin", sum)),
         ("arrivees", "timeline", timeline),
     ] {
         add(&client, widget(title, component, "account", definition)).await;
     }
-    let titles = ["noms", "tailles", "statuts", "origines", "arrivees"];
+    let titles = [
+        "noms",
+        "tailles",
+        "etapes",
+        "pays",
+        "responsables",
+        "statuts",
+        "origines",
+        "arrivees",
+    ];
     let content: Vec<_> = titles
         .iter()
         .map(|key| placed(key, &["children"]))
@@ -761,6 +783,11 @@ async fn records_are_put_in_order_and_in_groups(pool: PgPool) {
         (vec!["Halles", "Port"], &json!(3))
     );
     assert_eq!(names(&read("tailles").await), ["Halles", "Port", "Quai"]);
+    // What people read makes the order, not the keys.
+    let first = |shown: &Value| names(shown)[0].to_owned();
+    assert_eq!(first(&read("etapes").await), "Halles");
+    assert_eq!(names(&read("pays").await), ["Port", "Quai", "Halles"]);
+    assert_eq!(first(&read("responsables").await), "Halles");
     let shown = rows(&read("statuts").await);
     assert_eq!(shown, [json!(["customer", 2]), json!(["prospect", 1])]);
     // « Salon » and « salon » are the same.
@@ -1519,6 +1546,8 @@ fn a_screen_holds_or_nothing_starts() {
             read: None,
             aside: false,
             past: false,
+            shows: crm_kernel::views::Shows::Part,
+            fields: None,
         }
     }
     let refused = |screens: Screens| match Registry::new(modules(screens)) {
@@ -1941,4 +1970,71 @@ async fn what_a_module_supplies_can_be_removed(pool: PgPool) {
     assert_eq!(saved["removed"], json!([]));
     let shown = page(&client, "account", Some(&quai)).await.to_string();
     assert!(shown.contains("accounts.history"));
+}
+
+/// Its name is shown above it, in the languages that it has.
+#[sqlx::test(migrations = false)]
+async fn a_section_shows_its_name(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let quai = account(&client, "Quai", json!({})).await;
+    add(&client, contacts()).await;
+    let named = |labels: Value| {
+        let section = section("a", json!([placed("contacts", &["contacts"])]));
+        json!([with(section, json!({ "labels": labels }))])
+    };
+
+    save(
+        &client,
+        "account",
+        named(json!({ "fr": " Équipe ", "en": "Team", "de": "" })),
+    )
+    .await;
+    let shown = page(&client, "account", Some(&quai)).await;
+    assert_eq!(shown[0]["labels"], json!({ "fr": "Équipe", "en": "Team" }));
+
+    // Emptied, or never named.
+    for labels in [json!({ "fr": " ", "en": "" }), json!({}), Value::Null] {
+        save(&client, "account", named(labels)).await;
+        let shown = page(&client, "account", Some(&quai)).await;
+        assert_eq!(shown[0]["labels"], Value::Null);
+    }
+
+    // A translation goes with the name of the tenant.
+    let answer = try_save(&client, "account", named(json!({ "en": "Team" }))).await;
+    assert_eq!(why(&answer), (422, "sections[0].labels.fr", "required"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_widget_shows_the_billing_address(pool: PgPool) {
+    let db = db(&pool).await;
+    let app = app(&db);
+    let client = client(&db, &app, "Tenant").await;
+    let fields = crate::objects::schema_of(&client, "accounts.addresses").await;
+    let billing = json!({ "key": "billing", "labels": { "fr": "Facturation" }, "type": "boolean",
+                          "only_one": true });
+    let billing = client.ok("POST", &fields, billing).await;
+    let places = json!({ "information": [
+        { "type": "information", "key": "name" },
+        { "type": "information", "key": "addresses.extended.billing.city" }] });
+    let details = widget("Facture", "details", "account", json!({ "places": places }));
+    add(&client, details).await;
+    let content = json!([placed("facture", &[])]);
+    save(&client, "account", json!([section("top", content)])).await;
+    let quai = account(&client, "Quai", json!({})).await;
+    let path = format!("/accounts/{}/addresses", quai["id"].as_str().unwrap());
+    for (city, billed) in [("Lyon", false), ("Paris", true), ("Brest", false)] {
+        let address = json!({ "kind": "billing", "line1": "1 rue X", "city": city,
+                              "country": "FR", "extended": { "billing": billed } });
+        client.ok("POST", &path, address).await;
+    }
+    let shown = data(&client, "account", "facture", Some(&quai)).await;
+    assert_eq!(rows(&shown), [json!(["Quai", "Paris"])]);
+    assert_eq!(shown["columns"][1]["labels"]["fr"], "Facturation – Ville");
+    // The field stays as long as the widget needs it.
+    let field = format!("{fields}/{}", billing["id"].as_str().unwrap());
+    let answer = client.send("DELETE", &field, Value::Null).await;
+    assert_eq!(why(&answer).0, 409, "{}", answer.1);
+    assert_eq!(answer.1["error"]["reason"], "setting_used", "{}", answer.1);
 }

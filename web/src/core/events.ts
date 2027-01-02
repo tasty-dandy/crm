@@ -8,8 +8,10 @@ import type { Title } from "../api/types/Title.ts";
 import type { ExtendedSchema } from "../modules/schemas/schema.ts";
 import { t } from "../i18n/index.ts";
 import { named, ownName, titleText } from "../i18n/names.ts";
-import { countryName, cultureName, number, type PermissionTexts } from "../i18n/words.ts";
-import { moment } from "../ui/format.ts";
+import { countryName, cultureName, currencyName, number, type PermissionTexts } from "../i18n/words.ts";
+import { calendarDate, moment } from "../ui/format.ts";
+import type { SettingChange } from "../api/types/SettingChange.ts";
+import { COMPANY_CONNECTIONS_PAGE } from "./apiAccess.ts";
 import type { Changed, ObjectLook, ScreenModule } from "./module.ts";
 
 /** What is about the company itself. */
@@ -17,13 +19,21 @@ const OWN: Record<string, ObjectLook> = {
   user: { icon: "person", color: "teal", path: () => "reglages/membres" },
   access: { icon: "key", color: "orange", path: () => "reglages/membres" },
   invitation: { icon: "mail", color: "pink", path: () => "reglages/membres" },
-  profile: { icon: "person", color: "purple", path: () => "reglages/profils" },
-  team: { icon: "person", color: "pink", path: () => "reglages/equipes" },
-  role: { icon: "lock", color: "purple", path: () => "reglages/roles" },
+  profile: { icon: "person", color: "purple", path: (id) => `reglages/profils/${id}` },
+  team: { icon: "person", color: "pink", path: (id) => `reglages/equipes/${id}` },
+  role: { icon: "lock", color: "purple", path: (id) => `reglages/roles/${id}` },
+  email_text: { icon: "mail", color: "purple", path: () => "reglages/emails" },
+  email_look: { icon: "mail", color: "purple", path: () => "reglages/emails/apparence" },
   oidc_provider: { icon: "key", color: "blue", path: () => "reglages/connexion" },
   settings: { icon: "gear", color: "teal", path: () => "reglages" },
   tenant: { icon: "gear", color: "teal", path: () => "reglages" },
   token: { icon: "key", color: "orange" },
+  access_profile: { icon: "key", color: "purple" },
+  connection: {
+    icon: "key",
+    color: "purple",
+    path: (id) => `${COMPANY_CONNECTIONS_PAGE}/${id}`,
+  },
 };
 /** Of an object that no block shows. */
 const UNKNOWN: ObjectLook = { icon: "box", color: "ink" };
@@ -38,16 +48,28 @@ export function lookOf(object: string, modules: ScreenModule[]): ObjectLook {
 export const titleIn = (look: ObjectLook, title: Title) =>
   (typeof title === "string" && look.title?.(title)) || titleText(title);
 
+/** Where a setting that changed can be opened. Nothing for one that is gone. */
+export function placeOfSetting(
+  look: ObjectLook,
+  { action, place, owner }: Pick<SettingChange, "action" | "place" | "owner">,
+): string | undefined {
+  if (action === "removed") return undefined;
+  if (look.at) return look.at(place ?? {}, owner);
+  // What only belongs to something else is on its page.
+  const id = (owner as { id?: string } | null)?.id ?? place?.["id"];
+  return id && look.path?.(id);
+}
+
 /** Names of permissions: those about the records of an object are also told by the menu. */
 function permissionText(modules: ScreenModule[]) {
   const items = modules.flatMap(({ menu }) => menu());
   const nameOf = (permission: string) => {
     const known = t.permissions[permission as keyof PermissionTexts];
     if (known) return known;
-    const [, record, action] = /^(.+)\.(read|write|archive)$/.exec(permission) ?? [];
+    const [, record, action] = /^(.+)\.(read|write|archive|merge)$/.exec(permission) ?? [];
     const item = items.find((one) => one.permission === `${record}.read`);
     return item && action
-      ? item.label + t.common.colon + t.roles[action as "read" | "write" | "archive"]
+      ? item.label + t.common.colon + t.roles[action as "read" | "write" | "archive" | "merge"]
       : permission;
   };
   return (field: string, value: JsonValue) => {
@@ -67,11 +89,24 @@ export const nameOr = (names: Names | null, technical: string) =>
 
 /** « Compte : modification ». */
 export function eventName(
-  event: Pick<JournalEvent, "event" | "event_names" | "object_type" | "object_names">,
+  event: Pick<
+    JournalEvent,
+    "event" | "event_names" | "event_labels" | "object_type" | "object_names"
+  > &
+    Partial<Pick<JournalEvent, "incoming">>,
 ): string {
+  // The company made it: it is about nothing else than itself.
+  if (event.event_labels) return named(event.event_labels);
+  if (event.incoming) {
+    const { method } = event.incoming;
+    return method ? t.journal.received(method) : t.journal.receivedUnknown;
+  }
   const object = nameOr(event.object_names, event.object_type);
   return `${object}${t.common.colon}${nameOr(event.event_names, event.event)}`;
 }
+
+/** A list of these is told as each one is. */
+const ONE_OF: Record<string, string> = { cultures: "culture", currencies: "currency" };
 
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:/;
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -90,12 +125,14 @@ function text(
   if (typeof value === "string") {
     if (field === "culture") return cultureName(value);
     if (field === "country") return countryName(value);
+    if (field === "currency") return currencyName(value);
+    if (field === "away_until") return calendarDate(value);
     if (INSTANT.test(value)) return moment(value);
     // Means nothing to people.
     return ID.test(value) ? t.journal.hidden : value;
   }
   if (Array.isArray(value)) {
-    const one = field === "cultures" ? "culture" : field;
+    const one = ONE_OF[field] ?? field;
     return value.map((item) => text(one, item, look, whole)).join(", ") || null;
   }
   // The other objects are names in several languages, alone or in what bears them.

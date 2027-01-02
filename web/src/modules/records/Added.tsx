@@ -5,12 +5,16 @@ import { ApiError } from "../../api/error.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { ExtendedInput, SavedRow } from "../schemas/ExtendedInput.tsx";
+import { Live } from "../schemas/formula/Live.tsx";
+import { MaskedRow } from "../schemas/Masked.tsx";
+import { Pending, usePendingIn } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText, withdrawnIn } from "../schemas/values.ts";
 import { MarkedText, WithMark } from "../schemas/Withdrawn.tsx";
 import { fieldsOf } from "./kind.ts";
+import { isSingle } from "./onlyOne.ts";
 
 /** What is typed for these fields, at the end of a form. `target`: their table. */
 export function useAdded(target: string, saved: Values = {}) {
@@ -19,25 +23,39 @@ export function useAdded(target: string, saved: Values = {}) {
   const fields = activeOnly(fieldsOf(target, schemas));
   const [drafts, setDrafts] = useState(() => draftsOf(fields, saved, schemas));
   return {
+    schemas,
     extended: () => valuesOf(fields, drafts, schemas),
-    inputs: (error: unknown) => (
+    /** `record`: what is typed in the rest of the form. */
+    inputs: (error: unknown, record: object) => (
       <AddedInputs
+        live={{ target, record: { ...record, extended: valuesOf(fields, drafts, schemas) } }}
         fields={fields}
         drafts={drafts}
         onChange={setDrafts}
         schemas={schemas}
         error={error}
+        saved={saved}
       />
     ),
   };
 }
 
+const NONE: Values = {};
+
+/** The row as it would be sent, for what is worked out with it. */
+export type Typed = Omit<Parameters<typeof Live>[0], "fields" | "children">;
+
 export function AddedInputs({
   bare = false,
+  saved = NONE,
+  live,
   ...props
 }: {
   /** Alone in the form: nothing to tell them from. */
   bare?: boolean;
+  /** What the row has now. */
+  saved?: Values | undefined;
+  live: Typed;
   fields: Field[];
   drafts: DraftObject;
   onChange: (drafts: DraftObject) => void;
@@ -45,14 +63,18 @@ export function AddedInputs({
   /** Answer of the server. */
   error: unknown;
 }) {
-  if (bare) return <ExtendedInput {...props} path="extended" />;
-  return (
-    props.fields.length > 0 && (
-      <Section>
-        <ExtendedInput {...props} path="extended" />
-      </Section>
-    )
+  // What waits for another row is not about this one.
+  const inputs = (
+    <MaskedRow value={null}>
+      <SavedRow value={saved}>
+        <Live {...live} fields={props.fields}>
+          <ExtendedInput {...props} path="extended" />
+        </Live>
+      </SavedRow>
+    </MaskedRow>
   );
+  if (bare) return inputs;
+  return props.fields.length > 0 && <Section>{inputs}</Section>;
 }
 
 function Section({ children }: { children: React.ReactNode }) {
@@ -65,9 +87,9 @@ function Section({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Whether an answer of the server is shown under one of these fields. */
+/** Whether an answer of the server is shown under one of these fields, or of what only some rows have. */
 export const isAboutAdded = (error: unknown) =>
-  error instanceof ApiError && Boolean(error.field?.startsWith("extended."));
+  error instanceof ApiError && /^(extended|specializations)\./.test(error.field ?? "");
 
 /** Whether one of them has a value withdrawn from its list since. */
 export const hasWithdrawn = (target: string, values: Values, schemas: ExtendedSchema[]) =>
@@ -78,17 +100,37 @@ export function AddedLines({
   target,
   values,
   schemas,
+  fields = fieldsOf(target, schemas),
+  row = null,
 }: {
   target: string;
   values: Values;
   schemas: ExtendedSchema[];
+  /** Only these ones, in this order. */
+  fields?: Field[];
+  /** Its id, for its masked values to be shown on demand. */
+  row?: string | null;
 }) {
-  const filled = fieldsOf(target, schemas).filter(({ key }) => values[key] !== undefined);
-  return filled.map((field) => (
-    <span key={field.id} className="added-line">
-      <span className="muted">{named(field.labels)}</span> <Filled {...{ field, values, schemas }} />
-    </span>
-  ));
+  const pendingFor = usePendingIn(row);
+  // What a single row has is a badge: see `Badges`.
+  const filled = fields.filter(
+    (field) => (values[field.key] !== undefined && !isSingle(field)) || pendingFor(field),
+  );
+  return (
+    <MaskedRow value={row}>
+      {filled.map((field) => (
+        <span key={field.id} className="added-line">
+          <span className="muted">{named(field.labels)}</span>{" "}
+          {values[field.key] === undefined ? (
+            <span className="muted">{t.common.notFilled}</span>
+          ) : (
+            <Filled {...{ field, values, schemas }} />
+          )}
+          <Pending field={field} schemas={schemas} />
+        </span>
+      ))}
+    </MaskedRow>
+  );
 }
 
 function Filled({ field, values, schemas }: { field: Field; values: Values; schemas: ExtendedSchema[] }) {

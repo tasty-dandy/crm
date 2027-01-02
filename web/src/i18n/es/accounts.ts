@@ -12,6 +12,12 @@ const accounts: Texts["accounts"] = {
     unknown: "Cuenta no encontrada",
     unknownHelp: "Compruebe la dirección o busque la cuenta en la lista.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "Una cuenta",
+    seenBy: "Los roles que tienen derecho a ver las cuentas.",
+    createFirst: "Cree una cuenta para ver la ficha con datos reales.",
+  },
   list: {
     search: "Buscar un nombre",
     create: "Nueva cuenta",
@@ -25,11 +31,9 @@ const accounts: Texts["accounts"] = {
     noMatchHelp: "Pruebe con otro nombre o con menos filtros.",
     count: (count) => plural(count, "cuenta", "cuentas"),
   },
-  account: "Cuenta",
   allStatuses: "Todos los estados",
   allIndustries: "Todos los sectores",
   noIndustry: "Sin sector",
-  lastChange: "Última modificación",
 
   create: "Crear la cuenta",
   toCreate: "Para crear una cuenta",
@@ -37,16 +41,12 @@ const accounts: Texts["accounts"] = {
   restLater: "El resto se completa después, desde la ficha.",
 
   progress: "Progreso",
-  makeCustomer: "Convertir en cliente",
-  makeCustomerAgain: "Volver a convertir en cliente",
   bravo: "¡Enhorabuena!",
   nowCustomer: (name) => `${name} ya es su cliente.`,
   customerAgain: (name) => `${name} vuelve a ser su cliente.`,
   seeParent: "Ver la cuenta principal",
   hiddenParent: "Una cuenta que usted no ve",
 
-  addAddress: "Añadir una dirección",
-  editAddress: "Modificar la dirección",
   removeThisAddress: (line) => `Quitar la dirección ${line}`,
   noAddress: "Ninguna dirección",
   usedFor: "Se usa para",
@@ -57,9 +57,28 @@ const accounts: Texts["accounts"] = {
   country: "País",
   countryAtFirst: (tenant) => `Al principio, el de ${tenant}.`,
   withoutCountry: "Sin país, no se comprueba nada.",
+  /** Beside an address. */
+  isPrimary: "Principal",
+  primaryHelp: "Su ciudad aparece en la parte superior de la ficha.",
+  replacesPrimary: (which: string) => `Ocupará el lugar de «${which}».`,
+  /** After an address, in the history. */
+  notPrimary: (which: string) => `${which} ya no es la dirección principal`,
+  /** What a service says of an address. */
+  checking: {
+    check: "Validar la dirección",
+    verified: "Dirección reconocida.",
+    unknown: "Dirección no reconocida. Compruébela o guárdela tal cual.",
+    noNumber: "La calle existe, pero no este número. Compruébelo o guárdela tal cual.",
+    numberUnknown: "número desconocido",
+    choose: "Elija la dirección correcta en la lista o guarde la suya tal cual.",
+    saveAnyway: "Puede guardar la dirección tal cual.",
+    source: (name: string) => `Fuente: ${name}`,
+    unverified: "No verificada",
+    checkIt: "Comprobar",
+    checkThis: (line: string) => `Comprobar la dirección ${line}`,
+  },
   saveAddress: "Guardar la dirección",
   removingAddress: "¿Quitar esta dirección?",
-  removeAddress: "Quitar la dirección",
   addressAdded: "ha añadido una dirección",
   addressUpdated: "ha modificado una dirección",
   addressRemoved: "ha quitado una dirección",

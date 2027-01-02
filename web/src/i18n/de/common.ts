@@ -13,11 +13,13 @@ const common: Texts["common"] = {
   member: "Mitglied",
 
   save: "Speichern",
+  isSaved: "Gespeichert",
   cancel: "Abbrechen",
   close: "Schließen",
   edit: "Bearbeiten",
   change: "Ändern",
   delete: "Löschen",
+  actions: "Aktionen",
   remove: "Entfernen",
   add: "Hinzufügen",
   archive: "Archivieren",
@@ -27,6 +29,7 @@ const common: Texts["common"] = {
   editThis: (name) => `${name} bearbeiten`,
   removeThis: (name) => `${name} entfernen`,
   editing: (name) => `„${name}“ bearbeiten`,
+  deleteNamed: (name) => `„${name}“ löschen`,
   deleting: (name) => `„${name}“ löschen?`,
   noWayBack: "Das lässt sich nicht rückgängig machen.",
 
@@ -43,6 +46,7 @@ const common: Texts["common"] = {
 
   leaving: "Ohne Speichern verlassen?",
   leavingLoses: "Ihre Änderungen gehen verloren.",
+  saveAndLeave: "Speichern und verlassen",
   keepTyping: "Weiter bearbeiten",
   leave: "Ohne Speichern verlassen",
 

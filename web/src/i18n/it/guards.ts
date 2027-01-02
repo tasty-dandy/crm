@@ -6,9 +6,7 @@ const guards: Texts["guards"] = {
   title: "Guard",
   intro: "Un guard è una condizione con un nome. Si scrive una volta e si usa ovunque.",
   create: "Nuovo guard",
-  submit: "Crea il guard",
   createAndReturn: "Crea e torna indietro",
-  delete: "Elimina il guard",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from) => `Una volta creato, tornerà a «${from}», con questo guard scelto.`,
   /** The same for one that is only looked at. */
@@ -41,6 +39,8 @@ const guards: Texts["guards"] = {
   thisValue: "il valore",
   otherRecord: "l'altra scheda",
   otherInformation: "Informazione dell'altra scheda",
+  /** Of a team, in place of « est moi ». */
+  isMyTeam: "è il mio team",
   comparisons: {
     is: "è",
     is_not: "non è",
@@ -55,6 +55,8 @@ const guards: Texts["guards"] = {
     empty: "è vuoto",
     filled: "è compilato",
   },
+  /** After a duration: « À cette étape depuis plus de 7 jours ». */
+  durations: { above: "più di", below: "meno di", between: "tra" },
   containsOneOf: "contiene almeno uno di",
   caseSensitive: "Distingui le maiuscole",
   accentSensitive: "Distingui gli accenti",
@@ -91,6 +93,9 @@ const guards: Texts["guards"] = {
   seeThem: "Vedi",
   incomplete: "Completi le condizioni per vedere chi le soddisfa.",
   noTrialWithOther: "Queste condizioni dipendono da un'altra scheda: non si possono contare qui.",
+  noTrialOfRow:
+    "Questa condizione riguarda una riga di una tabella collegata: si prova nella scheda, compilando una riga.",
+  noTrialOfEvent: "Un evento non si può provare qui: queste condizioni riguardano ciò che è stato inserito al momento del clic.",
   whatCounts: "Contano solo le schede che ogni persona può vedere. Le schede archiviate non contano.",
   tryOn: (one) => `Su: ${one}`,
   search: (one) => `Cerca: ${one}`,
@@ -111,7 +116,6 @@ const guards: Texts["guards"] = {
   trial: "Provare",
   beforeAfter: (before, after) =>
     `${plural(before, "scheda lo soddisfaceva", "schede lo soddisfacevano")}, ${number(after)} ${after === 1 ? "lo soddisferà" : "lo soddisferanno"}.`,
-  change: "Cambia il guard",
   kept: (name) => `«${name}» non può essere eliminato`,
   reliedOn: "È usato da:",
   chooseAnother: "Scelga un altro guard in quel punto, poi elimini questo.",

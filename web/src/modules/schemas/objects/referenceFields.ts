@@ -12,7 +12,7 @@ import { keyOptions } from "../valueTree.ts";
 /** Before their keys, in the words of the server. */
 export const EXTENDED = "extended.";
 
-const isSimple = ({ type, multiple }: Field) => !multiple && type !== "object" && type !== "link";
+const isSimple = ({ type, multiple }: Field) => !multiple && !["object", "link", "file"].includes(type);
 
 /** `null` for what does not hold in a single input: several values, a group or a link. */
 export function propertyOf(

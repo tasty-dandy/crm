@@ -2,7 +2,7 @@
 
 use crm_kernel::IN_CHARGE;
 use crm_kernel::culture::Names;
-use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
+use crm_kernel::events::names::{ARCHIVED, CREATED, MERGED, RESTORED, UPDATED};
 use crm_kernel::events::{ObjectType, Part};
 
 use crate::reach::{EMAILS, PHONES};
@@ -13,6 +13,9 @@ crm_kernel::declare_events! { CONTACT_EVENTS:
     CONTACT_UPDATED = "contact.updated", UPDATED;
     CONTACT_ARCHIVED = "contact.archived", ARCHIVED;
     CONTACT_RESTORED = "contact.restored", RESTORED;
+    CONTACT_MERGED = "contact.merged", MERGED;
+    CONTACT_ANONYMISED = "contact.anonymised", Names::new("Anonymisation", "Anonymised", "Anonimización", "Anonymisierung", "Anonimizzazione");
+    CONTACT_KEPT = "contact.kept", Names::new("Conservation prolongée", "Kept for longer", "Conservación prolongada", "Länger aufbewahrt", "Conservazione prolungata");
     ACCOUNT_ADDED = "contact.account_added", Names::new("Ajout d'un compte", "Account added", "Cuenta añadida", "Firma hinzugefügt", "Azienda aggiunta"), about "account";
     ACCOUNT_UPDATED = "contact.account_updated", Names::new("Modification du lien avec un compte", "Link to an account changed", "Vínculo con una cuenta modificado", "Verknüpfung mit einer Firma geändert", "Legame con un'azienda modificato"), about "account";
     ACCOUNT_REMOVED = "contact.account_removed", Names::new("Retrait d'un compte", "Account removed", "Cuenta retirada", "Firma entfernt", "Azienda rimossa"), about "account";

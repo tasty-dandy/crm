@@ -10,7 +10,8 @@ import { t } from "../../../i18n/index.ts";
 import { named } from "../../../i18n/names.ts";
 import type { Choice, Property, Row } from "../../../property-grid/index.ts";
 import { Button, Dialog } from "../../../ui/controls.tsx";
-import { Icon } from "../../../ui/Icon.tsx";
+import { MenuButton, type MenuItem } from "../../../ui/Menu.tsx";
+import { useReveal } from "../../../ui/Saving.tsx";
 import {
   Grid,
   nameProperties,
@@ -18,22 +19,23 @@ import {
   renamed,
   translations,
 } from "../../schemas/objects/Grid.tsx";
-import { nameOf } from "./Canvas.tsx";
-import { guardProperty } from "../guardProperty.tsx";
+import { isKept, nameOf } from "./Canvas.tsx";
+import { type GuardSource, guardProperty } from "../../guards/guardProperty.tsx";
 import { withGuard } from "./draft.ts";
-import { type Editor, homeOf, sorted, textsOf, useEditor } from "./editor.ts";
+import { type Editor, pagesFrom, sorted, textsOf, useEditor } from "./editor.ts";
+import { ScreenGrid } from "./ScreenGrid.tsx";
 import {
   arrange,
-  canAddSection,
+  type Direction,
   edit,
   each,
   type Element,
   find,
   type Found,
   inside,
+  type Linking,
   nudge,
   placesFor,
-  type Supplied,
 } from "./sections.ts";
 
 export const choices = <T extends string>(texts: Record<T, string>): Choice[] =>
@@ -49,6 +51,8 @@ function rowsOf(editor: Editor, within: string | null): Row[] {
       tab: t.arrange.tab,
       widget: "",
       supplied: "",
+      link: t.pages.link,
+      list: t.pages.list,
     }[element.type];
     rows.push({ key, label: `${index + 1}. ${nameOf(element, editor)}`, detail: kind });
   });
@@ -62,50 +66,62 @@ const contentGroup = (editor: Editor, within: string | null, label: string) => (
 });
 
 /** Before anything is selected. */
-export function ScreenGrid() {
+export function WholeGrid({ onReset }: { onReset: () => void }) {
   const editor = useEditor();
-  const { screen } = editor.data;
-  const name = named(screen.names);
-  // That of an object that the company made.
-  const ofModule = screen.module === null && homeOf(editor.data) !== null;
   return (
-    <Grid
-      subject="screen"
-      kind={t.arrange.screen}
-      title={name}
-      {...(ofModule && { about: t.building.screenOfModule })}
-      groups={[
-        { key: "general", label: t.objects.general, help: t.arrange.pick },
-        contentGroup(editor, null, t.arrange.content),
-      ]}
-      properties={[]}
-      values={{}}
+    <ScreenGrid
+      data={editor.data}
+      more={[contentGroup(editor, null, t.arrange.content)]}
       footer={
-        <Button onClick={() => editor.addSection(null)}>
-          <Icon name="plus" size={18} /> {t.arrange.section}
-        </Button>
+        // Only the page of a record came with something to go back to.
+        editor.data.screen.object !== null && (
+          <Button onClick={onReset}>{t.arrange.reset}</Button>
+        )
       }
     />
   );
 }
 
-/** Up, down, and away. `side`: the tabs are side by side. */
-export function Moves({ of, side = false }: { of: string; side?: boolean }) {
-  const { draft, nudge: go, remove } = useEditor();
+/**
+ * At the top of its grid: the same as its menu on the page. Moving it is there too, for whoever
+ * cannot drag it. `side`: the tabs are side by side.
+ */
+export function Actions({
+  of,
+  side = false,
+  more = [],
+}: {
+  of: string;
+  side?: boolean;
+  more?: MenuItem[];
+}) {
+  const editor = useEditor();
+  const { draft, nudge: go, remove } = editor;
   const { up, down, before, after } = t.arrange;
-  const ways = [
-    { by: -1, label: side ? before : up, icon: side ? "left" : "arrowUp" },
-    { by: 1, label: side ? after : down, icon: side ? "right" : "arrowDown" },
-  ] as const;
+  const { element } = find(draft.sections, of)!;
+  const way = (key: string, by: Direction, label: string): MenuItem => ({
+    key,
+    label,
+    disabled: nudge(draft.sections, of, by) === null,
+    onSelect: () => go(of, by),
+  });
   return (
-    <>
-      {ways.map(({ by, label, icon }) => (
-        <Button key={by} idle={nudge(draft.sections, of, by) === null} onClick={() => go(of, by)}>
-          <Icon name={icon} size={16} /> {label}
-        </Button>
-      ))}
-      <Button onClick={() => remove(of)}>{side ? t.common.delete : t.arrange.remove}</Button>
-    </>
+    <MenuButton
+      title={nameOf(element, editor)}
+      items={[
+        ...more,
+        way("up", -1, side ? before : up),
+        way("down", 1, side ? after : down),
+        {
+          key: "delete",
+          label: t.common.delete,
+          danger: true,
+          apart: true,
+          onSelect: () => remove(of),
+        },
+      ]}
+      note={isKept(element) && t.arrange.staysOffered}
+    />
   );
 }
 
@@ -151,24 +167,33 @@ export function moveInto(editor: Editor, key: string, value: unknown) {
 
 export const whenGroup = () => ({ key: "when", label: t.arrange.whenShown });
 
+/** What choosing a guard of something there needs. */
+export const withGuardOf = (
+  editor: Editor,
+  key: string,
+  onChange: GuardSource["onChange"],
+): GuardSource => ({
+  guards: editor.data.guards,
+  back: editor.back,
+  from: nameOf(find(editor.draft.sections, key)!.element, editor),
+  onChange,
+  onLeave: (path) => editor.toGuard(path, key),
+});
+
 /** Only a screen about a record has something to check. */
 export function whenProperty(editor: Editor, key: string, value: string | undefined): Property[] {
-  const { data, draft, back } = editor;
-  const { object } = data.screen;
+  const { object } = editor.data.screen;
   if (object === null) return [];
-  const source = {
-    guards: data.guards,
-    back,
-    from: nameOf(find(draft.sections, key)!.element, editor),
-    onChange: (guard: string | null) => editor.setDraft(withGuard(draft, key, guard)),
-    onLeave: (path: string) => editor.toGuard(path, key),
-  };
+  const source = withGuardOf(editor, key, (guard) =>
+    editor.setDraft(withGuard(editor.draft, key, guard)),
+  );
   const { ifRecord: label, always: none } = t.arrange;
   return [guardProperty(source, { property: "guard", group: "when", label, object, value, none })];
 }
 
 export function SectionGrid({ section, found }: { section: Section; found: Found }) {
   const editor = useEditor();
+  const { tenant } = useTenant();
   const { draft, setDraft, errors } = editor;
   const [leaving, setLeaving] = useState<SectionArrangement | null>(null);
   const [tooDeep, setTooDeep] = useState(false);
@@ -189,13 +214,8 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
   };
   const inTabs = section.arrangement === "tabs";
   const properties: Property[] = [
-    {
-      key: "name",
-      label: t.arrange.name,
-      group: "general",
-      type: "text",
-      help: textsOf(editor.data).nameHelp,
-    },
+    // None at all shows nothing.
+    ...nameProperties(tenant, false, t.arrange.nameHelp).map((one) => ({ ...one, required: false })),
     {
       key: "arrangement",
       label: t.arrange.content,
@@ -221,16 +241,17 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
       <Grid
         subject={key}
         kind={t.arrange.section}
-        title={section.name || t.arrange.unnamed}
+        title={nameOf({ type: "section", section }, editor)}
         groups={[
           { key: "general", label: t.objects.general },
+          ...translations(tenant),
           { key: "arrangement", label: t.arrange.arrangement },
           contentGroup(editor, key, inTabs ? t.widgets.tabs : t.arrange.content),
           { key: "position", label: t.arrange.position },
         ]}
         properties={properties}
         values={{
-          name: section.name ?? null,
+          ...nameValues(section.labels ?? {}),
           arrangement: section.arrangement,
           width: section.width,
           within: found.within ?? "",
@@ -238,36 +259,15 @@ export function SectionGrid({ section, found }: { section: Section; found: Found
         errors={placed}
         onChange={(name, value) => {
           setTooDeep(false);
-          if (name === "name") change({ name: String(value ?? "") });
+          const labels = renamed(section.labels ?? {}, name, value);
+          if (labels) change({ labels });
           else if (name === "width") change({ width: value as SectionWidth });
           else if (name === "within") moveInto(editor, key, value);
           else if (inTabs && value !== "tabs") setLeaving(value as SectionArrangement);
           else rearrange(value as SectionArrangement);
         }}
-        footer={
-          <>
-            <Others texts={others} />
-            {inTabs ? (
-              <Button onClick={() => editor.addTab(key)}>
-                <Icon name="plus" size={18} /> {t.arrange.tab}
-              </Button>
-            ) : (
-              <>
-                <Button
-                  onClick={() => editor.setPanel({ type: "form", container: key, choice: null })}
-                >
-                  <Icon name="plus" size={18} /> Widget
-                </Button>
-                {canAddSection(draft.sections, key) && (
-                  <Button onClick={() => editor.addSection(key)}>
-                    <Icon name="plus" size={18} /> {t.arrange.section}
-                  </Button>
-                )}
-              </>
-            )}
-            <Moves of={key} />
-          </>
-        }
+        actions={<Actions of={key} />}
+        footer={others.length > 0 && <Others texts={others} />}
       />
       {leaving && (
         <Dialog title={t.arrange.leaveTabs} onClose={() => setLeaving(null)}>
@@ -316,17 +316,8 @@ export function TabGrid({ tab }: { tab: SectionTab }) {
         });
         editor.setDraft({ ...draft, sections });
       }}
-      footer={
-        <>
-          <Others texts={others} />
-          {canAddSection(draft.sections, key) && (
-            <Button onClick={() => editor.addSection(key)}>
-              <Icon name="plus" size={18} /> {t.arrange.section}
-            </Button>
-          )}
-          <Moves of={key} side />
-        </>
-      }
+      actions={<Actions of={key} side />}
+      footer={others.length > 0 && <Others texts={others} />}
     />
   );
 }
@@ -354,33 +345,77 @@ export function resize(editor: Editor, key: string, size: WidgetSize) {
   editor.setDraft({ ...editor.draft, sections });
 }
 
-export function SuppliedGrid({ supplied, found }: { supplied: Supplied; found: Found }) {
+/** Its own text only counts when there is one. */
+export function LinkGrid({ link, found }: { link: Linking; found: Found }) {
   const editor = useEditor();
-  const { key, size } = supplied;
+  const { tenant } = useTenant();
+  const { data, draft, errors } = editor;
+  const { key, page, labels = {} } = link;
+  const pages = pagesFrom(data);
+  // One that is gone, or out of reach since.
+  const offered = pages.some(({ value }) => value === page);
+  const target = data.screens.find((screen) => screen.key === page);
+  const properties: Property[] = [
+    {
+      key: "page",
+      label: t.pages.target,
+      group: "general",
+      type: "choice",
+      required: true,
+      choices: offered
+        ? pages
+        : [...pages, { value: page, label: target ? named(target.names) : page }],
+    },
+    ...nameProperties(tenant, false, t.pages.linkTextHelp).map((one, index) =>
+      index === 0 ? ({ ...one, label: t.pages.linkText, required: false } as Property) : one,
+    ),
+    withinProperty(editor, key),
+  ];
+  const { placed, others } = sorted(errors, properties);
+  function change(name: string, value: unknown) {
+    if (name === "within") return moveInto(editor, key, value);
+    const texts = renamed(labels, name, value as string | null);
+    const sections = edit(draft.sections, key, (element) => {
+      if (element.type !== "link") return;
+      if (name === "page") element.link.page = String(value);
+      if (!texts) return;
+      delete element.link.labels;
+      if (Object.values(texts).some((text) => text?.trim())) element.link.labels = texts;
+    });
+    editor.setDraft({ ...draft, sections });
+  }
   return (
     <Grid
       subject={key}
-      kind={t.arrange.supplied}
-      title={nameOf({ type: "supplied", supplied }, editor)}
-      groups={[{ key: "position", label: t.arrange.position, help: t.arrange.suppliedHelp }]}
-      properties={[...sizeProperty(editor, found), withinProperty(editor, key)]}
-      values={{ size, within: found.within ?? "" }}
-      onChange={(name, value) => {
-        if (name === "within") moveInto(editor, key, value);
-        else resize(editor, key, value as WidgetSize);
-      }}
-      footer={<Moves of={key} />}
+      kind={t.pages.link}
+      title={nameOf({ type: "link", link }, editor)}
+      warning={target ? undefined : t.pages.goneTarget}
+      groups={[
+        { key: "general", label: t.objects.general },
+        ...translations(tenant),
+        { key: "position", label: t.arrange.position },
+      ]}
+      properties={properties}
+      values={{ page, ...nameValues(labels), within: found.within ?? "" }}
+      errors={placed}
+      onChange={change}
+      actions={<Actions of={key} />}
+      footer={others.length > 0 && <Others texts={others} />}
     />
   );
 }
 
 /** What is wrong and has no property here. */
-export const Others = ({ texts }: { texts: string[] }): ReactNode =>
-  texts.length > 0 && (
-    <p role="alert" className="error arrange-others">
-      {[...new Set(texts)].join(" ")}
-    </p>
+export function Others({ texts }: { texts: string[] }): ReactNode {
+  useReveal(texts.length > 0);
+  return (
+    texts.length > 0 && (
+      <p role="alert" className="error arrange-others">
+        {[...new Set(texts)].join(" ")}
+      </p>
+    )
   );
+}
 
 /** The names of what is in an element, for a question. */
 export function namesInside(editor: Pick<Editor, "data" | "draft">, key: string): string[] {

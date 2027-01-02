@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act, adding } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { customize, saved } from "./screens.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3121";
@@ -37,7 +38,7 @@ const shows = (page: Page, name: string) =>
   expect(gridOf(page).getByRole("heading", { name, exact: true })).toBeVisible(SLOW);
 const typed = (page: Page, name: string) => gridOf(page).getByLabel(name, { exact: true });
 const menu = (page: Page) => page.getByRole("navigation", { name: "Menu principal" });
-const its = (page: Page) => page.getByRole("navigation", { name: "Ses objets" });
+const its = (page: Page) => page.getByRole("navigation", { name: "Objets", exact: true });
 
 test("an object made in a module is used at once like an account", async ({ browser }) => {
   test.slow();
@@ -74,10 +75,16 @@ test("an object made in a module is used at once like an account", async ({ brow
     "aria-current",
     "true",
   );
-  await expect(menu(page).getByRole("link", { name: "Opportunités", exact: true })).toBeVisible();
+  // Nothing goes in the menu by itself: its records are opened from here.
+  await expect(menu(page).getByRole("link", { name: "Comptes", exact: true })).toBeVisible();
+  await expect(menu(page).getByRole("link", { name: "Opportunités", exact: true })).toHaveCount(0);
+  await act(page, "Voir les fiches");
+  await expect(page).toHaveURL(/\/fiches\/sales\/deal$/, SLOW);
+  await page.goBack();
+  await shows(page, "Opportunités");
 
   // Its fields: only the lists of its module, until it needs another one.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await shows(page, "Nouveau champ");
   await typed(page, "Type").selectOption("Liste de valeurs");
   const lists = typed(page, "Liste").getByRole("option");
@@ -91,7 +98,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await its(page).getByRole("link", { name: "Opportunité", exact: true }).click();
   await shows(page, "Opportunités");
   await typed(page, "Au pluriel").fill("Affaires");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await expect(gridOf(page).getByText("deal", { exact: true })).toBeVisible();
 
@@ -100,7 +107,6 @@ test("an object made in a module is used at once like an account", async ({ brow
   const reader = await pageOf(browser, ines);
   await reader.goto(recette);
   await expect(menu(reader).getByRole("link", { name: "Comptes", exact: true })).toBeVisible(SLOW);
-  await expect(menu(reader).getByRole("link", { name: "Affaires", exact: true })).toHaveCount(0);
   await reader.goto(list);
   await expect(reader.getByText("Vous n'avez pas le droit de faire cela.")).toBeVisible();
   await page.goto(`${recette}/reglages/roles`);
@@ -111,7 +117,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   await expect(page.getByText("Affaires : voir.")).toBeVisible();
   await reader.goto(list);
   await expect(reader.getByRole("heading", { name: "Affaires", exact: true })).toBeVisible();
-  await expect(menu(reader).getByRole("link", { name: "Affaires", exact: true })).toBeVisible();
+  await expect(menu(reader).getByRole("link", { name: "Affaires", exact: true })).toHaveCount(0);
   await reader.close();
 
   // Its list and its records.
@@ -149,7 +155,7 @@ test("an object made in a module is used at once like an account", async ({ brow
   // A widget is built in its module, then placed on its page.
   await claire(copy.id, "POST", "/environments/batch");
   await page.goto(`${recette}/objets/m_sales:deal`);
-  const widgets = page.getByRole("navigation", { name: "Ses widgets" });
+  const widgets = page.getByRole("navigation", { name: "Widgets", exact: true });
   await widgets.getByRole("link", { name: "Nouveau widget" }).click(SLOW);
   await page.getByRole("radio", { name: "Chiffre", exact: true }).check();
   await button(page, "Continuer").click();
@@ -160,15 +166,14 @@ test("an object made in a module is used at once like an account", async ({ brow
   await nameIt(page, "Budget", "Budget");
   await typed(page, "Valeur").selectOption("Montant");
   await button(page, "Créer le widget").click();
+  await opened(page, "Widgets");
   await expect(widgets.getByRole("link", { name: "Budget", exact: true })).toBeVisible(SLOW);
   await page.goto(list);
   await page.getByRole("link", { name: "Refonte du site", exact: true }).click();
   await customize(page);
-  await page.getByRole("button", { name: "Régler « Section sans nom »" }).first().click();
-  await button(page, "Widget").click();
-  await expect(gridOf(page).getByRole("radiogroup", { name: "Ventes" })).toContainText("Budget");
-  await gridOf(page).getByRole("radio", { name: /^Budget/ }).check();
-  await button(page, "Ajouter à la fiche").click();
+  const offered = await adding(page);
+  await expect(offered).toContainText("Ventes");
+  await offered.getByRole("menuitem", { name: /^Budget/ }).click();
   await saved(page);
   const budget = page.locator(".widget", { hasText: "Budget" });
   await expect(budget).toContainText("12 000", SLOW);

@@ -13,6 +13,9 @@ const roles: Texts["roles"] = {
   read: "see",
   write: "create and edit",
   archive: "archive",
+  merge: "merge",
+  /** Where a part of a record cannot be archived on its own. */
+  asRecord: "with the record",
   /** Which records a role lets see: after the name of a type, its choices, and in one line. */
   seen: "records seen",
   scopes: { all: "All", team: "Those of the team", own: "Their own" },
@@ -39,5 +42,6 @@ const roles: Texts["roles"] = {
       : `The ${number(count)} profiles that have this role will move to`,
   changesAtOnce: "What they can do will change at once.",
   unused: "No profile has this role.",
+  used: (names) => `These settings use this role: ${names.join(", ")}. Take it off their buttons first.`,
 };
 export default roles;

@@ -22,7 +22,7 @@ test("signing up, then creating a customer account", async ({ page }) => {
   const validation = page.getByLabel("Valider les adresses e-mail");
   await expect(validation).toBeDisabled();
   await expect(validation).not.toBeChecked();
-  await expect(page.getByText("le CRM n'envoie pas d'e-mails")).toBeVisible();
+  await expect(page.getByText("entre sans que son adresse soit vérifiée")).toBeVisible();
   await page.getByRole("button", { name: "Se déconnecter" }).click();
 
   await page.goto(`http://${ADDRESS}/`);

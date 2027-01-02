@@ -1,3 +1,4 @@
+import type { DuplicateRule } from "../../../api/types/DuplicateRule.ts";
 import type { Names } from "../../../api/types/Names.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import { t } from "../../../i18n/index.ts";
@@ -5,9 +6,9 @@ import { named, ownName } from "../../../i18n/names.ts";
 import type { Group, Property } from "../../../property-grid/index.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { Button, LinkButton } from "../../../ui/controls.tsx";
+import { useRefusalsGroup } from "../../refusals/useRefusalsGroup.ts";
 import { useFillGroup } from "../../services/FillGroup.tsx";
-import { useOwnModules } from "../queries.ts";
-import { AddTableButton } from "./LinkedGrid.tsx";
+import { useDuplicateRules, useOwnModules } from "../queries.ts";
 import { Grid, useFieldLock } from "./Grid.tsx";
 import {
   addedFields,
@@ -21,6 +22,7 @@ import {
   tableOf,
 } from "./model.ts";
 import { pathTo, type Place } from "./place.ts";
+import { TableActions } from "./TableActions.tsx";
 import { useObject } from "./scope.ts";
 
 /** « accounts » rather than « accounts.accounts ». */
@@ -36,8 +38,9 @@ export function useModuleName({ block }: StructureTable): string {
 
 /** Why the fields of a table cannot be changed here, if they cannot. */
 export function useTableLock(table: StructureTable) {
-  const { scope } = useObject();
+  const { scope, event } = useObject();
   const lock = useFieldLock();
+  if (event) return event.lock;
   return isElsewhere(scope, table) ? t.links.elsewhere : lock;
 }
 
@@ -58,7 +61,8 @@ export function linksGroup(
           key: link.key,
           label: linkLabel(scope, table, link.from === table.key ? link.to : link.from, link.field),
           detail:
-            link.from === table.key && !isMany(scope, link) ? t.objects.one : t.objects.manyShort,
+            link.kind === "specialization" || (link.from === table.key && !isMany(scope, link))
+              ? t.objects.one : t.objects.manyShort,
         })),
         empty: "",
         onOpen: (link) => open({ kind: "link", link }),
@@ -79,6 +83,8 @@ export function TableGrid({ table }: { table: StructureTable }) {
   const module = useModuleName(table);
   const readOnly = { readOnly: true, type: "text" } as const;
   const fill = useFillGroup(table);
+  const rules = useDuplicateRules().data;
+  const refusals = useRefusalsGroup(table);
   const properties: Property[] = [
     ...fill.properties,
     { key: "key", label: t.objects.key, group: "general", ...readOnly },
@@ -108,6 +114,8 @@ export function TableGrid({ table }: { table: StructureTable }) {
         { key: "general", label: t.objects.general },
         { key: "fields", label: t.objects.fields },
         ...linksGroup(scope, table, open),
+        ...rulesGroup(rules, table, open),
+        ...refusals,
         ...archivedGroup(scope, table, open),
         ...fill.groups,
       ]}
@@ -122,20 +130,37 @@ export function TableGrid({ table }: { table: StructureTable }) {
         native: nativeFields(scope, table).length,
         added: addedFields(scope, table).length,
       }}
+      actions={<TableActions table={table.key} />}
       footer={
-        elsewhere ? (
+        elsewhere && (
           <LinkButton to={path(pathTo(table.object))}>
             {t.objects.open(ownName(table.names))}
           </LinkButton>
-        ) : extendable && (
-          <>
-            <AddFieldButton table={table} />
-            <AddTableButton table={table} />
-          </>
         )
       }
     />
   );
+}
+
+/** The rules that refuse duplicates in a table, if there are any. */
+export function rulesGroup(
+  rules: DuplicateRule[] | undefined,
+  table: StructureTable,
+  open: (place: Place) => void,
+): Group[] {
+  const its = rules?.filter(({ target }) => target === table.target) ?? [];
+  if (its.length === 0) return [];
+  return [
+    {
+      key: "rules",
+      label: t.duplicates.title,
+      rows: {
+        items: its.map(({ id, labels }) => ({ key: id, label: named(labels) })),
+        empty: "",
+        onOpen: (rule) => open({ kind: "rule", table: table.key, rule }),
+      },
+    },
+  ];
 }
 
 /** The archived fields of a table, if there are any. */

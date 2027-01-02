@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { TenantSettings as Settings } from "../api/types/TenantSettings.ts";
 import { useAction } from "../api/useAction.ts";
@@ -7,11 +7,13 @@ import {
   Button,
   ErrorNote,
   Labeled,
+  SaveButton,
   Select,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
+import { useTyping } from "../ui/typing.ts";
 import { useCountries } from "./countries.ts";
 import { countryOptions } from "./countryList.ts";
 import { accessQuery, profileQuery } from "./queries.ts";
@@ -20,27 +22,43 @@ import { aroundSlug, tenantOrigin, usePlace } from "./site.ts";
 import { useTenant } from "./tenant.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { CellSizes } from "../modules/territories/CellSizes.tsx";
+import { CurrencySettings } from "./CurrencySettings.tsx";
 import { FailedReactions } from "./FailedReactions.tsx";
 import { LanguageSettings } from "./LanguageSettings.tsx";
+import { SettingsLockNote } from "./SettingsLock.tsx";
 import { TenantAddress } from "./TenantAddress.tsx";
+import { TimezoneSettings } from "./TimezoneSettings.tsx";
 
-/** Name, address, country and languages of the tenant. */
+/** Name, address, country, currencies, time zone and languages of the tenant. */
 export function TenantSettings() {
   usePageTitle(t.core.settings);
   const { tenant } = useTenant();
   const [nameChanged, setNameChanged] = useState(false);
+  const [sizesChanged, setSizesChanged] = useState(false);
+  const [timezoneChanged, setTimezoneChanged] = useState(false);
   const [languagesChanged, setLanguagesChanged] = useState(false);
-  const { dialog, release } = useUnsavedChanges(nameChanged || languagesChanged);
+  const form = useRef<HTMLFormElement>(null);
+  const { dialog, release } = useUnsavedChanges(
+    nameChanged || timezoneChanged || sizesChanged || languagesChanged,
+    // Only one form can be saved on the way, and the languages may read the whole page again.
+    timezoneChanged || sizesChanged || languagesChanged ? null : form,
+  );
   return (
     <>
       {dialog}
       {tenant.is_admin && <FailedReactions />}
-      <SettingsForm onChanged={setNameChanged} release={release} />
+      <SettingsForm form={form} onChanged={setNameChanged} release={release} />
+      {/* Both are kept in versions. */}
+      {tenant.is_admin && <SettingsLockNote />}
+      <CurrencySettings />
+      <TimezoneSettings onChanged={setTimezoneChanged} />
+      <CellSizes onChanged={setSizesChanged} />
       <LanguageSettings
         onChanged={setLanguagesChanged}
         reload={() => {
-          // Otherwise the browser warns about the other form.
-          if (!nameChanged) release();
+          // Otherwise the browser warns about the other forms.
+          if (!nameChanged && !timezoneChanged && !sizesChanged) release();
           window.location.reload();
         }}
       />
@@ -49,9 +67,11 @@ export function TenantSettings() {
 }
 
 function SettingsForm({
+  form,
   onChanged,
   release,
 }: {
+  form: RefObject<HTMLFormElement | null>;
   onChanged: (changed: boolean) => void;
   /** Leaves without a warning. */
   release: () => void;
@@ -69,12 +89,18 @@ function SettingsForm({
   const changed = name !== tenant.name || slug !== tenant.slug || country !== tenant.country;
   useEffect(() => onChanged(changed), [changed, onChanged]);
   const locked = !tenant.is_admin;
+  const names = useTyping(name, setName);
+  const slugs = useTyping(slug, setSlug);
   const save = useAction({
-    mutationFn: (body: Settings) => api<Settings>("PUT", "/tenant", body),
+    mutationFn: (body: Settings) => {
+      names.sends(name);
+      slugs.sends(slug);
+      return api<Settings>("PUT", "/tenant", body);
+    },
     onSuccess: async (saved) => {
       const kept = { name: saved.name, slug: saved.slug };
-      setName(kept.name);
-      setSlug(kept.slug);
+      names.keeps(kept.name);
+      slugs.keeps(kept.slug);
       const origin = place.slug && tenantOrigin(place.site, kept.slug);
       if (origin && kept.slug !== tenant.slug) {
         release();
@@ -108,6 +134,7 @@ function SettingsForm({
   };
   return (
     <form
+      ref={form}
       className="card stack form"
       onSubmit={(event) => {
         event.preventDefault();
@@ -175,9 +202,7 @@ function SettingsForm({
         <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
-        <Button type="submit" primary locked={locked} busy={save.isPending} idle={!changed}>
-          {t.common.save}
-        </Button>
+        <SaveButton changed={changed} busy={save.isPending} locked={locked} />
         <Button
           idle={!changed}
           onClick={() => {

@@ -1,40 +1,69 @@
-import { NavLink } from "react-router";
 import { useTenant } from "../../core/tenant.ts";
-import { culture, t } from "../../i18n/index.ts";
+import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { ErrorNote } from "../../ui/controls.tsx";
-import { Icon } from "../../ui/Icon.tsx";
-import { newServicePath, servicePath } from "./address.ts";
-import { useServices } from "./queries.ts";
+import { Family } from "../schemas/objects/Family.tsx";
+import { useOwnModules } from "../schemas/queries.ts";
+import { newServicePath, rustPath, servicePath } from "./address.ts";
+import { offersOf } from "./offers.ts";
+import { fullName, rustName, useOffers, useServices } from "./queries.ts";
+import { useRustServices } from "./rust/queries.ts";
+import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 
-/** In « Modules »: the outside services that one of them describes. */
-export function ItsServices({ module }: { module: string }) {
-  const { path, can } = useTenant();
+/** The service of the CRM for the addresses. */
+const FIND_ADDRESS = "crm:find_address";
+
+/**
+ * In « Modules »: the services that one of them can call, and who proposes each. `module`: `null`
+ * for the base one, which has those of the CRM.
+ */
+export function ItsServices({ module }: { module: string | null }) {
+  const { can } = useTenant();
+  const deletable = useModuleLock() === null;
   const reads = can("schemas.write");
-  const { data, error } = useServices(reads);
+  const { data, error } = useOffers(module, reads);
+  const services = useServices(reads);
+  const rust = useRustServices(reads);
+  const modules = useOwnModules().data ?? [];
   if (!reads) return null;
-  const services = (data ?? [])
-    .filter((service) => service.module === module)
-    .toSorted((a, b) => named(a.labels).localeCompare(named(b.labels), culture));
+  const known = data && rust.data && services.data;
+  const by = (key: string | null) => {
+    if (key === null) return t.services.byCrm;
+    const labels = modules.find((one) => one.key === key)?.labels;
+    return t.services.byModule(labels ? named(labels) : key);
+  };
   return (
-    <nav aria-label={t.services.itsServices} className="objects-lists">
-      <h2>{t.services.itsServices}</h2>
-      <ErrorNote error={error} />
-      {data && services.length === 0 && <p className="muted">{t.services.none}</p>}
-      <ul>
-        {services.map(({ id, labels }) => (
-          <li key={id}>
-            <NavLink to={path(servicePath(id))}>{named(labels)}</NavLink>
-          </li>
-        ))}
-        {can("schemas.create_modules") && (
-          <li key="+">
-            <NavLink className="objects-add" to={path(newServicePath(module))}>
-              <Icon name="plus" size={16} /> {t.services.create}
-            </NavLink>
-          </li>
-        )}
-      </ul>
-    </nav>
+    <Family
+      id="services"
+      title={t.services.title}
+      intro={t.services.intro}
+      error={error ?? services.error ?? rust.error}
+      items={
+        known &&
+        offersOf(
+          data.filter((offer) => module !== null || offer.module === null),
+          module,
+        ).map((offer) => {
+          const described = known.find((one) => fullName(one) === offer.name);
+          const written = rust.data!.services.find((one) => rustName(one) === offer.name);
+          return {
+            key: offer.name,
+            label: named(offer.labels),
+            detail: [written && t.rust.type, offer.category && named(offer.category), by(offer.module)].filter(Boolean).join(" · "),
+            // It is used, or not, where the addresses are.
+            ...(offer.name === FIND_ADDRESS && { to: "objets/account/tables/accounts.addresses", current: false }),
+            // The CRM's own: there is nothing to set.
+            ...((described ?? written) && {
+              to: written ? rustPath(written.id) : servicePath(described!.id),
+              // One of another module is deleted there.
+              deletable: deletable && offer.module === module,
+            }),
+          };
+        })
+      }
+      add={
+        module !== null &&
+        can("schemas.create_modules") && { label: t.services.create, to: newServicePath(module) }
+      }
+    />
   );
 }

@@ -10,11 +10,15 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use crate::business::EVENTS;
+use crate::duplicates::RULES;
 use crate::linked::{LINKED, Linked};
 use crate::lists::{self, LISTS, VALUES};
 use crate::modules::MODULES;
 use crate::own::{OBJECTS, Object};
+use crate::personal::PERSONAL;
 use crate::reference::REFERENCE;
+use crate::searchable::SEARCHABLE;
 use crate::structure::{FIELDS, Properties, SCHEMAS};
 use crate::{norms, own, reach};
 
@@ -51,6 +55,21 @@ fn linked_to<'a>(state: &'a SettingsState, table: &'a str) -> impl Iterator<Item
     linked.filter(move |row| text(row, "object") == table)
 }
 
+/// Those that are about the rows of this linked table.
+fn about_rows_of<'a>(state: &'a SettingsState, table: &'a str) -> impl Iterator<Item = &'a Value> {
+    let linked = rows(state, LINKED).iter();
+    linked.filter(move |row| text(row, "host") == table)
+}
+
+/// The linked table of this row, with what is about its rows.
+fn linked(state: &SettingsState, row: &Value) -> Option<Whole> {
+    let table = table_of_linked(row)?;
+    let about = about_rows_of(state, &table);
+    let mut tables: Vec<_> = about.filter_map(table_of_linked).collect();
+    tables.push(table);
+    Some(Whole::tables(text(row, "module"), tables))
+}
+
 /// The object of this row, with the tables linked to it.
 fn object(state: &SettingsState, row: &Value) -> Option<Whole> {
     let table = table_of_object(row)?;
@@ -66,7 +85,7 @@ pub fn whole(state: &SettingsState, table: &str, row: &Value) -> Option<Whole> {
     match table {
         MODULES => Some(Whole::module(text(row, "key"))),
         OBJECTS => object(state, row),
-        _ => Some(Whole::tables(text(row, "module"), [table_of_linked(row)?])),
+        _ => linked(state, row),
     }
 }
 
@@ -98,10 +117,14 @@ pub fn take_away(state: &mut SettingsState, whole: &Whole) {
         }
     };
     keep(MODULES, &|row| !of_module(row, "key"));
+    keep(EVENTS, &|row| !of_module(row, "module"));
     keep(OBJECTS, &|row| !objects.contains(&row["id"]));
     keep(LINKED, &|row| {
         !table_of_linked(row).is_some_and(|table| whole.has(&table))
     });
+    keep(RULES, &|row| !whole.has(text(row, "target")));
+    keep(PERSONAL, &|row| !whole.has(text(row, "table_name")));
+    keep(SEARCHABLE, &|row| !whole.has(text(row, "table_name")));
     keep(REFERENCE, &|row| !objects.contains(&row["object_id"]));
     keep(SCHEMAS, &|row| !is_gone(row, "id"));
     keep(FIELDS, &|row| !is_gone(row, "schema_id"));
@@ -150,6 +173,60 @@ pub fn object_in(state: &SettingsState, name: &str) -> Option<Labels> {
     Labels::deserialize(&object["labels"]).ok()
 }
 
+/// Keys of the properties that an object of the tenant has in these settings, by its name,
+/// without the archived ones.
+pub fn properties_in(state: &SettingsState, object: &str) -> Vec<String> {
+    let target = object.replacen(':', ".", 1);
+    let all = Properties::of(state);
+    let mut schemas = all.schemas.iter();
+    let Some(root) = schemas.find(|schema| schema.target.as_ref() == Some(&target)) else {
+        return Vec::new();
+    };
+    let fields = all.fields.into_iter();
+    let fields = fields.filter(|field| field.schema_id == root.id && field.archived_at.is_none());
+    fields.map(|field| field.key).collect()
+}
+
+/// The objects of some settings, even put aside: the id of each one, and its name.
+pub fn objects_in(state: &SettingsState) -> Vec<(String, String)> {
+    let rows = rows(state, OBJECTS).iter();
+    let named = rows.filter_map(|row| {
+        let table = table_of_object(row)?;
+        Some((text(row, "id").to_owned(), table.replacen('.', ":", 1)))
+    });
+    named.collect()
+}
+
+/// A table that a module of the tenant has among some settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TableIn {
+    /// Its full name: `m_sales.order`.
+    pub name: String,
+    /// Key of the module.
+    pub module: String,
+    /// Name in the schemas of the object that it is linked to, if it is.
+    pub object: Option<String>,
+}
+
+/// Its objects and its linked tables, even put aside.
+pub fn tables_in(state: &SettingsState) -> Vec<TableIn> {
+    let objects = rows(state, OBJECTS).iter().filter_map(|row| {
+        Some(TableIn {
+            name: table_of_object(row)?,
+            module: text(row, "module").to_owned(),
+            object: None,
+        })
+    });
+    let linked = rows(state, LINKED).iter().filter_map(|row| {
+        Some(TableIn {
+            name: table_of_linked(row)?,
+            module: text(row, "module").to_owned(),
+            object: Some(text(row, "object").to_owned()),
+        })
+    });
+    objects.chain(linked).collect()
+}
+
 /// The settings `before` without the objects and the tables that others with the
 /// same keys replace in `after`: they are not the same, and neither are their
 /// records. `None` if there are none.
@@ -194,8 +271,11 @@ fn emptied(state: &SettingsState, whole: &Whole) -> Vec<Emptied> {
         }
         add(table, &row["plurals"], &row["labels"], is_archived(row));
     }
+    for row in rows(state, LINKED).iter().filter(|row| is_archived(row)) {
+        apart.extend(table_of_linked(row));
+    }
     for row in rows(state, LINKED) {
-        let with_object = apart.contains(text(row, "object"));
+        let with_object = apart.contains(text(row, "object")) || apart.contains(text(row, "host"));
         add(
             table_of_linked(row),
             &row["labels"],
@@ -234,7 +314,10 @@ pub fn removals(before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
             }
             let needed = needed(before, after, &whole);
             taken.push(whole.clone());
-            removals.push(removal.whole(whole, tables).keeping(needed));
+            let removal = removal.whole(whole, tables).keeping(needed);
+            // It goes alone: the records stay, with what they say there.
+            let specialization = table == LINKED && row["kind"] == "specialization";
+            removals.push(removal.never_erased(specialization));
         }
     }
     removals
@@ -358,6 +441,12 @@ fn needs_back(state: &SettingsState, table: &str, row: &Value) -> Vec<Root> {
     needed.extend(found(OBJECTS, &|other| {
         table_of_object(other).is_some_and(|table| targets.contains(table.as_str()))
     }));
+    if table == LINKED {
+        let host = text(row, "host");
+        needed.extend(found(LINKED, &|other| {
+            table_of_linked(other).is_some_and(|table| table == host)
+        }));
+    }
     needed
 }
 

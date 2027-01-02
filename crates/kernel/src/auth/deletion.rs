@@ -6,10 +6,11 @@ use uuid::Uuid;
 
 use super::new_tenant::{LIMIT, address_of};
 use super::{objects, tenant_database};
-use crate::{Context, Db, Error, Permission, Result, events};
+use crate::{Context, Db, Error, Permission, Result, events, files};
 
 /// All that is about a tenant alone, in an order that nothing refuses.
-const TABLES: [&str; 13] = [
+const TABLES: [&str; 28] = [
+    "report_visits",
     "sessions",
     "oidc_flows",
     "unclaimed_identities",
@@ -17,12 +18,26 @@ const TABLES: [&str; 13] = [
     "oidc_provider_secrets",
     "oidc_providers",
     "api_tokens",
+    "connection_keys",
+    "agent_codes",
+    "agent_tokens",
+    "agent_grants",
     "invitations",
+    "email_texts",
+    "email_looks",
+    "email_logos",
     "accesses",
     "former_slugs",
     "service_failures",
     "service_keys",
     "service_access",
+    "approved_sites",
+    "snowflake_states",
+    "snowflake_keys",
+    "snowflake",
+    "receiver_refusals",
+    "receiver_keys",
+    "receivers",
 ];
 
 /// Drops the database of a tenant being deleted, then forgets the tenant. Can
@@ -48,6 +63,7 @@ pub async fn erase(db: &Db, id: Uuid) -> Result<()> {
     };
     let done = tokio::time::timeout(LIMIT, work).await;
     done.unwrap_or(Err(Error::Unavailable))?;
+    files::erase_tenant(db, id).await?;
     guard.rollback().await?;
 
     let ctx = Context::unrestricted(id, "system:deletion");

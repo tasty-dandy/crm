@@ -1,0 +1,100 @@
+/** The terms of use and the legal notice: writing, publishing, reading and accepting them. */
+import { plural } from "../words.ts";
+
+export default {
+  title: "Textes légaux",
+  intro: "Ils valent pour tout le CRM, quelle que soit l'entreprise.",
+  documents: {
+    terms: {
+      name: "Conditions générales d'utilisation",
+      help: "À accepter pour créer son compte",
+      none: "Pas encore publiées",
+    },
+    notice: {
+      name: "Mentions légales",
+      help: "Qui édite le CRM et qui l'héberge",
+      none: "Pas encore publiées",
+    },
+  },
+  published: (version: number, day: string) => `Version ${version}, publiée le ${day}`,
+  publisher: "Informations de l'éditeur",
+  publisherHelp: "Nom, adresse, hébergeur, pays des données. Reprises dans les deux textes.",
+  publisherNote: "Une version déjà publiée garde les informations qu'elle avait.",
+  toFill: (count: number) => `${count} à remplir`,
+  complete: "Complètes",
+  about: "Éditeur",
+  hosting: "Hébergement",
+  fill: "À remplir",
+  fields: {
+    company: "Nom de la société",
+    address: "Adresse",
+    registration: "Numéro d'immatriculation",
+    director: "Responsable de la publication",
+    contact: "E-mail de contact",
+    host: "Hébergeur",
+    host_address: "Adresse et téléphone de l'hébergeur",
+    data_country: "Pays où sont les données",
+    jurisdiction: "Droit et tribunaux",
+  },
+  dataCountryHelp: "Les sauvegardes et l'envoi des e-mails comptent aussi.",
+  /** Written between braces in the texts: no brace in them. */
+  variables: {
+    company: "Société",
+    address: "Adresse",
+    registration: "Immatriculation",
+    director: "Responsable",
+    contact: "Contact",
+    host: "Hébergeur",
+    host_address: "Adresse de l'hébergeur",
+    data_country: "Pays des données",
+    jurisdiction: "Droit et tribunaux",
+  },
+  text: "Texte",
+  textHelp: "Une ligne qui commence par # est un titre.",
+  insert: "Insérer :",
+  noText: (language: string) =>
+    `Pas de texte en ${language} : le CRM montre le texte français. Il ne traduit pas tout seul un texte légal.`,
+  backTitle: "Revenir au texte du CRM ?",
+  backHelp: "Votre brouillon sera perdu. Ce qui est publié ne change pas.",
+  removeTitle: "Retirer ce texte ?",
+  removeHelp: (language: string) =>
+    `Le brouillon en ${language} sera perdu. À la prochaine publication, le CRM montrera le texte français. Ce qui est publié ne change pas.`,
+  seeVersions: "Voir les versions publiées",
+  preview: "Aperçu du brouillon",
+  toFillIn: (variable: string) => `${variable} : à remplir`,
+  missing: (count: number) =>
+    count === 1
+      ? "Une information manque : ce texte ne peut pas encore être publié."
+      : `${count} informations manquent : ce texte ne peut pas encore être publié.`,
+  fillThem: (count: number): string => (count === 1 ? "La remplir" : "Les remplir"),
+  publishTitle: (version: number) => `Publier la version ${version} ?`,
+  stays: (version: number) => `La version ${version} reste consultable.`,
+  firstShown: "Elle sera visible par tous, même sans compte. Une version publiée ne change plus.",
+  asks: "Demander à chacun de l'accepter",
+  asksHelp: "À sa prochaine ouverture du CRM. À cocher si vos engagements ou ceux des utilisateurs changent.",
+  firstAsks: "Chacun devra l'accepter à sa prochaine ouverture du CRM.",
+  versions: "Versions publiées",
+  version: (version: number) => `Version ${version}`,
+  publishedBy: (day: string, person: string) => `${day}, par ${person}`,
+  accepted: (count: number, people: number) =>
+    `Acceptée par ${plural(count, "personne", "personnes")} sur ${people}`,
+  readIt: "Lire",
+  readVersion: (version: number) => `Lire la version ${version}`,
+  /** Then the link of the next one. */
+  accept: "J'accepte les",
+  acceptLink: "conditions générales d'utilisation",
+  termsLink: "Conditions d'utilisation",
+  changed: "Les conditions ont changé",
+  changedIntro: (day: string) =>
+    `Une nouvelle version est parue le ${day}. Lisez-la et acceptez-la pour continuer.`,
+  first: "Les conditions d'utilisation",
+  firstIntro: "Le CRM a maintenant des conditions d'utilisation. Lisez-les et acceptez-les pour continuer.",
+  read: "Lire les conditions générales d'utilisation",
+  nothingLost: "Rien n'est perdu : vous retrouverez vos données après avoir accepté.",
+  correct: "Modifier les textes légaux",
+  versionOf: (version: number, day: string) => `Version ${version}, publiée le ${day}`,
+  former: "Cette version n'est plus la dernière.",
+  seeLast: "Voir la dernière",
+  onlyIn: (language: string) => `Ce texte n'existe qu'en ${language}.`,
+  notThere: "Ce texte n'est pas publié.",
+};

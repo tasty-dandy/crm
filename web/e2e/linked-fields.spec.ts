@@ -1,4 +1,4 @@
-import { expect, nameIt, test } from "./company.ts";
+import { act, expect, nameIt, test } from "./company.ts";
 
 /** Adds a field to a table linked to an object. */
 async function add(
@@ -21,7 +21,7 @@ test("adding a field to the addresses, archived once it is used", async ({ page,
   const grid = page.locator(".pg");
   await diagram.getByRole("button", { name: "Adresses, Table liée", exact: true }).click();
   await expect(grid.getByRole("heading", { name: "Adresses", exact: true })).toBeVisible();
-  await grid.getByRole("button", { name: "Ajouter un champ", exact: true }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Horaires de livraison", "Delivery hours");
   await expect(grid.getByText("delivery_hours", { exact: true })).toBeVisible();
   await grid.getByRole("button", { name: "Créer le champ", exact: true }).click();
@@ -93,7 +93,7 @@ test("adding a field to the link between a contact and an account", async ({ pag
   // Drawn with what the contact does there.
   const drawn = diagram
     .getByRole("group", { name: "Contacts, Objet", exact: true })
-    .getByRole("button", { name: "Arrivée Texte", exact: true });
+    .getByRole("button", { name: "Arrivée Texte RGPD", exact: true });
   await expect(drawn).toHaveAttribute("aria-pressed", "true");
   await expect(grid.getByText("0 lien avec un compte", { exact: true })).toBeVisible();
   await grid.getByRole("button", { name: "Liens avec un compte", exact: true }).click();

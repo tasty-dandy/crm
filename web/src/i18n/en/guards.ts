@@ -6,9 +6,7 @@ const guards: Texts["guards"] = {
   title: "Guards",
   intro: "A guard is a condition with a name. It is written once, and used everywhere.",
   create: "New guard",
-  submit: "Create the guard",
   createAndReturn: "Create and go back",
-  delete: "Delete the guard",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from) => `Once created, you will go back to “${from}”, with this guard chosen.`,
   /** The same for one that is only looked at. */
@@ -41,6 +39,8 @@ const guards: Texts["guards"] = {
   thisValue: "the value",
   otherRecord: "the other record",
   otherInformation: "Information of the other record",
+  /** Of a team, in place of « est moi ». */
+  isMyTeam: "is my team",
   comparisons: {
     is: "is",
     is_not: "is not",
@@ -55,6 +55,8 @@ const guards: Texts["guards"] = {
     empty: "is empty",
     filled: "is filled in",
   },
+  /** After a duration: « À cette étape depuis plus de 7 jours ». */
+  durations: { above: "for more than", below: "for less than", between: "between" },
   containsOneOf: "contains at least one of",
   caseSensitive: "Match case",
   accentSensitive: "Match accents",
@@ -91,6 +93,9 @@ const guards: Texts["guards"] = {
   seeThem: "See them",
   incomplete: "Complete the conditions to see what meets them.",
   noTrialWithOther: "These conditions depend on another record: they cannot be counted here.",
+  noTrialOfRow:
+    "This condition is about a row of a linked table: try it in a record, by filling in a row.",
+  noTrialOfEvent: "An event cannot be tried here: these conditions are about what people typed when they clicked.",
   whatCounts: "Only the records that each person may see count. Archived records do not count.",
   tryOn: (one) => `On: ${one}`,
   search: (one) => `Search: ${one}`,
@@ -111,7 +116,6 @@ const guards: Texts["guards"] = {
   trial: "Try it",
   beforeAfter: (before, after) =>
     `${plural(before, "record met it", "records met it")}, ${number(after)} will.`,
-  change: "Change the guard",
   kept: (name) => `“${name}” cannot be deleted`,
   reliedOn: "It is used by:",
   chooseAnother: "Choose another guard there, then delete this one.",

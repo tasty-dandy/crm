@@ -1,7 +1,9 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Navigate, useLocation, useParams } from "react-router";
 import type { Field } from "../../api/types/Field.ts";
 import type { Labels } from "../../api/types/Labels.ts";
+import type { Action } from "../../api/types/Action.ts";
+import type { PresetDeed } from "../../api/types/PresetDeed.ts";
 import type { PresetDetail } from "../../api/types/PresetDetail.ts";
 import type { PresetField } from "../../api/types/PresetField.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
@@ -11,6 +13,7 @@ import type { PresetUpdate } from "../../api/types/PresetUpdate.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import { isAboutNames, NameInputs } from "../../core/NameInputs.tsx";
 import { SettingsLockNote, useSettingsLock } from "../../core/SettingsLock.tsx";
+import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { culture, languageOf, t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
@@ -29,6 +32,7 @@ import {
   TextInput,
   usePageTitle,
   useUnsavedChanges,
+  SavingButton,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useFocusOnRefusal } from "../records/Refusal.tsx";
@@ -36,8 +40,10 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
 import { Deletion } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
-import { scopeOf, objectsOf } from "../schemas/objects/model.ts";
-import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
+import { objectsOf } from "../schemas/objects/model.ts";
+import { lastModule } from "../schemas/objects/lastModule.ts";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
+import { useData } from "../schemas/objects/ObjectsPage.tsx";
 import { type DraftObject, draftsOf, valuesOf } from "../schemas/values.ts";
 import {
   type Fillable,
@@ -46,50 +52,68 @@ import {
   partsOf,
   propertiesIn,
   sourceName,
+  slotOf,
   sourcesFor,
 } from "./fields.ts";
-import { useFillable, usePresetChange, usePresets } from "./queries.ts";
+import { useFillable, usePresetActions, usePresetChange, usePresets } from "./queries.ts";
 import { propertyKey } from "./start.ts";
 import "../guards/guards.css";
 import "./presets.css";
+import { useDeleting } from "../schemas/objects/scope.ts";
 
 const PRESETS = "objets/presets";
 
+const deedOf = (actions: Action<PresetDeed>[], key: PresetDeed) =>
+  actions.find((one) => one.key === key)!;
+
 interface Loaded {
   presets: PresetDetail[];
+  actions: Action<PresetDeed>[];
   fillable: Fillable;
+  /** Name in the schemas of the objects of the module beside them. */
+  usual: string[];
 }
 
 const nameOf = (object: PresetObject) => capital(ownName(object.one));
 
 /** Loads what the screen of the objects needs to show presets instead of one of them. */
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
-  const { can } = useTenant();
+  const { tenant } = useTenant();
   const { pathname } = useLocation();
   const { data, waiting } = useData();
   const presets = usePresets();
   const fillable = useFillable();
+  const actions = usePresetActions();
   if (!data) return waiting;
-  if (!presets.data || !fillable.data) {
-    const error = presets.error ?? fillable.error;
+  if (!presets.data || !fillable.data || !actions.data) {
+    const error = presets.error ?? fillable.error ?? actions.error;
     if (!error) return <Loading />;
     return (
       <LoadFailure
         error={error}
         retry={() => {
           void presets.refetch();
+          void actions.refetch();
           fillable.refetch();
         }}
       />
     );
   }
-  const first = objectsOf(data.structure)[0]!.object;
-  const scope = scopeOf(data.structure, data.schemas, data.lists, first, can)!;
-  const side = <Choices scope={scope} modules={data.modules} norms={data.norms} place={null} />;
+  // They are of no module: the one where someone was stays beside them.
+  const module = lastModule(tenant.id, data);
+  const usual = objectsOf(data.structure).flatMap(({ block, target }) =>
+    block === module && target ? [target] : [],
+  );
+  const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
   return (
     <Layout side={side} path={pathname}>
       <div className="guards-center stack">
-        {children({ presets: presets.data, fillable: fillable.data })}
+        {children({
+          presets: presets.data,
+          fillable: fillable.data,
+          actions: actions.data,
+          usual,
+        })}
       </div>
     </Layout>
   );
@@ -160,7 +184,12 @@ function List({ presets, fillable }: Loaded) {
                     </strong>
                     <span className="muted">{linesOf(preset, object, fillable).join(" · ") || texts.noFields}</span>
                   </span>
-                  <span className="chip">{texts.profiles(preset.profiles.length)}</span>
+                  <span className="chips">
+                    <span className="chip">{texts.profiles(preset.profiles.length)}</span>
+                    {preset.used_by.length > 0 && (
+                      <span className="chip">{texts.imports(preset.used_by.length)}</span>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -176,7 +205,7 @@ export function NewPreset() {
   const locked = usePresetLock();
   usePageTitle(t.presets.create);
   if (locked) return <Navigate to={path(PRESETS)} replace />;
-  return <Frame>{({ fillable }) => <Form fillable={fillable} />}</Frame>;
+  return <Frame>{(loaded) => <Form {...loaded} />}</Frame>;
 }
 
 export function EditPreset() {
@@ -185,13 +214,13 @@ export function EditPreset() {
   usePageTitle(t.presets.title);
   return (
     <Frame>
-      {({ presets, fillable }) => {
+      {({ presets, fillable, actions }) => {
         const preset = presets.find((one) => one.id === id);
         // Someone may have deleted it. Its object may come from a module that is gone.
         if (!preset || !fillable.objects.some(({ target }) => target === preset.target)) {
           return <Navigate to={path(PRESETS)} replace />;
         }
-        return <Form key={preset.id} fillable={fillable} preset={preset} />;
+        return <Form key={preset.id} fillable={fillable} actions={actions} preset={preset} />;
       }}
     </Frame>
   );
@@ -220,13 +249,26 @@ function valueFor({ kind }: PresetField, text: string): JsonValue {
 }
 
 /** A name and an object to make it, then the fields to fill on its own page. */
-function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail }) {
+function Form({
+  fillable,
+  actions,
+  usual = [],
+  preset,
+}: {
+  fillable: Fillable;
+  actions: Action<PresetDeed>[];
+  usual?: string[];
+  preset?: PresetDetail;
+}) {
   const texts = t.presets;
-  const { tenant, api, path } = useTenant();
+  const { tenant, perform, path } = useTenant();
+  const action = deedOf(actions, preset ? "change" : "add");
   const locked = usePresetLock();
   const { objects, schemas } = fillable;
+  const origin = useOrigin();
   const [draft, setDraft] = useState<Draft>(() => {
-    const target = preset?.target ?? objects[0]!.target;
+    const target =
+      preset?.target ?? (objects.find((one) => usual.includes(one.target)) ?? objects[0]!).target;
     const { fields = {}, extended = {} } = preset ?? {};
     const [own, added] = [partsOf(fields), partsOf(extended)];
     const columns = objects.find((one) => one.target === target)!.fields;
@@ -251,10 +293,11 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
     };
   });
   const [before] = useState(draft);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const object = objects.find(({ target }) => target === draft.target)!;
   const properties = propertiesIn(draft.target, fillable);
-  const unsaved = useUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before));
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(JSON.stringify(draft) !== JSON.stringify(before), form);
   const back = () => unsaved.leave(path(PRESETS), { replace: true });
   const has = (key: string) => draft.filled.includes(key);
   const save = usePresetChange(
@@ -266,7 +309,7 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
           fields: {},
           extended: {},
         };
-        return api<PresetDetail>("POST", "/presets", input);
+        return perform<PresetDetail>(action, "POST", "/presets", input);
       }
       const fill = (key: string, value: JsonValue): PresetFill => {
         const source = draft.sources[key];
@@ -288,7 +331,7 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
           added.map(({ key }) => [key, fill(propertyKey(key), typed[key] ?? null)]),
         ),
       };
-      return api<PresetDetail>("PUT", `/presets/${preset.id}`, update);
+      return perform<PresetDetail>(action, "PUT", `/presets/${preset.id}`, update);
     },
     {
       onSaved: unsaved.release,
@@ -297,7 +340,7 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
         preset ? back() : unsaved.leave(path(`${PRESETS}/${id}`), { replace: true }),
     },
   );
-  const form = useFocusOnRefusal(save.error);
+  useFocusOnRefusal(save.error, form);
   const { error } = save;
   const shownBelow =
     isAboutNames(error, tenant) || draft.filled.some((key) => problemOf(error, pathOf(key)));
@@ -346,13 +389,19 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
           {!shownBelow && <ErrorNote error={error} />}
           <div className="row apart">
             <div className="row">
-              <Button type="submit" primary writes locked={locked} busy={save.isPending}>
-                {preset ? t.common.save : texts.submit}
-              </Button>
-              <LinkButton to={path(PRESETS)}>{t.common.cancel}</LinkButton>
+              {preset ? (
+                <SavingButton locked={locked} busy={save.isPending}>
+                  {t.common.save}
+                </SavingButton>
+              ) : (
+                <Button type="submit" primary writes locked={locked} busy={save.isPending}>
+                  {ownName(action.names)}
+                </Button>
+              )}
+              <LinkButton to={path((!preset && origin) || PRESETS)}>{t.common.cancel}</LinkButton>
             </div>
             {preset && (
-              <Button writes locked={locked} onClick={() => setDeleting(true)}>
+              <Button danger writes locked={locked} onClick={() => setDeleting(true)}>
                 {t.common.delete}
               </Button>
             )}
@@ -361,6 +410,7 @@ function Form({ fillable, preset }: { fillable: Fillable; preset?: PresetDetail 
         {deleting && preset && (
           <Delete
             preset={preset}
+            action={deedOf(actions, "delete")}
             onClose={() => setDeleting(false)}
             onDeleted={unsaved.release}
             onDone={back}
@@ -396,7 +446,8 @@ function Fields({
   const texts = t.presets;
   const { filled, sources, fields, extended } = draft;
   const all = [
-    ...object.fields.map((column) => ({
+    // What only a service finds is not chosen here.
+    ...object.fields.filter(({ found }) => !found).map((column) => ({
       key: column.key,
       name: ownName(column.names),
       from: sourcesFor(
@@ -404,31 +455,36 @@ function Fields({
         { kind: column.kind, list: column.list, multiple: false },
         sources[column.key],
       ),
+      copied: false,
       value: <ColumnValue {...{ column, fields, fillable, error, onChange }} />,
     })),
-    ...properties.map((property) => ({
-      key: propertyKey(property.key),
-      name: named(property.labels),
-      from:
-        property.type === "object" || property.type === "link"
-          ? []
-          : sourcesFor(
-              object,
-              { kind: property.type, list: property.list, multiple: property.multiple },
-              sources[propertyKey(property.key)],
-            ),
-      value: (
-        <ExtendedInput
-          // Its name is above.
-          fields={[{ ...property, labels: { [languageOf(culture)]: texts.value }, required: true }]}
-          drafts={extended}
-          onChange={(extended) => onChange({ extended })}
-          schemas={fillable.schemas}
-          error={error}
-          path="extended"
-        />
-      ),
-    })),
+    ...properties.flatMap((property) => {
+      const key = propertyKey(property.key);
+      const slot = slotOf(property);
+      const from = slot ? sourcesFor(object, slot, sources[key]) : [];
+      // Nobody is set once and for all: they are not in every environment.
+      const copied = property.type === "link";
+      if (copied && from.length === 0) return [];
+      return {
+        key,
+        name: named(property.labels),
+        from,
+        copied,
+        value: (
+          <ExtendedInput
+            // Its name is above.
+            fields={[
+              { ...property, labels: { [languageOf(culture)]: texts.value }, required: true },
+            ]}
+            drafts={extended}
+            onChange={(extended) => onChange({ extended })}
+            schemas={fillable.schemas}
+            error={error}
+            path="extended"
+          />
+        ),
+      };
+    }),
   ];
   const left = all.filter(({ key }) => !filled.includes(key));
   return (
@@ -442,7 +498,11 @@ function Fields({
         const field = all.find((one) => one.key === key);
         if (!field) return null;
         const { [key]: source, ...others } = sources;
-        const modes: PresetFill["mode"][] = field.from.length ? ["constant", "copy"] : ["constant"];
+        const modes: ("constant" | "copy")[] = field.copied
+          ? ["copy"]
+          : field.from.length
+            ? ["constant", "copy"]
+            : ["constant"];
         return (
           <fieldset key={key} className="preset-field" aria-label={field.name}>
             <div className="row apart">
@@ -486,7 +546,14 @@ function Fields({
         <Select
           label={texts.addField}
           value=""
-          onChange={(key) => key && onChange({ filled: [...filled, key] })}
+          onChange={(key) => {
+            const added = all.find((one) => one.key === key);
+            if (!added) return;
+            onChange({
+              filled: [...filled, key],
+              ...(added.copied && { sources: { ...sources, [key]: added.from[0]!.key } }),
+            });
+          }}
           options={[
             { value: "", label: t.objects.choose },
             ...left.map(({ key, name }) => ({ value: key, label: name })),
@@ -531,30 +598,34 @@ function ColumnValue({
 
 function Delete({
   preset,
+  action,
   onClose,
   onDeleted,
   onDone,
 }: {
   preset: PresetDetail;
+  action: Action<PresetDeed>;
   onClose: () => void;
   onDeleted: () => void;
   onDone: () => void;
 }) {
-  const { api } = useTenant();
-  const remove = usePresetChange(() => api<void>("DELETE", `/presets/${preset.id}`), {
+  const { perform } = useTenant();
+  const remove = usePresetChange(() => perform<void>(action, "DELETE", `/presets/${preset.id}`), {
     onSaved: onDeleted,
     onDone,
   });
   return (
     <Deletion
       name={named(preset.labels)}
-      what={t.presets.delete}
+      what={ownName(action.names)}
       error={remove.error}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}
       onClose={onClose}
     >
-      {t.presets.deletion(preset.profiles.length)}
+      {t.presets.deletion(preset.profiles.length)}{" "}
+      {preset.used_by.length > 0 &&
+        t.presets.deletionFor(preset.used_by.map(({ labels }) => named(labels)))}
     </Deletion>
   );
 }

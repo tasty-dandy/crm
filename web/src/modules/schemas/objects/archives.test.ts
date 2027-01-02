@@ -4,8 +4,10 @@ import { addressOf, archiveAt, pathToArchive } from "./archives.ts";
 
 const archive = (part: Partial<ModuleArchive>): ModuleArchive => ({
   kind: "module",
+  specialization: false,
   module: "sales",
   object: null,
+  host: null,
   key: "sales",
   labels: { fr: "Ventes" },
   archived_at: "2026-12-12T08:00:00Z",
@@ -13,6 +15,7 @@ const archive = (part: Partial<ModuleArchive>): ModuleArchive => ({
   held: [],
   tables: [],
   needs: [],
+  actions: [],
   ...part,
 });
 

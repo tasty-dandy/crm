@@ -20,7 +20,7 @@ use crate::linked::{self, Linked, OWNER};
 use crate::lists::VALUES;
 use crate::own::{self, OBJECTS, Object, Own};
 use crate::structure::Properties;
-use crate::{Definition, Field, FieldType, Table, store, values};
+use crate::{Definition, Field, FieldType, Table, links, one, store, values};
 
 /// Full name of the table.
 pub const REFERENCE: &str = "schemas.reference";
@@ -71,7 +71,7 @@ impl Content {
     fn of(state: &SettingsState) -> Self {
         Self {
             objects: rows(state, OBJECTS),
-            linked: linked::rows(state),
+            linked: linked::only_lines(linked::rows(state)),
             references: rows(state, REFERENCE),
         }
     }
@@ -79,7 +79,7 @@ impl Content {
     pub async fn read(tx: &mut TenantTx) -> Result<Self> {
         Ok(Self {
             objects: own::find_all(tx).await?,
-            linked: linked::find_all(tx).await?,
+            linked: linked::only_lines(linked::find_all(tx).await?),
             references: sqlx::query_as("SELECT * FROM schemas.reference ORDER BY id")
                 .fetch_all(tx.conn())
                 .await?,
@@ -135,7 +135,7 @@ impl Whole {
 
 impl Shape {
     async fn read(tx: &mut TenantTx, own: &'static Own) -> Result<Self> {
-        let linked = linked::find_all(tx).await?;
+        let linked = linked::only_lines(linked::find_all(tx).await?);
         let mut shape = Self {
             table: (&own.table, own.table.definition(tx).await?),
             linked: Vec::new(),
@@ -225,6 +225,7 @@ pub fn fitted(
     extended: &Map<String, Value>,
 ) -> Map<String, Value> {
     let fields = definition.into_iter().flat_map(Definition::active_fields);
+    let fields = fields.filter(|field| !field.masked);
     let fields: Vec<_> = fields.collect();
     definition.map_or_else(Map::new, |definition| fit(definition, &fields, extended))
 }
@@ -252,7 +253,9 @@ fn fit(
 
 fn fit_one(definition: &Definition, field: &Field, value: &Value) -> Option<Value> {
     let fits = match field.field_type {
-        FieldType::Text | FieldType::List | FieldType::Date | FieldType::Link => value.is_string(),
+        FieldType::Text | FieldType::List | FieldType::Date | FieldType::Link | FieldType::File => {
+            value.is_string()
+        }
         FieldType::Number => value.is_number(),
         FieldType::Boolean => value.is_boolean(),
         FieldType::Object => {
@@ -366,6 +369,9 @@ WHERE r.{OWNER} = d.id AND r.id NOT IN (SELECT id FROM {ROWS});"
                 "INSERT INTO {name} (id, {OWNER})
 SELECT id, {OWNER} FROM {ROWS} WHERE id NOT IN (SELECT id FROM {name});"
             ),
+        ]);
+        all.extend(one::before_delivery(table, definition.as_ref(), ROWS));
+        all.extend([
             values::write_all(table, definition.as_ref(), ROWS),
             format!("DROP TABLE {ROWS};"),
         ]);
@@ -574,8 +580,10 @@ fn differences(
     });
     let told = |field: &Field, value: Option<&Value>| {
         let value = value?;
-        if field.field_type == FieldType::Link {
-            return Some(json!(names.get(value.as_str()?)?));
+        if field.field_type == FieldType::Link && field.names().is_none() {
+            let all = links::items(value).iter();
+            let all = all.map(|one| names.get(one.as_str()?).map(|name| name.to_string()));
+            return Some(json!(all.collect::<Option<Vec<String>>>()?.join(", ")));
         }
         let list = field.list.as_ref();
         let label = |list: &String| {
@@ -588,12 +596,12 @@ fn differences(
         .map(|field| {
             // A link that people changed can lead to a record that they alone know.
             let nameless = |values: &Map<String, Value>| {
-                let value = values.get(&field.key).and_then(Value::as_str);
-                value.is_some_and(|id| !names.contains_key(id))
+                let mut all = values.get(&field.key).into_iter().flat_map(links::items);
+                all.any(|id| !id.as_str().is_some_and(|id| names.contains_key(id)))
             };
             let short = match field.field_type {
                 // It would take too much room, like several values.
-                FieldType::Object => false,
+                FieldType::Object | FieldType::File => false,
                 FieldType::Link => !nameless(old) && !nameless(new),
                 _ => !field.multiple,
             };
@@ -664,7 +672,8 @@ pub async fn linked_to(tx: &mut TenantTx, reference: &Reference) -> Result<Optio
     let id = reference.record_id.to_string();
     let mut name = None;
     each_value(tx, |_, one, field, value| {
-        let leads = field.field_type == FieldType::Link && value.as_str() == Some(&id);
+        let mut all = links::items(value).iter();
+        let leads = field.field_type == FieldType::Link && all.any(|one| one.as_str() == Some(&id));
         if leads && one.id != reference.id {
             name = Some(one.name.clone());
         }
@@ -744,6 +753,23 @@ pub struct Original {
     pub extended: Map<String, Value>,
     /// Keys of the linked tables where the record no longer has the same rows.
     pub changed_tables: BTreeSet<String>,
+    /// Keys of the fields that the module says nothing of.
+    masked: BTreeSet<String>,
+}
+
+impl Original {
+    /// Those of these values that the module can have.
+    pub fn open(&self, mut values: Map<String, Value>) -> Map<String, Value> {
+        values.retain(|key, _| !self.masked.contains(key));
+        values
+    }
+}
+
+/// The keys of the masked fields of a table.
+fn masked(definition: Option<&Definition>) -> BTreeSet<String> {
+    let fields = definition.into_iter().flat_map(Definition::active_fields);
+    let fields = fields.filter(|field| field.masked);
+    fields.map(|field| field.key.clone()).collect()
 }
 
 /// What the module says of these records, by their ids. Nothing for those that
@@ -768,6 +794,7 @@ pub async fn delivered(
             name: one.name,
             extended: whole.extended,
             changed_tables: differing(rows, &whole.linked),
+            masked: masked(shape.table.1.as_ref()),
         };
         (one.record_id, original)
     });
@@ -816,8 +843,10 @@ pub async fn take_back_rows(tx: &mut TenantTx, own: &'static Own, record: Uuid) 
             continue;
         };
         let current = table.read_all(tx, &ids, Some(definition)).await?;
+        let masked = masked(Some(definition));
         for (id, values) in wanted {
-            let current = current.get(&id).cloned().unwrap_or_default();
+            let mut current = current.get(&id).cloned().unwrap_or_default();
+            current.retain(|key, _| !masked.contains(key));
             table.write(tx, id, definition, values, &current).await?;
         }
     }

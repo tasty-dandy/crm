@@ -1,0 +1,114 @@
+/* The boxes of an automation. Same sizes as in layout.ts. */
+.chart-end {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.chart .chart-out.started {
+  left: 25%;
+  background: var(--blue);
+}
+.chart .chart-out.succeeded {
+  left: 50%;
+  background: var(--green);
+}
+.chart .chart-out.failed {
+  left: 75%;
+  background: #a3211b;
+}
+.chart .react-flow__edge-path.returns {
+  stroke: var(--blue);
+  stroke-width: 3;
+}
+.chart-label.succeeded {
+  background: #ddf3e5;
+  color: #145c32;
+}
+.chart-label.failed {
+  background: #fde2e0;
+  color: #8a1c13;
+}
+.chart-label.started,
+.chart-label.returns {
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+}
+.chart .react-flow__edge-path.refused {
+  stroke: #a3211b;
+  stroke-width: 3;
+}
+.chart-label.refused {
+  border-color: #a3211b;
+  background: #fff;
+  color: #a3211b;
+}
+
+/* The same, one after the other. */
+.box-list {
+  display: grid;
+  gap: 16px;
+  max-width: 720px;
+}
+.box-list ol,
+.box-list ul {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.box-list ol {
+  gap: 16px;
+}
+.box-list ol > li {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: #fff;
+}
+.box-list ul {
+  margin-top: 8px;
+}
+.chart-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+.chart-dot.succeeded {
+  background: var(--green);
+}
+.chart-dot.failed {
+  background: #a3211b;
+}
+.box-list p.chart-warning {
+  padding: 4px 18px;
+}
+.chart-note {
+  display: block;
+}
+
+/* A field in the grid, which already gives its name. */
+.chart-field > .workflow-fill {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  border: 0;
+}
+.chart-field > .workflow-fill > strong {
+  display: none;
+}
+.chart-field select,
+.chart-field input,
+.chart-field .composer {
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 14px;
+}

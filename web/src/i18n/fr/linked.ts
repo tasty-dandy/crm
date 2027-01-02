@@ -5,7 +5,6 @@ export default {
   /** In the page of a record. */
   add: "Ajouter une ligne",
   adding: (table: string) => `Ajouter une ligne à « ${table} »`,
-  editing: (table: string) => `Modifier une ligne de « ${table} »`,
   save: "Enregistrer la ligne",
   empty: "Aucune ligne. Ajoutez la première.",
   noField: "Cette table n'a pas encore de champ.",
@@ -36,7 +35,6 @@ export default {
   newTable: "Nouvelle table liée",
   createTable: "Créer la table",
   created: "La table est créée. Ajoutez maintenant ses champs.",
-  moduleHelp: "La table sera rangée dans ce module, et ira en production avec lui.",
   suppliedFields: (one: string) => `Le lien vers la fiche (${one})`,
   suppliedHistory: (one: string) => `Dans celui de la fiche (${one})`,
   noModule: (block: string) =>
@@ -51,4 +49,34 @@ export default {
   tables: "Tables liées",
   row: (index: number) => `Ligne ${index}`,
   rows: (count: number) => plural(count, "ligne", "lignes"),
+
+  /** What only some records of an object have. */
+  noLonger: "Ne s'applique plus",
+  /** Seen, and only changed by others. */
+  readOnly: "Lecture seule",
+  /** Required, and whoever made the record could not fill it in. */
+  toComplete: (specialization: string, fields: string, count: number) =>
+    `${specialization} : ${fields} ${count > 1 ? "sont" : "est"} à compléter.`,
+  followsAgain: "Suivre de nouveau les droits de la fiche ?",
+  followAnyway: "Suivre la fiche",
+  noFieldYet: "Pas encore de champ.",
+  specialization: "Spécialisation",
+  newSpecialization: "Nouvelle spécialisation",
+  createSpecialization: "Créer la spécialisation",
+  specializationCreated: "La spécialisation est créée. Ajoutez maintenant ses champs.",
+  specializationOf: (object: string) => `Spécialisation de « ${object} »`,
+  /** On the line that leads to it. `guard`: what a record has to meet. */
+  onlyIf: (guard: string) => `si « ${guard} »`,
+  dashed: "Trait pointillé : la spécialisation existe seulement pour certaines fiches.",
+  everyRecord: "Toutes les fiches",
+  everyRow: "Toutes les lignes",
+  /** « 42 tickets sur 310. » */
+  activeFor: (records: string, total: string) => `${records} sur ${total}.`,
+  changingGuard: (guard: string) => `Changer le guard « ${guard} » ?`,
+  /** `records`: « 10 tickets ». `one`: there is only one. */
+  leaving: (records: string, name: string, one: boolean) =>
+    `${records} ${one ? "n'aura" : "n'auront"} plus « ${name} ». Ce qui est déjà rempli est gardé.`,
+  noModuleForIt: (block: string) =>
+    `La spécialisation doit être rangée dans un de vos modules, et aucun n'a coché « ${block} » dans « A besoin de ».`,
+  noSuppliedField: "Aucun : c'est vous qui les ajoutez",
 };

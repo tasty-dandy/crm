@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { request } from "../api/client.ts";
 import { useToken } from "../api/session.ts";
@@ -13,19 +13,32 @@ import {
   ErrorNote,
   LoadFailure,
   Loading,
+  SaveButton,
   TextInput,
   usePageTitle,
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar, IconTile } from "../ui/tiles.tsx";
+import { useTyping } from "../ui/typing.ts";
+import { Mailer } from "./Mailer.tsx";
+import { NightlyBackups } from "./NightlyBackups.tsx";
 import { MainMenu } from "./MainMenu.tsx";
 import { Countries } from "./Countries.tsx";
 import { CustomerPage } from "./CustomerPage.tsx";
 import { Customers } from "./Customers.tsx";
 import { CUSTOMERS_PAGE } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
+import { LEGAL_PAGE } from "./legal.tsx";
+import { LegalDraftPage } from "./LegalDraft.tsx";
+import { LegalPublisherPage, LegalTexts, LegalVersions } from "./LegalTexts.tsx";
+import { LostCodes } from "./LostCodes.tsx";
+import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
 import { profileQuery } from "./queries.ts";
+import { Registries } from "./Registries.tsx";
+import { REGISTRIES_PAGE } from "./registries.ts";
+import { EditRegistry, NewRegistry } from "./RegistryForm.tsx";
+import { RegistryPage } from "./RegistryPage.tsx";
 import { ReservedNames, withTyped } from "./ReservedNames.tsx";
 import { Leave } from "./relay.tsx";
 import { AnySignIn } from "./SignIn.tsx";
@@ -35,6 +48,7 @@ import { Servers } from "./Servers.tsx";
 import { SERVERS_PAGE } from "./servers.ts";
 import { SignOutButton } from "./SignOutButton.tsx";
 import { usePlace } from "./site.ts";
+import { Translation } from "./Translation.tsx";
 import { t } from "../i18n/index.ts";
 import { problemOf } from "../i18n/messages.ts";
 
@@ -43,10 +57,22 @@ const PAGES = {
   customer: <CustomerPage />,
   site: <SiteAddress />,
   countries: <Countries />,
+  translation: <Translation />,
+  mailer: <Mailer />,
+  backups: <NightlyBackups />,
+  lostCodes: <LostCodes />,
+  legal: <LegalTexts />,
+  legalPublisher: <LegalPublisherPage />,
+  legalDraft: <LegalDraftPage />,
+  legalVersions: <LegalVersions />,
   servers: <Servers />,
   newServer: <NewServer />,
   server: <ServerPage />,
   editServer: <EditServer />,
+  registries: <Registries />,
+  newRegistry: <NewRegistry />,
+  registry: <RegistryPage />,
+  editRegistry: <EditRegistry />,
 };
 type Page = keyof typeof PAGES;
 
@@ -109,6 +135,13 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
             <IconTile icon="database" color="orange" />
             {t.servers.title}
           </Link>
+          <Link
+            to={REGISTRIES_PAGE}
+            aria-current={here("registries", "newRegistry", "registry", "editRegistry")}
+          >
+            <IconTile icon="code" color="teal" />
+            {t.registries.title}
+          </Link>
           <Link to={CUSTOMERS_PAGE} aria-current={here("customers", "customer")}>
             <IconTile icon="building" color="purple" />
             {t.customers.title}
@@ -121,6 +154,29 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
             <IconTile icon="pin" color="pink" />
             {t.core.countries}
           </Link>
+          <Link to="/administration/traduction" aria-current={here("translation")}>
+            <IconTile icon="pen" color="blue" />
+            {t.translation.title}
+          </Link>
+          <Link to="/administration/e-mails" aria-current={here("mailer")}>
+            <IconTile icon="mail" color="purple" />
+            {t.emails.title}
+          </Link>
+          <Link to="/administration/sauvegardes" aria-current={here("backups")}>
+            <IconTile icon="box" color="teal" />
+            {t.backups.title}
+          </Link>
+          <Link to="/administration/codes-perdus" aria-current={here("lostCodes")}>
+            <IconTile icon="key" color="orange" />
+            {t.entrance.lostCodes}
+          </Link>
+          <Link
+            to={LEGAL_PAGE}
+            aria-current={here("legal", "legalPublisher", "legalDraft", "legalVersions")}
+          >
+            <IconTile icon="page" color="blue" />
+            {t.legal.title}
+          </Link>
         </div>
         <Link className="back" to="/?choix">
           <Icon name="left" />
@@ -130,11 +186,15 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           <Avatar name={user.name} size="medium" />
           <span className="lines">
             <strong>{user.name}</strong>
+            <MySignInLink />
             <SignOutButton />
           </span>
         </div>
       </MainMenu>
-      <main>{PAGES[page]}</main>
+      <main>
+        <BackupCodeUsed />
+        {PAGES[page]}
+      </main>
     </div>
   );
 }
@@ -168,7 +228,7 @@ function SiteAddress() {
   );
 }
 
-/** Nothing to change yet: the CRM sends no e-mail. */
+/** Nothing to change yet: nobody has to prove their address. */
 function SignUps({ validated }: { validated: boolean }) {
   return (
     <section className="card stack form">
@@ -190,20 +250,25 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   const wanted = withTyped(names, typed);
   const wantedHost = host.trim().toLowerCase();
   const changed = wantedHost !== savedHost || wanted.join() !== saved.reserved_names.join();
-  const { dialog } = useUnsavedChanges(changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const { dialog } = useUnsavedChanges(changed, toSave);
   // It may start being used at any time.
   const inUse = site.general ? saved.host : null;
   useEffect(() => {
-    if (site.host !== inUse) update(inUse);
+    if (site.host !== inUse) update({ host: inUse });
   }, [site.host, inUse, update]);
+  const hosts = useTyping(host, setHost);
+  const reserved = useTyping(names, setNames);
   const save = useAction({
-    mutationFn: (body: SiteInput) =>
-      request<SiteSettings>("PUT", "/auth/site/settings", { body }),
+    mutationFn: (body: SiteInput) => {
+      hosts.sends(host);
+      reserved.sends(wanted);
+      return request<SiteSettings>("PUT", "/auth/site/settings", { body });
+    },
     onSuccess: (kept) => {
       queryClient.setQueryData(["site-settings"], kept);
-      setHost(kept.waiting_host ?? kept.host ?? "");
-      setNames(kept.reserved_names);
-      setTyped("");
+      hosts.keeps(kept.waiting_host ?? kept.host ?? "");
+      reserved.keeps(kept.reserved_names);
     },
   });
   const problems = {
@@ -213,6 +278,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
   const general = site.general ?? window.location.origin;
   return (
     <form
+      ref={toSave}
       className="card stack form"
       onSubmit={(event) => {
         event.preventDefault();
@@ -254,9 +320,7 @@ function SiteForm({ saved }: { saved: SiteSettings }) {
         <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
-        <Button type="submit" primary busy={save.isPending} idle={!changed}>
-          {t.common.save}
-        </Button>
+        <SaveButton changed={changed} busy={save.isPending} />
         <Button
           idle={!changed}
           onClick={() => {

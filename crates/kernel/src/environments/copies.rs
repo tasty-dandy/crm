@@ -37,6 +37,17 @@ pub(crate) async fn production_of(db: &Db, id: Uuid) -> Result<Option<Uuid>> {
     Ok(found.flatten())
 }
 
+/// To read in the production of a copy what a change of the settings would touch there.
+/// `None` if this tenant is no copy. Whoever calls checked the rights of the person here, and
+/// tells them nothing of what the records hold: they may not see those.
+pub async fn read_production(db: &Db, ctx: &Context) -> Result<Option<TenantTx>> {
+    let Some(production) = production_of(db, ctx.tenant_id).await? else {
+        return Ok(None);
+    };
+    let ctx = Context::unrestricted(production, "system");
+    Ok(Some(db.begin(&ctx, Permission::Admin).await?))
+}
+
 /// Refuses in a copy what is only done in the production.
 pub(crate) async fn check_production(db: &Db, id: Uuid) -> Result<()> {
     match production_of(db, id).await? {
@@ -49,16 +60,23 @@ pub(crate) async fn check_production(db: &Db, id: Uuid) -> Result<()> {
 #[derive(sqlx::FromRow)]
 pub(crate) struct Locks {
     pub settings: bool,
-    pub records: bool,
+    /// Someone is changing the settings of this copy.
+    pub changing: bool,
     /// Only for a moment.
     pub updating: bool,
 }
 
 pub(crate) async fn locks(tx: &mut TenantTx) -> Result<Locks> {
-    let query = "SELECT locked AS settings, batch IS NOT NULL AS records,
+    let query = "SELECT locked AS settings, batch IS NOT NULL AS changing,
                         update_id IS NOT NULL AS updating
                  FROM kernel.settings_lock";
     Ok(sqlx::query_as(query).fetch_one(tx.conn()).await?)
+}
+
+/// Why nobody can change a record for now. `None` the rest of the time.
+pub(crate) async fn pause(tx: &mut TenantTx) -> Result<Option<Reason>> {
+    let updating = locks(tx).await?.updating;
+    Ok(updating.then_some(Reason::RecordsPaused))
 }
 
 #[derive(Serialize, TS)]
@@ -500,6 +518,9 @@ pub(crate) async fn fill(
     let links = modules.flat_map(|module| module.copied_links(&state));
     copied::complete(&mut tables, links.collect());
     copied::follow(&mut tables);
+    let objects = db.settings().objects().filter(|one| one.list.is_none());
+    let objects: Vec<_> = objects.map(|one| (one.name, one.table)).collect();
+    copied::with_followers(&mut tables, &objects);
     tools::copy(from, to, &tables).await?;
     Ok(version)
 }

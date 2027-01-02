@@ -1,12 +1,15 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Context as _;
 use axum::http::HeaderName;
 use clap::{Parser, Subcommand};
-use crm_kernel::auth::{self, Oidc, OidcConfig};
+use crm_kernel::auth::{self, Oidc, OidcConfig, ReportTool};
+use crm_kernel::backups::{self, Outcome, StorageLogin};
 use crm_kernel::culture::Culture;
+use crm_kernel::services::{Secret, Url};
 use crm_kernel::{Db, SecretKey};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -24,6 +27,50 @@ struct Cli {
     command: Command,
 }
 
+/// Superset, l'outil où l'on crée des rapports. Sans ces réglages, le CRM s'en passe.
+#[derive(clap::Args)]
+struct Reports {
+    /// Adresse publique de Superset, par exemple https://rapports.exemple.fr
+    #[arg(long, env = "CRM_REPORTS_URL", value_parser = url_if_any,
+          requires = "reports_secret")]
+    reports_url: Option<OptionalUrl>,
+    /// Adresse de Superset sur le réseau du serveur
+    #[arg(
+        long,
+        env = "CRM_REPORTS_INTERNAL_URL",
+        default_value = "http://superset:8088"
+    )]
+    reports_internal_url: Url,
+    /// Secret partagé avec Superset : 32 caractères au moins
+    #[arg(long, env = "CRM_REPORTS_SECRET", hide_env_values = true)]
+    reports_secret: Option<String>,
+}
+
+/// Empty is the same as nothing: a file for Docker Compose always has all the variables.
+#[derive(Clone)]
+struct OptionalUrl(Option<Url>);
+
+fn url_if_any(text: &str) -> Result<OptionalUrl, String> {
+    match text.trim() {
+        "" => Ok(OptionalUrl(None)),
+        text => text
+            .parse()
+            .map(|url| OptionalUrl(Some(url)))
+            .map_err(|error: <Url as std::str::FromStr>::Err| error.to_string()),
+    }
+}
+
+impl Reports {
+    fn tool(&self) -> anyhow::Result<Option<ReportTool>> {
+        let Some(OptionalUrl(Some(url))) = &self.reports_url else {
+            return Ok(None);
+        };
+        let secret = self.reports_secret.clone().unwrap_or_default();
+        let tool = ReportTool::new(url.clone(), self.reports_internal_url.clone(), secret);
+        Ok(Some(tool.context("CRM_REPORTS_SECRET invalide")?))
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Démarre le serveur
@@ -37,18 +84,76 @@ enum Command {
         /// Autorise les services de connexion situés sur le réseau interne
         #[arg(long, env = "CRM_OIDC_ALLOW_PRIVATE_NETWORK")]
         oidc_allow_private_network: bool,
+        /// Autorise les registres de services en Rust situés sur le réseau interne
+        #[arg(long, env = "CRM_REGISTRY_ALLOW_PRIVATE_NETWORK")]
+        registry_allow_private_network: bool,
+        /// Adresse qui remplace celle de DeepL, pour les essais
+        #[arg(long, env = "CRM_TRANSLATION_URL")]
+        translation_url: Option<Url>,
+        /// Adresse qui remplace celle du service public des adresses (Géoplateforme de l'IGN),
+        /// pour une installation qui a le sien
+        #[arg(
+            long,
+            env = "CRM_ADDRESS_URL",
+            default_value = "https://data.geopf.fr/geocodage"
+        )]
+        address_url: Url,
         /// En-tête où le proxy placé devant le CRM écrit l'adresse du visiteur,
         /// par exemple CF-Connecting-IP. À ne régler que derrière un proxy
         #[arg(long, env = "CRM_CLIENT_ADDRESS_HEADER")]
         client_address_header: Option<HeaderName>,
-        /// Dossier des sauvegardes faites avant chaque mise en production de réglages
+        /// Dossier des sauvegardes des bases
         #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
         backups: PathBuf,
+        /// Dossier des fichiers déposés dans les fiches
+        #[arg(long, env = "CRM_FILES", default_value = "files")]
+        files: PathBuf,
         /// Nombre maximum de connexions à un même serveur PostgreSQL. À garder sous
         /// son max_connections, 100 par défaut
         #[arg(long, env = "CRM_CONNECTIONS", default_value_t = 50,
               value_parser = clap::value_parser!(u32).range(20..))]
         connections: u32,
+        /// Nombre maximum d'appels par minute qu'une entreprise peut permettre à
+        /// chacune de ses connexions API
+        #[arg(long, env = "CRM_API_CALLS", default_value_t = 600,
+              value_parser = clap::value_parser!(u32).range(1..=1_000_000))]
+        api_calls: u32,
+        #[command(flatten)]
+        reports: Reports,
+    },
+    /// Remet le CRM entier sur une machine neuve, à partir du second emplacement des
+    /// sauvegardes. À lancer quand le CRM est arrêté. Peut être relancé : une base déjà là
+    /// n'est jamais touchée
+    Rebuild {
+        /// Adresse du stockage, par exemple https://s3.exemple.eu
+        #[arg(long)]
+        storage: Url,
+        /// Espace où sont les sauvegardes
+        #[arg(long)]
+        bucket: String,
+        #[arg(long)]
+        region: String,
+        /// Identifiant de la clé du stockage
+        #[arg(long)]
+        key_id: String,
+        /// Secret de cette clé
+        #[arg(long, env = "CRM_STORAGE_SECRET", hide_env_values = true)]
+        storage_secret: String,
+        /// Autorise un stockage situé sur le réseau interne
+        #[arg(long)]
+        allow_private_network: bool,
+        /// Continue même si CRM_SECRET_KEY n'est pas la clé d'avant, parce qu'elle est perdue.
+        /// Dit ensuite ce qu'il faut saisir de nouveau
+        #[arg(long)]
+        secret_key_lost: bool,
+        /// Dossier des sauvegardes des bases
+        #[arg(long, env = "CRM_BACKUPS", default_value = "backups")]
+        backups: PathBuf,
+        /// Dossier des fichiers déposés dans les fiches
+        #[arg(long, env = "CRM_FILES", default_value = "files")]
+        files: PathBuf,
+        #[command(flatten)]
+        reports: Reports,
     },
     /// Ajoute une entreprise utilisatrice du CRM
     CreateTenant {
@@ -87,10 +192,25 @@ enum Command {
     },
     /// Donne un nouveau mot de passe à une personne et ferme ses sessions
     ResetPassword { email: String },
+    /// Retire le code de connexion d'une personne qui a perdu son téléphone, et ferme ses sessions
+    RemoveCode { email: String },
+}
+
+fn main() -> anyhow::Result<ExitCode> {
+    // Before anything is read or connected: this process runs the script of a
+    // tenant, started by the CRM itself.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|command| command == crm_scripts::COMMAND)
+    {
+        return Ok(crm_scripts::run_apart());
+    }
+    start()?;
+    Ok(ExitCode::SUCCESS)
 }
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn start() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -100,21 +220,64 @@ async fn main() -> anyhow::Result<()> {
 
     let cli = Cli::parse();
     let mut registry = crm_app::registry()?;
+    if let Command::Serve { reports, .. } | Command::Rebuild { reports, .. } = &cli.command
+        && let Some(tool) = reports.tool()?
+    {
+        registry = registry.with_report_tool(tool);
+    }
     if let Command::Serve {
         backups,
+        files,
         connections,
+        api_calls,
         ..
     } = &cli.command
     {
         registry = registry
             .with_backups(backups.clone())
-            .with_connections(*connections);
+            .with_files(files.clone())
+            .with_connections(*connections)
+            .with_calls(*api_calls);
     }
     let pool = PgPool::connect(&cli.database_url)
         .await
         .context("connexion à la base impossible")?;
     let secret_key = (cli.secret_key.as_deref().map(SecretKey::new).transpose())
         .context("CRM_SECRET_KEY invalide")?;
+    if let Command::Rebuild {
+        storage,
+        bucket,
+        region,
+        key_id,
+        storage_secret,
+        allow_private_network,
+        secret_key_lost,
+        backups,
+        files,
+        reports: _,
+    } = cli.command
+    {
+        let login = StorageLogin {
+            address: storage,
+            bucket,
+            region,
+            key_id,
+            secret: Secret::new("storage_secret", &storage_secret)?,
+        };
+        let registry = registry.with_backups(backups).with_files(files);
+        let choices = backups::Choices {
+            private_network: allow_private_network,
+            key_lost: secret_key_lost,
+        };
+        let done = backups::rebuild(&registry, pool, secret_key, &login, choices).await?;
+        let failed = show_rebuilt(&done.tenants);
+        show_key(&done);
+        anyhow::ensure!(
+            failed == 0,
+            "entreprises qui ne sont pas revenues : {failed}"
+        );
+        return Ok(());
+    }
     let db = registry.open(pool, secret_key.clone()).await?;
 
     match cli.command {
@@ -122,9 +285,15 @@ async fn main() -> anyhow::Result<()> {
             listen,
             public_url,
             oidc_allow_private_network,
+            registry_allow_private_network,
+            translation_url,
+            address_url,
             client_address_header,
             backups: _,
+            files: _,
             connections: _,
+            api_calls: _,
+            reports: _,
         } => {
             let oidc = match public_url {
                 Some(public_url) => Oidc::new(OidcConfig {
@@ -135,10 +304,17 @@ async fn main() -> anyhow::Result<()> {
                 .context("configuration OpenID Connect invalide")?,
                 None => Oidc::disabled(),
             };
+            let oidc = match translation_url {
+                Some(url) => oidc.translating_at(url),
+                None => oidc,
+            };
+            let oidc = oidc
+                .finding_addresses_at(address_url)
+                .reading_private_registries(registry_allow_private_network);
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!(%listen, modules = ?registry.names(), "server started");
-            let events = registry.dispatcher(db.clone()).start();
             let oidc = Arc::new(oidc);
+            let events = registry.dispatcher(db.clone()).calling(&oidc).start();
             let creations = tokio::spawn(auth::keep_finishing_creations(db.clone()));
             let updates = tokio::spawn(crm_kernel::keep_finishing_updates(db.clone()));
             let deletions = tokio::spawn(crm_kernel::keep_finishing_deletions(db.clone()));
@@ -146,6 +322,18 @@ async fn main() -> anyhow::Result<()> {
                 tokio::spawn(crm_kernel::keep_sending_branches(db.clone(), oidc.clone()));
             let host = tokio::spawn(auth::keep_checking_host(db.clone(), oidc.clone()));
             let measures = tokio::spawn(auth::keep_measuring(db.clone()));
+            let emails = tokio::spawn(crm_kernel::emails::keep_sending_emails(
+                db.clone(),
+                oidc.clone(),
+            ));
+            let nights = tokio::spawn(backups::keep_backing_up(db.clone(), oidc.clone()));
+            let snowflake = tokio::spawn(crm_feed::keep_sending_to_snowflake(
+                db.clone(),
+                oidc.caller(),
+            ));
+            let retention = tokio::spawn(crm_kernel::retention::keep_retiring(db.clone()));
+            let report_tool = tokio::spawn(backups::keep_report_tool_ready(db.clone()));
+            let files = tokio::spawn(crm_kernel::files::keep_sweeping(db.clone()));
             let router = crm_app::router(&registry, db, oidc);
             let router = auth::with_client_address(router, client_address_header);
             let service = router.into_make_service_with_connect_info::<SocketAddr>();
@@ -159,8 +347,15 @@ async fn main() -> anyhow::Result<()> {
             branches.abort();
             host.abort();
             measures.abort();
+            emails.abort();
+            nights.abort();
+            snowflake.abort();
+            retention.abort();
+            report_tool.abort();
+            files.abort();
             events.stop().await;
         }
+        Command::Rebuild { .. } => unreachable!("done before the database is opened"),
         Command::CreateTenant {
             name,
             slug,
@@ -191,11 +386,48 @@ async fn main() -> anyhow::Result<()> {
         Command::AllowAdministration { email, revoke } => {
             auth::set_crm_administrator(&db, &email, !revoke).await?;
         }
+        Command::RemoveCode { email } => {
+            auth::remove_code(&db, &email).await?;
+            println!("code retiré");
+        }
         Command::ResetPassword { email } => {
             println!("mot de passe  {}", auth::reset_password(&db, &email).await?);
         }
     }
     Ok(())
+}
+
+fn show_key(done: &backups::Done) {
+    if done.unchecked_key {
+        println!(
+            "\nCRM_SECRET_KEY n'a pas pu être vérifiée : la sauvegarde ne contient aucun secret."
+        );
+    }
+    if !done.lost.is_empty() {
+        println!("\nÀ saisir de nouveau, car illisible avec cette CRM_SECRET_KEY :");
+        for lost in &done.lost {
+            println!("  - {lost}");
+        }
+    }
+}
+
+/// Returns how many did not come back.
+fn show_rebuilt(rebuilt: &[backups::Rebuilt]) -> usize {
+    for tenant in rebuilt {
+        let outcome = match &tenant.outcome {
+            Outcome::Restored(at) => {
+                format!("remise comme le {} (UTC)", at.format("%d/%m/%Y à %H:%M"))
+            }
+            Outcome::StillThere => "déjà là, rien n'a changé".to_owned(),
+            Outcome::CopyLost => "copie perdue : elles ne sont pas sauvegardées".to_owned(),
+            Outcome::NoBackup => "ÉCHEC : aucune sauvegarde au second emplacement".to_owned(),
+            Outcome::Failed(error) => format!("ÉCHEC : {error}"),
+        };
+        println!("{}\n    {outcome}", tenant.name);
+    }
+    let failed =
+        |one: &&backups::Rebuilt| matches!(one.outcome, Outcome::NoBackup | Outcome::Failed(_));
+    rebuilt.iter().filter(failed).count()
 }
 
 /// Returns how many are not up to date.

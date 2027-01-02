@@ -1,16 +1,20 @@
 import { useSupplied } from "../../core/module.ts";
-import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 import { usePageTitle } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
+import { propertiesOf } from "../records/kind.ts";
+import { MergedChip } from "../records/merging/Merged.tsx";
 import {
   Fact,
   RecordActions,
+  RecordMenu,
   RecordNotices,
   RecordPage,
-  type RecordProps,
+  type PageProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { RecordImage } from "../schemas/files/Files.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
 import { Changed, DeliveredBy, useTakingBack } from "./Delivered.tsx";
@@ -25,7 +29,12 @@ export function OwnPage({ kind }: { kind: OwnKind }) {
   );
 }
 
-function Page({ kind, record, at, schemas }: RecordProps<OwnDetail> & { kind: OwnKind }) {
+const LOOKS = {
+  created_at: { icon: "plus", color: "blue" },
+  updated_at: { icon: "pen", color: "purple" },
+} as const;
+
+function Page({ kind, record, at, schemas, head }: PageProps<OwnDetail> & { kind: OwnKind }) {
   const { id, name } = record;
   usePageTitle(name);
   const state = useRecordState(kind, record, at);
@@ -44,18 +53,26 @@ function Page({ kind, record, at, schemas }: RecordProps<OwnDetail> & { kind: Ow
       <section className="card stack">
         <div className="row apart">
           <div className="page-title">
-            <LetterTile name={name} color={colorOf(name)} size="large" />
+            <RecordImage fields={propertiesOf(kind, schemas)} values={record.extended} schemas={schemas} size="large">
+              <LetterTile name={name} color={colorOf(name)} size="large" />
+            </RecordImage>
             <h1>{name}</h1>
+            <MergedChip merged={state.merged} />
           </div>
           <div className="row">
             {at === null && <CustomizeButton screen={kind.name} record={id} />}
             <RecordActions kind={kind} id={id} state={state} />
+            {at === null && <RecordMenu {...{ kind, id, name, state }} />}
           </div>
         </div>
         {at === null && <DeliveredBy kind={kind} record={record} />}
         <dl className="facts">
-          <Fact icon="plus" color="blue" label={t.own.createdAt} value={moment(record.created_at)} />
-          <Fact icon="pen" color="purple" label={t.own.updatedAt} value={moment(record.updated_at)} />
+          {head.map(({ key, labels }) => {
+            const name = key as keyof typeof LOOKS;
+            return (
+              <Fact key={key} {...LOOKS[name]} label={named(labels)} value={moment(record[name])} />
+            );
+          })}
         </dl>
         {at === null && <Changed {...{ kind, record, schemas, state, taking }} />}
       </section>

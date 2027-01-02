@@ -1,0 +1,44 @@
+.transaction-step > .row > h3 {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.transaction-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.transaction-key {
+  display: grid;
+  gap: 8px;
+}
+.transaction-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.transaction-key .chosen > li:not(:has(button)) {
+  padding: 4px 14px;
+}
+.transaction-trial {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.transaction-trial:focus {
+  outline: none;
+}
+.transaction-trial > .card {
+  min-width: 0;
+}
+/* Half of the page: the names of the tables and the effects stay whole. */
+.transaction-trial :is(th, td) {
+  padding-inline: 6px;
+}
+.transaction-trial td:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+.transaction-trial .chip {
+  white-space: nowrap;
+}

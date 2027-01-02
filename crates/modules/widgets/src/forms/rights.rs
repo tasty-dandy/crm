@@ -86,7 +86,8 @@ pub fn service_of(right: &str) -> Option<&str> {
 #[ts(export, rename = "FormCall")]
 pub struct Call {
     pub service: String,
-    pub inputs: std::collections::BTreeMap<String, String>,
+    #[ts(type = "Record<string, unknown>")]
+    pub inputs: crm_services::Inputs,
 }
 
 /// What a form asks for, on behalf of whoever looks at it.

@@ -1,7 +1,7 @@
 //! What the events of the environments are about.
 
 use crate::culture::Names;
-use crate::events::names::UPDATED;
+use crate::events::names::{CREATED, DELETED, UPDATED};
 use crate::events::{Column, ObjectType};
 
 crate::declare_events! { REPOSITORY_EVENTS:
@@ -115,6 +115,161 @@ crate::declare_events! { SERVICE_EVENTS:
     );
 }
 
+crate::declare_events! { SITE_EVENTS:
+    SITE_APPROVED = "approved_site.created", Names::new(
+        "Site validé",
+        "Site approved",
+        "Sitio validado",
+        "Website freigegeben",
+        "Sito convalidato",
+    );
+    SITE_WITHDRAWN = "approved_site.withdrawn", Names::new(
+        "Validation retirée",
+        "Approval withdrawn",
+        "Validación retirada",
+        "Freigabe zurückgezogen",
+        "Convalida ritirata",
+    );
+}
+
+crate::declare_events! { RECEIVER_EVENTS:
+    RECEIVER_CREATED = "receiver.created", CREATED;
+    RECEIVER_SECRET_GIVEN = "receiver.secret_given", Names::new(
+        "Secret enregistré",
+        "Secret saved",
+        "Secreto guardado",
+        "Geheimnis gespeichert",
+        "Segreto salvato",
+    );
+    RECEIVER_FORGOTTEN = "receiver.forgotten", DELETED;
+}
+
+crate::declare_events! { SNOWFLAKE_EVENTS:
+    SNOWFLAKE_LINKED = "snowflake.linked", Names::new(
+        "Snowflake relié",
+        "Snowflake linked",
+        "Snowflake vinculado",
+        "Snowflake verbunden",
+        "Snowflake collegato",
+    );
+    SNOWFLAKE_UPDATED = "snowflake.updated", UPDATED;
+    SNOWFLAKE_UNLINKED = "snowflake.unlinked", Names::new(
+        "Envoi arrêté",
+        "Sending stopped",
+        "Envío detenido",
+        "Übertragung beendet",
+        "Invio interrotto",
+    );
+}
+
+/// Never the key itself: it is in a table that nothing follows.
+const SNOWFLAKE: ObjectType = ObjectType {
+    name: "snowflake",
+    names: Names::new(
+        "Envoi vers Snowflake",
+        "Sending to Snowflake",
+        "Envío a Snowflake",
+        "Übertragung an Snowflake",
+        "Invio a Snowflake",
+    ),
+    table: "system.snowflake",
+    list: None,
+    id: "id",
+    title: &["account"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "account",
+            names: Names::new("Compte", "Account", "Cuenta", "Konto", "Account"),
+        },
+        Column {
+            key: "username",
+            names: Names::new("Utilisateur", "User", "Usuario", "Benutzer", "Utente"),
+        },
+        Column {
+            key: "role",
+            names: Names::new("Rôle", "Role", "Rol", "Rolle", "Ruolo"),
+        },
+        Column {
+            key: "warehouse",
+            names: Names::new(
+                "Entrepôt de calcul",
+                "Warehouse",
+                "Almacén de cálculo",
+                "Warehouse",
+                "Warehouse",
+            ),
+        },
+        Column {
+            key: "database",
+            names: Names::new("Base", "Database", "Base de datos", "Datenbank", "Database"),
+        },
+        Column {
+            key: "schema",
+            names: Names::new("Schéma", "Schema", "Esquema", "Schema", "Schema"),
+        },
+        Column {
+            key: "hour",
+            names: Names::new("Heure", "Hour", "Hora", "Uhrzeit", "Ora"),
+        },
+        Column {
+            key: "timezone",
+            names: Names::new(
+                "Fuseau horaire",
+                "Timezone",
+                "Zona horaria",
+                "Zeitzone",
+                "Fuso orario",
+            ),
+        },
+        Column {
+            key: "public_key",
+            names: Names::new(
+                "Clé publique",
+                "Public key",
+                "Clave pública",
+                "Öffentlicher Schlüssel",
+                "Chiave pubblica",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: SNOWFLAKE_EVENTS,
+};
+
+/// Neither the address nor the secret: they are in a table that nothing follows.
+const RECEIVER: ObjectType = ObjectType {
+    name: "receiver",
+    names: Names::new(
+        "Adresse de réception",
+        "Receiving address",
+        "Dirección de recepción",
+        "Empfangsadresse",
+        "Indirizzo di ricezione",
+    ),
+    table: "system.receivers",
+    list: None,
+    id: "id",
+    title: &["name"],
+    links: &[],
+    fields: &[Column {
+        key: "given_at",
+        names: Names::new(
+            "Secret enregistré le",
+            "Secret saved on",
+            "Secreto guardado el",
+            "Geheimnis gespeichert am",
+            "Segreto salvato il",
+        ),
+    }],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: RECEIVER_EVENTS,
+};
+
 /// Never the key itself: it is in a table that nothing follows.
 const SERVICE: ObjectType = ObjectType {
     name: "service_access",
@@ -160,6 +315,30 @@ const SERVICE: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: SERVICE_EVENTS,
+};
+
+const SITE: ObjectType = ObjectType {
+    name: "approved_site",
+    names: Names::new(
+        "Site validé d'un contrat externe",
+        "Approved site of an external contract",
+        "Sitio validado de un contrato externo",
+        "Freigegebene Website eines externen Vertrags",
+        "Sito convalidato di un contratto esterno",
+    ),
+    table: "system.approved_sites",
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[Column {
+        key: "site",
+        names: Names::new("Site", "Site", "Sitio", "Website", "Sito"),
+    }],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: SITE_EVENTS,
 };
 
 const CODE: ObjectType = ObjectType {
@@ -274,10 +453,13 @@ const VERSION: ObjectType = ObjectType {
     events: VERSION_EVENTS,
 };
 
-pub(crate) static OBJECTS: [ObjectType; 6] = [
+pub(crate) static OBJECTS: [ObjectType; 9] = [
     VERSION,
+    SNOWFLAKE,
     CODE,
     SERVICE,
+    SITE,
+    RECEIVER,
     BATCH,
     UPDATE,
     ObjectType {

@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
+use uuid::Uuid;
 
 use super::code::Code;
 use super::profiles::{self, PROFILES, ROLES, TEAMS};
 use crate::events::ObjectType;
 use crate::structure::{Block, Structure};
-use crate::{Module, Permission, Result, TenantTx, auth, migrate};
+use crate::{Module, Permission, Result, TenantTx, auth, migrate, timezone};
 
 /// Among all the settings, the ids of the rows of a table that belong to a module
 /// of the tenant, each with the key of this one.
@@ -34,6 +35,8 @@ pub struct SettingsTable {
     pub(super) files: Option<RowFiles>,
     /// Two rows never have the same values in all of these columns.
     pub(super) unique: &'static [&'static str],
+    /// They change in the production too.
+    pub(super) live: bool,
 }
 
 /// A column that holds files: the content of each one, by name.
@@ -56,6 +59,7 @@ impl SettingsTable {
             only_modules: false,
             files: None,
             unique: &[],
+            live: false,
         }
     }
 
@@ -94,6 +98,7 @@ impl SettingsTable {
             only_modules: false,
             files: None,
             unique: &[],
+            live: false,
         }
     }
 
@@ -103,6 +108,15 @@ impl SettingsTable {
     /// lead elsewhere.
     pub const fn with_files(mut self, column: &'static str, folder: &'static str) -> Self {
         self.files = Some(RowFiles { column, folder });
+        self
+    }
+
+    /// They change in the production too, at once and without any version: nothing in the
+    /// database depends on them. What is added there stays when a version comes that does
+    /// not know it. A migration calls `kernel.guard_live_settings` for such a table, and
+    /// [`SettingsLock::live`](super::SettingsLock::live) tells whether they can change now.
+    pub const fn live(mut self) -> Self {
+        self.live = true;
         self
     }
 
@@ -122,16 +136,22 @@ impl SettingsTable {
     }
 }
 
+const COMPANY: &str = "kernel.settings";
+
+/// Every tenant had this one before it could choose, as those that are made.
+const FIRST_TIMEZONE: &str = "Europe/Paris";
+
 const KERNEL: [SettingsTable; 4] = [
     SettingsTable {
-        name: "kernel.settings",
-        only: Some(&["culture", "cultures"]),
+        name: COMPANY,
+        only: Some(&["culture", "cultures", "currencies", "currency", "timezone"]),
         rows: None,
         lists: false,
         module: None,
         only_modules: false,
         files: None,
         unique: &[],
+        live: false,
     },
     SettingsTable::new(ROLES),
     SettingsTable::new(TEAMS),
@@ -182,8 +202,23 @@ impl Settings {
         Ok(code)
     }
 
+    /// What received messages with some settings, and does not with others.
+    pub fn receivers_gone(&self, before: &SettingsState, after: &SettingsState) -> Vec<Uuid> {
+        let of = |state| -> Vec<Uuid> {
+            let modules = self.modules().iter();
+            modules.flat_map(|one| one.receivers(state)).collect()
+        };
+        let left = of(after);
+        let mut gone = of(before);
+        gone.retain(|id| !left.contains(id));
+        gone
+    }
+
     /// Refuses settings that cannot be used as they are.
     pub fn check(&self, state: &SettingsState) -> Result<()> {
+        for row in rows(state, COMPANY) {
+            timezone::named(row["timezone"].as_str().unwrap_or_default())?;
+        }
         let blocks = self.blocks();
         let mut modules = self.0.iter();
         modules.try_for_each(|module| module.check_settings(state, &blocks))
@@ -219,6 +254,15 @@ impl Settings {
     /// Settings kept by a former version of the program, as this one has them.
     pub fn upgraded(&self, mut state: SettingsState) -> SettingsState {
         profiles::upgrade(&mut state);
+        let company = state.get_mut(COMPANY).into_iter().flatten();
+        for row in company.filter_map(Value::as_object_mut) {
+            row.entry("timezone")
+                .or_insert_with(|| json!(FIRST_TIMEZONE));
+            // Nobody had chosen any.
+            for key in ["currencies", "currency"] {
+                row.entry(key).or_insert(Value::Null);
+            }
+        }
         for module in self.0.iter() {
             module.upgrade_settings(&mut state);
         }
@@ -226,6 +270,15 @@ impl Settings {
             state.entry(table.name.to_owned()).or_default();
         }
         state
+    }
+
+    /// What the modules give to every tenant since a version was made. `made`: what
+    /// [`Self::requirements`] was then.
+    pub fn complete(&self, state: &mut SettingsState, made: &Value) {
+        for module in self.0.iter() {
+            let from = made["modules"][module.name()].as_i64().unwrap_or_default();
+            module.complete_settings(state, from);
+        }
     }
 
     /// All of them in one query, so as they were at the same moment.
@@ -250,9 +303,11 @@ impl Settings {
             .collect();
         // Names are those of the program.
         let query = format!("SELECT jsonb_build_object({})", tables.join(", "));
-        let state: Value = sqlx::query_scalar(AssertSqlSafe(query))
+        let mut state: Value = sqlx::query_scalar(AssertSqlSafe(query))
             .fetch_one(tx.conn())
             .await?;
+        // The migrations are read by people: their columns are always in the same order.
+        state.sort_all_objects();
         Ok(serde_json::from_value(state)?)
     }
 
@@ -268,6 +323,23 @@ impl Settings {
     ) -> String {
         let mut steps = vec![format!("SELECT kernel.start_version('v{version}');")];
         steps.extend(self.steps(before, after, erase));
+        steps.push(format!("SELECT kernel.finish_version('v{version}');"));
+        steps.join("\n\n") + "\n"
+    }
+
+    /// The SQL that gives up changes. `first` is what has the records fit in what was there
+    /// before these changes, while everything is still as they made it.
+    pub(super) fn way_back(
+        &self,
+        version: i32,
+        now: &SettingsState,
+        before: &SettingsState,
+        first: &[String],
+        erase: &[String],
+    ) -> String {
+        let mut steps = vec![format!("SELECT kernel.start_version('v{version}');")];
+        steps.extend(first.iter().cloned());
+        steps.extend(self.steps(Some(now), before, erase));
         steps.push(format!("SELECT kernel.finish_version('v{version}');"));
         steps.join("\n\n") + "\n"
     }

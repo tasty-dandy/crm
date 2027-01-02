@@ -42,11 +42,40 @@ export function startWith<Key extends string>(
   };
 }
 
+/** With what the new row has for sure, whatever the preset: what it was asked from. */
+export function withGiven<Key extends string>(
+  start: Content<Key>,
+  given: Values,
+  properties: Field[],
+  schemas: ExtendedSchema[],
+): Content<Key> {
+  const known = properties.filter(({ key }) => given[key] !== undefined);
+  return { ...start, extended: { ...start.extended, ...draftsOf(known, given, schemas) } };
+}
+
 const EMPTY = JSON.stringify("");
 const plain = (draft: Draft | undefined) => {
   const text = JSON.stringify(draft ?? "");
   return text === "[]" ? EMPTY : text;
 };
+
+/** What is not typed yet, as another record has it: what is there stays. */
+export function completed<Key extends string>(
+  now: Content<Key>,
+  from: Given,
+  properties: Field[],
+  schemas: ExtendedSchema[],
+): Content<Key> {
+  const all = startWith(now, from, properties, schemas);
+  const kept = <Drafts extends DraftObject>(before: Drafts, after: Drafts) =>
+    Object.fromEntries(
+      Object.entries(after).map(([key, draft]) => [
+        key,
+        plain(before[key]) === EMPTY ? draft : before[key]!,
+      ]),
+    ) as Drafts;
+  return { fields: kept(now.fields, all.fields), extended: kept(now.extended, all.extended) };
+}
 
 /** Keys of what someone typed, that differs from how the form opened. */
 export function typedIn<Key extends string>(now: Content<Key>, start: Content<Key>): string[] {

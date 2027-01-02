@@ -3,8 +3,7 @@ import type { Texts } from "../index.ts";
 import { enumeration, number } from "../words.ts";
 
 const forms: Texts["forms"] = {
-  itsForms: "Seine Formen, mit Code",
-  none: "Keine Form.",
+  title: "Formen mit Code",
   create: "Neue Form",
   kind: (module) =>
     `Form des Moduls „${module}“`,
@@ -58,7 +57,6 @@ const forms: Texts["forms"] = {
   created: "Die Form ist erstellt. Sie steht in der Liste „Form“ der Widgets.",
   saved: "Änderungen gespeichert.",
   toFix: "Korrigieren Sie, was rot ist.",
-  delete: "Form löschen",
   unused: "Kein Widget verwendet sie.",
   concerned: "Widgets sind betroffen",
   concernedHelp: "Was sie an einem entfernten oder geänderten Platz zeigten, verschwindet. Ein neuer Pflichtplatz ist noch zu füllen.",

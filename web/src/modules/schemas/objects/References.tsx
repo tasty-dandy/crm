@@ -1,6 +1,6 @@
 /** What a module brings with it: the records of its objects that are typed with it. */
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import type { Field } from "../../../api/types/Field.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
@@ -21,8 +21,10 @@ import {
   LoadFailure,
   Loading,
   Opener,
+  SaveButton,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
+import { keepTyped, useTyped } from "../../../ui/typing.ts";
 import { ExtendedInput } from "../ExtendedInput.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
 import { useLinkedTables, useOwnObjects, useSchemaChange, useSchemas } from "../queries.ts";
@@ -34,7 +36,7 @@ import { errorsOf, Grid, OtherError } from "./Grid.tsx";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { pathTo } from "./place.ts";
-import { referencesOf, useReferences } from "./queries.ts";
+import { referencesOf, useModuleActions, useReferences } from "./queries.ts";
 import { type DraftRow, isInRow, ReferenceRows, rowsDraft } from "./ReferenceRows.tsx";
 import { DeliveredLink, ofReference } from "./DeliveredLink.tsx";
 import { LinkSource } from "../LinkInput.tsx";
@@ -82,7 +84,7 @@ interface TableOf {
 function useTables(object: OwnObject, schemas: ExtendedSchema[]): TableOf[] {
   const linked = useLinkedTables().data ?? [];
   return linked
-    .filter((one) => one.object === ownTableName(object))
+    .filter((one) => one.kind === "lines" && one.object === ownTableName(object))
     .map(({ table, key, labels }) => ({
       table,
       key,
@@ -200,34 +202,52 @@ interface Draft {
   linked: Record<string, DraftRow[]>;
 }
 
+/** The rows that were just saved, under the keys that they have here. */
+const withOwnKeys = (sent: Draft, saved: Draft): Draft => ({
+  ...saved,
+  linked: Object.fromEntries(
+    Object.entries(saved.linked).map(([table, rows]) => [
+      table,
+      rows.map((row, rank) => ({ ...row, key: sent.linked[table]?.[rank]?.key ?? row.key })),
+    ]),
+  ),
+});
+
 const LINKED = "linked.";
 
 function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecord | null }) {
-  const { tenant, path, api } = useTenant();
-  const { arrival } = useObject();
+  const { tenant, path, perform } = useTenant();
+  const { arrival, scope } = useObject();
+  const actions = useModuleActions(scope.main.block).data;
+  const told = one ? actions?.reference : actions?.tables[scope.main.key];
+  const saving = told?.find(({ key }) => key === (one ? "update" : "add_reference"));
+  const withdrawing = actions?.reference.find(({ key }) => key === "withdraw");
   const queryClient = useQueryClient();
   const { schemas, fields } = useFields(object);
   const tables = useTables(object, schemas);
   const lock = useModuleLock(t.reference.elsewhere);
-  const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [removing, setRemoving] = useState(false);
-  const leaving = useUnsavedChanges(typed !== null);
-  const goTo = useArrivals(leaving.leave);
-  const texts = t.reference;
-  const name = ownObjectName(object);
-  const address = referencesOf(object);
-  const draft = typed ?? {
+  const toSave = useRef<HTMLFormElement>(null);
+  const draftOf = (one: ReferenceRecord | null): Draft => ({
     name: one?.name ?? "",
     extended: draftsOf(fields, one?.extended ?? {}, schemas),
     linked: Object.fromEntries(
       tables.map(({ key, fields }) => [key, rowsDraft(one?.linked[key] ?? [], fields, schemas)]),
     ),
-  };
+  });
+  const { typed, draft, setTyped, sends, keeps } = useTyped(draftOf(one));
+  const leaving = useUnsavedChanges(typed !== null, toSave);
+  const goTo = useArrivals(leaving.leave);
+  const texts = t.reference;
+  const name = ownObjectName(object);
+  const address = referencesOf(object);
   // The records follow at once.
   const refresh = () => void queryClient.invalidateQueries({ queryKey: [tenant.id, name] });
   const save = useSchemaChange(
-    async ({ name, extended, linked }: Draft) => {
+    async (entered: Draft) => {
+      sends(entered);
+      const { name, extended, linked } = entered;
       const input: ReferenceRecordInput = {
         name,
         extended: valuesOf(fields, extended, schemas),
@@ -242,14 +262,15 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
         ),
       };
       return one
-        ? api<ReferenceRecord>("PUT", `${address}/${one.id}`, input)
-        : api<ReferenceRecord>("POST", address, input);
+        ? perform<ReferenceRecord>(saving!, "PUT", `${address}/${one.id}`, input)
+        : perform<ReferenceRecord>(saving!, "POST", address, input);
     },
     (saved) => {
       refresh();
       if (one) {
-        setTyped(null);
-        setDone(t.objects.saved);
+        // The server gives an id to the new rows: they are not added again.
+        const all = keeps((sent, now) => keepTyped(sent, withOwnKeys(sent, draftOf(saved)), now));
+        setDone(all ? t.objects.saved : null);
       } else {
         leaving.release();
         goTo(pathTo(name, { kind: "reference", reference: saved.id }), { notice: texts.added });
@@ -258,7 +279,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
   );
   const readAgain = () => queryClient.invalidateQueries({ queryKey: [tenant.id, "schemas"] });
   const remove = useAction({
-    mutationFn: () => api<void>("DELETE", `${address}/${one!.id}`),
+    mutationFn: () => perform<void>(withdrawing!, "DELETE", `${address}/${one!.id}`),
     onSuccess: () => {
       // First: once they are read again, it has no page any more.
       leaving.release();
@@ -335,6 +356,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
   return (
     <LinkSource value={DeliveredLink}>
       <Grid
+        form={toSave}
         subject={`${one?.id ?? "new"}${lock ? " locked" : ""}`}
         kind={texts.one}
         title={one?.name ?? texts.add}
@@ -355,7 +377,7 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
           }
         }}
         errors={errorsOf(save.error, properties)}
-        {...(!lock && { onSubmit: () => !save.isPending && save.mutate(draft) })}
+        {...(!lock && { onSubmit: () => saving && !save.isPending && save.mutate(draft) })}
         footer={
           lock ? (
             lock.action
@@ -363,11 +385,15 @@ function ReferenceGrid({ object, one }: { object: OwnObject; one: ReferenceRecor
             <>
               {/* What is refused in a row is told in it. */}
               {!isInRow(save.error) && <OtherError error={save.error} properties={properties} />}
-              <Button type="submit" primary busy={save.isPending} idle={one !== null && !typed}>
-                {one ? t.common.save : t.common.add}
-              </Button>
               {one ? (
-                <Button onClick={() => setRemoving(true)}>{texts.remove}</Button>
+                <SaveButton changed={typed !== null} busy={save.isPending} />
+              ) : (
+                <Button type="submit" primary busy={save.isPending}>
+                  {t.common.add}
+                </Button>
+              )}
+              {one ? (
+                withdrawing && <Button onClick={() => setRemoving(true)}>{texts.remove}</Button>
               ) : (
                 <LinkButton to={path(pathTo(name, REFERENCES))}>{t.common.cancel}</LinkButton>
               )}

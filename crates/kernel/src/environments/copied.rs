@@ -17,6 +17,8 @@ pub struct CopiedTable {
     owner: Option<(String, String)>,
     /// The columns that lead to records, each with their table.
     leads: Vec<(String, String)>,
+    /// The columns with the type of each record that a row follows, and its id.
+    follows: Vec<(&'static str, &'static str)>,
     pub(super) masks: Vec<Mask>,
 }
 
@@ -28,6 +30,7 @@ impl CopiedTable {
             records: None,
             owner: None,
             leads: Vec::new(),
+            follows: Vec::new(),
             masks: Vec::new(),
         }
     }
@@ -60,6 +63,14 @@ impl CopiedTable {
         self
     }
 
+    /// Each row follows a record of any type, and goes with it: see
+    /// [`crate::Follower`]. These columns tell this type, and its id. A row that follows
+    /// several is there with all of them, those that are empty aside.
+    pub fn following(mut self, object: &'static str, record: &'static str) -> Self {
+        self.follows.push((object, record));
+        self
+    }
+
     /// What another module adds to the same table: see
     /// [`crate::Module::copied_links`].
     fn with(&mut self, other: Self) {
@@ -67,6 +78,7 @@ impl CopiedTable {
             self.owner = other.owner;
         }
         self.leads.extend(other.leads);
+        self.masks.extend(other.masks);
     }
 
     pub fn mask(mut self, mask: Mask) -> Self {
@@ -80,6 +92,50 @@ pub(super) fn complete(tables: &mut [CopiedTable], links: Vec<CopiedTable>) {
     for link in links {
         if let Some(table) = tables.iter_mut().find(|table| table.name == link.name) {
             table.with(link);
+        }
+    }
+}
+
+/// Has each table of followers take those of the records that are copied. `objects`:
+/// the types of record of the program, each with its table. After [`follow`].
+pub(super) fn with_followers(tables: &mut [CopiedTable], objects: &[(&str, &str)]) {
+    let of_tables = tables.iter().filter(|table| table.records.is_some());
+    let taken: Vec<(String, String, Option<String>)> = of_tables
+        .filter_map(|table| {
+            let name = &table.name;
+            let known = objects.iter().find(|(_, table)| table == name);
+            let object = match known {
+                Some((object, _)) => (*object).to_owned(),
+                // Those of the tenant are named after their table.
+                None if name.starts_with(crate::OWN_PREFIX) => name.replacen('.', ":", 1),
+                None => return None,
+            };
+            Some((object, name.clone(), table.condition.clone()))
+        })
+        .collect();
+    for table in tables {
+        let name = &table.name;
+        let mut all = Vec::new();
+        all.extend(
+            table
+                .condition
+                .clone()
+                .filter(|_| !table.follows.is_empty()),
+        );
+        for (object, record) in &table.follows {
+            let taken = taken.iter().map(|(of, records, condition)| {
+                let condition = condition.as_deref().unwrap_or("true");
+                format!(
+                    "({name}.{object} = '{of}' AND {name}.{record} IN
+                         (SELECT {records}.id FROM {records} WHERE {condition}))"
+                )
+            });
+            let mut any = vec![format!("{name}.{record} IS NULL")];
+            any.extend(taken);
+            all.push(format!("({})", any.join(" OR ")));
+        }
+        if !all.is_empty() {
+            table.condition = Some(all.join(" AND "));
         }
     }
 }

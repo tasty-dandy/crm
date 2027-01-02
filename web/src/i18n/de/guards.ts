@@ -6,9 +6,7 @@ const guards: Texts["guards"] = {
   title: "Guards",
   intro: "Ein Guard ist eine Bedingung mit einem Namen. Man schreibt sie einmal und verwendet sie überall.",
   create: "Neuer Guard",
-  submit: "Guard erstellen",
   createAndReturn: "Erstellen und zurück",
-  delete: "Guard löschen",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from) => `Nach dem Erstellen kehren Sie zu „${from}“ zurück, und dieser Guard ist ausgewählt.`,
   /** The same for one that is only looked at. */
@@ -41,6 +39,8 @@ const guards: Texts["guards"] = {
   thisValue: "dem Wert",
   otherRecord: "dem anderen Datensatz",
   otherInformation: "Information des anderen Datensatzes",
+  /** Of a team, in place of « est moi ». */
+  isMyTeam: "ist mein Team",
   comparisons: {
     is: "ist",
     is_not: "ist nicht",
@@ -55,6 +55,8 @@ const guards: Texts["guards"] = {
     empty: "ist leer",
     filled: "ist ausgefüllt",
   },
+  /** After a duration: « À cette étape depuis plus de 7 jours ». */
+  durations: { above: "mehr als", below: "weniger als", between: "zwischen" },
   containsOneOf: "enthält mindestens eines von",
   caseSensitive: "Groß-/Kleinschreibung beachten",
   accentSensitive: "Akzente beachten",
@@ -91,6 +93,9 @@ const guards: Texts["guards"] = {
   seeThem: "Anzeigen",
   incomplete: "Vervollständigen Sie die Bedingungen, um zu sehen, wer sie erfüllt.",
   noTrialWithOther: "Diese Bedingungen hängen von einem anderen Datensatz ab und können hier nicht gezählt werden.",
+  noTrialOfRow:
+    "Diese Bedingung betrifft eine Zeile einer verknüpften Tabelle: Sie wird im Eintrag ausprobiert, indem man eine Zeile ausfüllt.",
+  noTrialOfEvent: "Ein Ereignis lässt sich hier nicht ausprobieren: Diese Bedingungen betreffen, was beim Klick eingegeben wurde.",
   whatCounts: "Es zählen nur die Datensätze, die jede Person sehen darf. Archivierte Datensätze zählen nicht.",
   tryOn: (one) => `An: ${one}`,
   search: (one) => `Suchen: ${one}`,
@@ -111,7 +116,6 @@ const guards: Texts["guards"] = {
   trial: "Ausprobieren",
   beforeAfter: (before, after) =>
     `Bisher erfüllt von ${plural(before, "Datensatz", "Datensätzen")}, künftig von ${number(after)}.`,
-  change: "Guard ändern",
   kept: (name) => `„${name}“ kann nicht gelöscht werden`,
   reliedOn: "Wird verwendet von:",
   chooseAnother: "Wählen Sie dort einen anderen Guard und löschen Sie dann diesen.",

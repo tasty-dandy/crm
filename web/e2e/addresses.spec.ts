@@ -35,6 +35,8 @@ async function noOverflow(page: Page) {
 }
 
 test("an address of its own for each company", async ({ page, browser }) => {
+  // Nothing waits for long here, but there are some two hundred steps.
+  test.slow();
   await page.goto(GENERAL);
   await page.getByLabel("Votre nom").fill("Claire Morvan");
   await page.getByLabel("E-mail").fill("claire@norelia.test");
@@ -193,10 +195,12 @@ test("an address of its own for each company", async ({ page, browser }) => {
 
   // Signing out counts for all the addresses.
   await page.goto(`${at("norelia-france")}/comptes`);
+  const closed = page.waitForResponse("**/api/auth/logout");
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await expect(page.getByLabel("E-mail")).toBeVisible();
+  await closed;
   await page.goto(`${GENERAL}/administration`);
-  await expect(page.getByLabel("E-mail")).toBeVisible();
+  await expect(page.getByLabel("Mot de passe", { exact: true })).toBeVisible();
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Adresse du site" })).toBeVisible();
 
@@ -233,11 +237,32 @@ test("an address of its own for each company", async ({ page, browser }) => {
   await expect(swiss.getByRole("row", { name: "fr-CH français 4108" })).toBeVisible();
   await noOverflow(page);
 
-  await page.getByRole("searchbox").fill("Antarctique");
+  // By currency, its name or its code. The main one is first.
+  const search = page.getByRole("searchbox");
+  for (const euro of ["euro", "EUR"]) {
+    await search.fill(euro);
+    for (const country of ["France FR FRA", "Croatie HR HRV", "Bulgarie BG BGR"]) {
+      await expect(
+        page.getByRole("row", { name: new RegExp(`^${country} euro EUR `) }),
+      ).toBeVisible();
+    }
+    await expect(page.getByRole("row", { name: /^Suisse/ })).toHaveCount(0);
+  }
+  await search.fill("Panama");
   await expect(
-    page.getByRole("row", { name: "Antarctique AQ ATA Aucune Non connus" }),
+    page.getByRole("row", {
+      name: /^Panama PA PAN balboa panaméen PAB dollar des États-Unis USD/,
+    }),
+  ).toBeVisible();
+  // Before all those that use its dollar.
+  await search.fill("États-Unis");
+  await expect(page.locator("tbody > tr").first()).toContainText("USA");
+
+  await search.fill("Antarctique");
+  await expect(
+    page.getByRole("row", { name: "Antarctique AQ ATA Aucune Aucune Non connus" }),
   ).toBeVisible();
 
-  await page.getByRole("searchbox").fill("Atlantide");
+  await search.fill("Atlantide");
   await expect(page.getByText("Aucun pays ne correspond.")).toBeVisible();
 });

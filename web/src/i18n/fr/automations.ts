@@ -1,0 +1,133 @@
+/** What the CRM does by itself, set by each company in its modules. */
+import { plural } from "../words.ts";
+
+export default {
+  title: "Automatismes",
+  itsAutomations: "Ses automatismes",
+  seeAll: "Voir le tableau",
+  none: "Aucun automatisme.",
+  intro: "Un automatisme enchaîne des services : créer une fiche, envoyer un message, remplir un champ. Chaque case en lance un, et ses flèches disent ce qui vient ensuite.",
+  create: "Nouvel automatisme",
+  kind: (module: string) => `Automatisme du module « ${module} »`,
+  created: "L'automatisme est créé.",
+  saved: "Modifications enregistrées.",
+  deleteHelp: "Il disparaît de ce module, avec toutes ses cases.",
+
+  about: "Porte sur",
+  aboutHelp: "Ses cases se servent de cette fiche. Ne change plus ensuite.",
+  aboutKept: "Retirez les cases pour choisir un autre objet.",
+  boxCount: (count: number) => plural(count, "case", "cases"),
+  boxes: "Cases",
+
+  addStart: "Ajouter un départ",
+  noStart: "Sans départ, il ne partira que si un workflow ou un autre automatisme le lance.",
+  noStartShort: "Lancé par un workflow ou un automatisme",
+  startsHelp: "Un départ suffit. Avec plusieurs, chacun peut le lancer.",
+  when: (event: string) => `Quand : ${event}`,
+  if: (guard: string) => `Si « ${guard} »`,
+  others: (count: number) => `et ${plural(count, "autre départ", "autres départs")}`,
+
+  /** The two ways to look at it. */
+  views: { label: "Affichage", chart: "Schéma", list: "Liste" },
+  chartOf: (name: string) => `Schéma de l'automatisme « ${name} »`,
+  chartHelp: "Entrée pour régler. Alt et les flèches pour déplacer la case.",
+  dragHelp: "Tirez un rond de la case choisie vers une autre case pour les relier.",
+  tidy: "Ranger les cases",
+  nothing: "Aucune case pour l'instant. Ajoutez la première : c'est elle qui se fera en premier.",
+
+  addBox: "Ajouter une case",
+  newBox: "Nouvelle case",
+  after: "Vient après",
+  afterNothing: "Rien pour l'instant",
+  chooseService: "Que faire ?",
+  /** In a list: « 2. Envoyer un SMS ». */
+  numbered: (rank: number, name: string) => `${rank}. ${name}`,
+  boxNumber: (rank: number) => `Case ${rank}`,
+  byCrm: "Service du CRM",
+  byModule: (module: string) => `Service du module ${module}`,
+  settings: "Réglages",
+  fields: "Ses champs",
+  next: "Et ensuite",
+  field: (object: string, field: string) => `${object} › ${field}`,
+  startHere: "Commencer par cette case",
+  isFirst: "Elle se fait en premier.",
+  removeBox: "Supprimer la case",
+  backToAll: "Voir l'automatisme",
+  sinceDone: "Le moment où la case se fait",
+  followed: (object: string) => `${object} de l'automatisme`,
+  leftEmpty: "Restera vide.",
+  leftOut: "Rien ne sera envoyé pour ce champ.",
+  /** A box that sends an event of the company. */
+  sending: {
+    title: "Ce que la case déclenche",
+    sends: (event: string) => `Elle déclenche l'évènement « ${event} » depuis la fiche de l'automatisme.`,
+    unheard: "Rien n'écoute cet évènement pour le moment. La case réussit quand même : il se voit dans l'historique de la fiche.",
+    record: "La fiche de l'automatisme est toujours transmise.",
+    noFields: "La fiche de l'automatisme est toujours transmise. Cet évènement n'a pas d'autre champ.",
+  },
+
+  outcomes: { started: "Dès le départ", succeeded: "Réussi", failed: "En erreur" },
+  /** Where nothing is linked. */
+  nowhere: { started: "Rien", succeeded: "Fin", failed: "Fin" },
+  end: "Fin",
+  startedHelp: "La case choisie se fait tout de suite, sans attendre la réponse du service.",
+  times: (outcome: string, max: number) => `${outcome}, ${max} fois au plus`,
+  timesUnset: (outcome: string) => `${outcome}, combien de fois ?`,
+  afterTimes: (max: number) => `Après ${max} fois`,
+  max: "Combien de fois au plus",
+  maxHelp: "Cette flèche revient en arrière. Dites combien de fois elle peut le faire, de 1 à 100.",
+  exit: "La suite, après ce nombre",
+  /** « Réussi : 2. Envoyer un SMS ». */
+  goes: (outcome: string, to: string) => `${outcome} : ${to}`,
+  goesThen: (times: string, to: string, exit: string) => `${times} : ${to}. Ensuite : ${exit}`,
+  toChoose: "à choisir",
+
+  remarks: "À vérifier",
+  nobody: "Personne ne réagira à cette erreur.",
+  nobodyOn: (boxes: string) => `En cas d'erreur, personne ne réagira : ${boxes}.`,
+  unsure: (box: string) => `Se sert du résultat de « ${box} », qui peut ne pas avoir eu lieu.`,
+  stray: "Aucune flèche ne mène à cette case. Reliez-la avant d'enregistrer.",
+  cannotSave: "Enregistrement impossible",
+  refusedAt: (where: string, why: string) => `${where} : ${why}`,
+
+  /** How long a box waits: « 2 heures ». */
+  waits: {
+    minutes: (count: number) => plural(count, "minute", "minutes"),
+    hours: (count: number) => plural(count, "heure", "heures"),
+    days: (count: number) => plural(count, "jour", "jours"),
+  },
+  /** In the history of a record, after the name of the author. */
+  told: {
+    started: (name: string) => `a démarré l'automatisme « ${name} »`,
+    ended: (name: string) => `a terminé l'automatisme « ${name} »`,
+    failed: (name: string) => `a arrêté l'automatisme « ${name} » après une erreur`,
+    stopped: (name: string) => `a arrêté l'automatisme « ${name} »`,
+    made: (name: string) => `a créé cette fiche depuis l'automatisme « ${name} »`,
+    found: (name: string) => `a utilisé cette fiche, qui existait déjà, depuis l'automatisme « ${name} »`,
+    notStarted: (name: string) => `n'a pas pu démarrer l'automatisme « ${name} »`,
+    sentBy: (name: string) => `Déclenché par l'automatisme « ${name} »`,
+  },
+  /** On the page of a record: what they did. */
+  runs: {
+    older: "Voir les automatismes plus anciens",
+    start: "Départ",
+    end: "Fin",
+    states: { running: "En cours", done: "Terminé", failed: "Arrêté par une erreur", stopped: "Arrêté" },
+    results: { succeeded: "Réussi", failed: "En erreur", stopped: "Arrêté", waiting: "En attente", running: "En cours" },
+    passages: (name: string) => `Ce qu'a fait « ${name} »`,
+    by: (who: string) => `Par ${who}`,
+    byWorkflow: (workflow: string, step: string) => `Workflow « ${workflow} », étape « ${step} »`,
+    byAutomation: (name: string) => `Automatisme « ${name} »`,
+    /** « Envoyer un SMS, 2e fois ». */
+    again: (service: string, turn: number) => `${service}, ${turn}e fois`,
+    until: (when: string) => `Reprendra : ${when}`,
+    field: (field: string, why: string) => `Champ « ${field} » : ${why}`,
+    sent: (event: string) => `A déclenché « ${event} »`,
+    launched: (name: string) => `A lancé « ${name} »`,
+    kept: (field: string) => `Personne n'était là : « ${field} » garde sa valeur`,
+    byAdministrator: "Un administrateur l'a arrêté.",
+    stop: "Arrêter",
+    stopThis: (name: string) => `Arrêter « ${name} »`,
+    stopHelp: "Les cases qui restent ne se feront pas. Ce qui est déjà fait reste fait. Si un service est en train d'être appelé, l'appel peut aboutir quand même.",
+  },
+};

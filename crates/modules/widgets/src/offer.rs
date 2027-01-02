@@ -2,10 +2,13 @@
 //! information as the guards know it, its whole name, the day it was added, and
 //! what the rows linked to it say, those that link it to other records included.
 
+use std::sync::Arc;
+
 use crm_guards::{Catalogue, Information, Kind, Place, Property, Via};
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::measures;
 use crm_kernel::records::Way;
-use crm_kernel::structure::Choice;
+use crm_kernel::structure::{Choices, PartLook};
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -25,11 +28,15 @@ pub struct Offer {
     pub kind: Kind,
     /// Key of the list of its values.
     pub list: Option<String>,
-    pub choices: &'static [Choice],
+    pub choices: Choices,
     /// Put away: still there for the widgets that have it.
     pub archived: bool,
     /// Of the tenant.
     pub property: Option<Property>,
+    /// The yes or no that tells which row it is about: the billing address.
+    pub ticked: Option<Property>,
+    /// Full name of the table of the records.
+    table: &'static str,
     source: Source,
 }
 
@@ -39,6 +46,8 @@ enum Source {
     Name(&'static [&'static str]),
     /// The day of a moment.
     Day(&'static str),
+    /// Worked out from the id of the record: see [`measures`].
+    Measure(Arc<str>),
     /// A column of the rows of a table that belong to the record by this other one.
     Rows {
         table: String,
@@ -48,9 +57,41 @@ enum Source {
         /// tell something. Nothing until the path is known.
         through: Option<String>,
     },
+    /// The same of the only row that has a yes in the column `ticked`.
+    Row {
+        table: String,
+        owner: &'static str,
+        column: String,
+        ticked: String,
+    },
 }
 
 impl Offer {
+    /// The fields of the program that it is: see [`crm_kernel::views::Column::about`].
+    pub fn about(&self) -> Vec<(String, String)> {
+        let own = |key: &str| (self.table.to_owned(), key.to_owned());
+        match &self.source {
+            _ if self.property.is_some() => Vec::new(),
+            Source::Measure(_) => Vec::new(),
+            Source::Column(column) => vec![own(column)],
+            Source::Name(columns) => columns.iter().map(|column| own(column)).collect(),
+            Source::Day(column) => vec![own(column)],
+            Source::Rows { table, column, .. } | Source::Row { table, column, .. } => {
+                vec![(table.clone(), column.clone())]
+            }
+        }
+    }
+
+    /// At which step of a workflow the record is.
+    pub fn is_step(&self) -> bool {
+        self.kind == Kind::Choice && matches!(self.source, Source::Measure(_))
+    }
+
+    /// What is added up, and has an average.
+    pub fn is_counted(&self) -> bool {
+        matches!(self.kind, Kind::Number | Kind::Duration) && !self.several()
+    }
+
     /// There can be several values.
     pub fn several(&self) -> bool {
         matches!(self.source, Source::Rows { .. })
@@ -59,7 +100,7 @@ impl Offer {
     /// The value for the record of this row, when there is one at most.
     pub fn single(&self, row: &str) -> Option<String> {
         match &self.source {
-            Source::Column(column) => Some(format!("{row}.\"{column}\"")),
+            Source::Column(column) => Some(self.told(format!("{row}.\"{column}\""))),
             Source::Name(columns) => {
                 let columns: Vec<_> = columns.iter().map(|c| format!("{row}.\"{c}\"")).collect();
                 Some(format!(
@@ -67,8 +108,28 @@ impl Offer {
                     columns.join(", ")
                 ))
             }
+            Source::Measure(sql) => Some(measures::of(sql, &format!("{row}.id"))),
             Source::Day(column) => Some(format!("({row}.\"{column}\" AT TIME ZONE 'UTC')::date")),
+            // Several can have it once the field no longer asks for a single one.
+            Source::Row {
+                table,
+                owner,
+                column,
+                ticked,
+            } => Some(format!(
+                "(SELECT {} FROM {table} i WHERE i.\"{owner}\" = {row}.id AND i.\"{ticked}\"
+                  ORDER BY i.id LIMIT 1)",
+                self.told(format!("i.\"{column}\""))
+            )),
             Source::Rows { .. } => None,
+        }
+    }
+
+    /// What is told of it: only its last characters if it is masked.
+    fn told(&self, value: String) -> String {
+        match self.property.as_ref().and_then(|one| one.masked.as_ref()) {
+            Some(masked) => format!("schemas.masked({value}, {})", masked.shown),
+            None => value,
         }
     }
 
@@ -117,8 +178,9 @@ impl Offer {
             } => {
                 let through = through.iter().map(|links| format!(" AND {links}"));
                 format!(
-                    "{table} i CROSS JOIN LATERAL (SELECT i.\"{column}\" AS v) c
+                    "{table} i CROSS JOIN LATERAL (SELECT {} AS v) c
                      WHERE i.\"{owner}\" = {row}.id AND v IS NOT NULL{}",
+                    self.told(format!("i.\"{column}\"")),
                     through.collect::<String>()
                 )
             }
@@ -153,9 +215,11 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         labels: names.into(),
         kind,
         list: None,
-        choices: &[],
+        choices: Choices::NONE,
         archived: false,
         property: None,
+        ticked: None,
+        table: record.object.table,
         source,
     };
     let mut offers = Vec::new();
@@ -170,8 +234,8 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         );
         offers.push(own(NAME, names, Kind::Text, Source::Name(title)));
     }
-    let information = catalogue.all_of(object).iter();
-    offers.extend(information.filter_map(|one| offered(one, None)));
+    let information = catalogue.known_of(object).iter();
+    offers.extend(information.filter_map(|one| offered(one, record.object.table, None)));
     for link in catalogue.links(object) {
         let (table, owner, links) = match link.via {
             Via::Rows { table, owner } => (table, owner, false),
@@ -179,7 +243,7 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
                 way: Way::Table { name, from, .. },
                 ..
             } => (name, from, true),
-            Via::Records { .. } => continue,
+            Via::Records { .. } | Via::Owner { .. } => continue,
         };
         let within = Within {
             key: link.key,
@@ -189,7 +253,15 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
             links,
         };
         let information = link.information.iter().filter(|one| one.of_link == links);
-        offers.extend(information.filter_map(|one| offered(one, Some(&within))));
+        offers
+            .extend(information.filter_map(|one| offered(one, record.object.table, Some(&within))));
+        if !links {
+            offers.extend(of_the_ticked(
+                &link.information,
+                record.object.table,
+                &within,
+            ));
+        }
     }
     let names = Names::new(
         "Ajouté le",
@@ -211,12 +283,58 @@ struct Within<'a> {
     links: bool,
 }
 
-fn offered(information: &Information, within: Option<&Within>) -> Option<Offer> {
+/// What the only row with a yes says, for each field that asks for a single one: the city of
+/// the billing address. Put away for the others: the field may have asked it before.
+fn of_the_ticked(all: &[Information], record: &'static str, within: &Within) -> Vec<Offer> {
+    let mut offers = Vec::new();
+    for tick in all.iter().filter(|one| one.kind == Kind::Boolean) {
+        let (Some(property), Place::Column(ticked)) = (&tick.property, &tick.place) else {
+            continue;
+        };
+        for one in all.iter().filter(|one| one.key != tick.key) {
+            let Place::Column(column) = &one.place else {
+                continue;
+            };
+            let labels = one.labels.iter().map(|(language, name)| {
+                let tick = tick.labels.get(language);
+                let whole = tick.map(|tick| format!("{tick} – {name}"));
+                (language, whole.unwrap_or_else(|| name.to_owned()))
+            });
+            offers.push(Offer {
+                key: format!("{}.{}.{}", within.key, tick.key, one.key),
+                labels: labels.collect(),
+                kind: one.kind,
+                list: one.list.clone(),
+                choices: one.choices.clone(),
+                archived: one.archived || tick.archived || !property.only_one,
+                property: one.property.clone(),
+                ticked: Some(property.clone()),
+                table: record,
+                source: Source::Row {
+                    table: within.table.to_owned(),
+                    owner: within.owner,
+                    column: column.clone(),
+                    ticked: ticked.clone(),
+                },
+            });
+        }
+    }
+    offers
+}
+
+fn offered(
+    information: &Information,
+    record: &'static str,
+    within: Option<&Within>,
+) -> Option<Offer> {
     // Whether there are rows is not something to show.
     if information.kind == Kind::Rows {
         return None;
     }
     let source = match (&information.place, within) {
+        (Place::Measure(sql, _), None) => Source::Measure(Arc::clone(sql)),
+        // Nothing is worked out about the rows of a table.
+        (Place::Measure(..), Some(_)) => return None,
         (Place::Column(column), None) => Source::Column(column.clone()),
         (Place::Column(column), Some(within)) => Source::Rows {
             table: within.table.to_owned(),
@@ -264,9 +382,11 @@ fn offered(information: &Information, within: Option<&Within>) -> Option<Offer> 
         labels,
         kind: information.kind,
         list: information.list.clone(),
-        choices: information.choices,
+        choices: information.choices.clone(),
         archived: information.archived,
         property: information.property.clone(),
+        ticked: None,
+        table: record,
         source,
     })
 }
@@ -291,6 +411,9 @@ pub struct ObjectView {
     names: Labels,
     information: Vec<OfferView>,
     relations: Vec<RelationView>,
+    /// An exact duplicate rule tells when two of them are the same one, by what they have or
+    /// by the rows that go with them.
+    told_apart: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -316,11 +439,23 @@ struct RelationView {
 }
 
 /// Only the types of record that this person may see.
-pub fn views(catalogue: &Catalogue, ctx: &crm_kernel::Context) -> Vec<ObjectView> {
+pub async fn views(
+    tx: &mut crm_kernel::TenantTx,
+    catalogue: &Catalogue,
+) -> crm_kernel::Result<Vec<ObjectView>> {
+    let ctx = &tx.context().clone();
+    let compared = crm_schemas::compared_targets(tx).await?;
     let records = catalogue.records().iter();
     let seen = records.filter(|record| ctx.allows(crm_guards::read(record)));
-    seen.map(|record| {
+    let all = seen.map(|record| {
         let object = record.object.name;
+        let of_rows = record.table.parts.iter().filter_map(|shown| {
+            let mut parts = record.object.parts.iter();
+            let part = parts.find(|part| part.field == shown.field)?;
+            matches!(shown.look, PartLook::Table(_)).then_some(part.properties?.target)
+        });
+        let own = record.object.properties.map(|one| one.target);
+        let mut targets = own.into_iter().chain(of_rows);
         let offers = of(catalogue, object).into_iter();
         let links = catalogue.ways(object);
         ObjectView {
@@ -348,7 +483,8 @@ pub fn views(catalogue: &Catalogue, ctx: &crm_kernel::Context) -> Vec<ObjectView
                     _ => None,
                 })
                 .collect(),
+            told_apart: targets.any(|target| compared.contains(target)),
         }
-    })
-    .collect()
+    });
+    Ok(all.collect())
 }

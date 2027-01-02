@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, nameIt, test } from "./company.ts";
+import { expect, nameIt, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { startEmpty } from "./server.ts";
@@ -99,7 +99,10 @@ test("a module is archived, looked at and restored, then one of its objects is e
       conditions: [{ type: "field", field: "name", is: "filled" }],
     },
   });
-  await inCopy("POST", "/widgets/pages/sales", named("follow_up", "Suivi"));
+  await inCopy("POST", "/widgets/pages/sales", {
+    ...named("follow_up", "Suivi"),
+    in_menu: true,
+  });
   const { number: first } = await closed("Opportunités");
   const update = `/environments/${copy.id}/update`;
   await live("POST", update, { version: first, choices: {} });
@@ -118,7 +121,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   const page = await pageOf(browser, all.token);
   await page.goto(`${norelie}/objets/nos-modules/sales`);
   await shows(page, "Opportunités");
-  await expect(inMenu(page, "Opportunités")).toBeVisible();
+  await expect(inMenu(page, "Suivi")).toBeVisible();
   await expect(button(page, "Supprimer")).toHaveCount(0);
   await expect(gridOf(page).getByText("Un module se crée et se change dans")).toBeVisible();
   await expect(gridOf(page).getByRole("link", { name: "Voir les environnements" })).toBeVisible();
@@ -148,13 +151,13 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await expect(page.locator("optgroup")).toHaveCount(0);
   await button(page, "Supprimer").click();
   await expect(dialog.getByRole("heading", { name: "Supprimer « Opportunités » ?" })).toBeVisible();
-  for (const name of ["Opportunité", "Lignes", "Affaire nommée", "Suivi"]) {
+  for (const name of ["Opportunité", "Lignes", "Produit", "Affaire nommée", "Suivi"]) {
     await expect(dialog.getByText(name, { exact: true })).toBeVisible(SLOW);
   }
   await dialog.getByRole("button", { name: "Supprimer" }).click();
   await expect(dialog).toHaveCount(0, SLOW);
   await expect(moduleChoice(page).getByRole("option", { name: "Opportunités" })).toHaveCount(0);
-  await expect(inMenu(page, "Opportunités")).toHaveCount(0);
+  await expect(inMenu(page, "Suivi")).toHaveCount(0);
   await closed("Sans les opportunités");
 
   // The production has records: nothing goes without an answer.
@@ -179,7 +182,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   // Archived in production: only there, looked at, and nothing to restore it.
   await page.goto(`${norelie}/objets`);
   await expect(moduleChoice(page)).toBeVisible(SLOW);
-  await expect(inMenu(page, "Opportunités")).toHaveCount(0);
+  await expect(inMenu(page, "Suivi")).toHaveCount(0);
   await expect(page.locator("optgroup")).toHaveAttribute("label", "Archivés");
   await moduleChoice(page).selectOption("Opportunités");
   await shows(page, "Opportunités");
@@ -188,7 +191,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await expect(button(page, "Rétablir")).toHaveCount(0);
   await expect(button(page, "Supprimer pour de bon")).toHaveCount(0);
 
-  // In the copy, without a batch, the screen offers to open one.
+  // In the copy, it can be brought back at once.
   await page.goto(`${recette}/objets/archives/sales`);
   await shows(page, "Opportunités");
   await expect(
@@ -199,9 +202,6 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await expect(gridOf(page).getByText("36", { exact: true })).toBeVisible();
   await expect(page.getByText("Rien ne se modifie tant qu'il est archivé.")).toBeVisible();
   await expect(gridOf(page).getByRole("textbox")).toHaveCount(0);
-  await expect(button(page, "Rétablir")).toHaveCount(0);
-  await expect(gridOf(page).getByText("Pour le rétablir, commencez à")).toBeVisible();
-  await button(page, "Modifier les réglages").click();
   await expect(button(page, "Rétablir")).toBeVisible(SLOW);
 
   // Its key is taken: the refusal leads to it.
@@ -229,7 +229,7 @@ test("a module is archived, looked at and restored, then one of its objects is e
   await dialog.getByRole("button", { name: "Rétablir" }).click();
   await shows(page, "Opportunités");
   await expect(gridOf(page).getByText("Le module est rétabli.")).toBeVisible();
-  await expect(button(page, "Enregistrer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
   await expect(page.locator("optgroup")).toHaveCount(0);
   await closed("Les opportunités reviennent");
   await page.goto(`${norelie}/reglages/environnements/${copy.id}/production`);
@@ -238,14 +238,15 @@ test("a module is archived, looked at and restored, then one of its objects is e
   ).toBeVisible(SLOW);
   await puts();
   await page.goto(norelie);
-  await inMenu(page, "Opportunités").click();
+  await expect(inMenu(page, "Suivi")).toBeVisible(SLOW);
+  await page.goto(`${norelie}/fiches/sales/opportunity`);
   await expect(page.getByRole("link", { name: "Refonte 24", exact: true })).toBeVisible(SLOW);
 
   // An object alone: archived below the others of its module, then erased for good.
   await inCopy("POST", "/environments/batch");
   await page.goto(`${recette}/objets/m_sales%3Aopportunity`);
   await shows(page, "Opportunités");
-  await button(page, "Supprimer").click();
+  await act(page, "Supprimer");
   await expect(dialog.getByText("Lignes", { exact: true })).toBeVisible(SLOW);
   await dialog.getByRole("button", { name: "Supprimer" }).click();
   await expect(gridOf(page).getByText("Aucun objet").or(page.getByText("n'a pas encore d'objet"))).toBeVisible(SLOW);
@@ -344,7 +345,7 @@ test("a module comes back with the archived one that it needs", async ({ browser
   await expect(
     dialog.getByText("« Devis » a besoin de « Opportunités », archivé aussi."),
   ).toBeVisible(SLOW);
-  await expect(dialog.getByText(/sans aucune fiche : .*« Devis ».*« Opportunité »/)).toBeVisible();
+  await expect(dialog.getByText(/sans aucune fiche\s: .*«\sDevis\s».*«\sOpportunité\s»/)).toBeVisible();
   await dialog.getByRole("button", { name: "Rétablir les deux" }).click();
   await expect(gridOf(page).getByText("Le module est rétabli.")).toBeVisible(SLOW);
   await expect(page.locator("optgroup")).toHaveCount(0);

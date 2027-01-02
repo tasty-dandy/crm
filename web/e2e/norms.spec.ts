@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { addProperty, expect, nameIt, type Person, test } from "./company.ts";
+import { opened } from "./families.ts";
 
 const REFUSED = "Le numéro s'écrit CT, l'année, puis 4 chiffres.";
 const CONTRACT = {
@@ -87,7 +88,7 @@ test("leaving a new norm gives the field back", async ({ page, company }) => {
   await button(page, "Annuler").click();
   await expect(name).toHaveValue("Référence du contrat");
   await expect(page.getByLabel("Norme", { exact: true })).toHaveValue("");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
   // What was typed is given back only once.
   await page.reload();
@@ -128,7 +129,7 @@ test("what is wrong in a norm is told, and a value can be tried", async ({ page,
   await example.fill("AG-042");
   await button(page, "Créer la norme").click();
   await expect(grid.getByText("La norme « Code agence » est créée.")).toBeVisible(SLOW);
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
   await expect(own.getByRole("link", { name: "Code agence" })).toHaveAttribute("aria-current", "true");
 });
 
@@ -149,7 +150,7 @@ test("the records that do not respect a new norm are counted, then listed", asyn
   await openGrid(admin, page, fieldPath(id));
   const grid = gridOf(page);
   await page.getByLabel("Norme", { exact: true }).selectOption("Numéro de contrat");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("2 comptes ne respectent pas cette norme.")).toBeVisible();
   await grid.getByRole("link", { name: "Voir ces comptes", exact: true }).click();
 
@@ -231,10 +232,10 @@ test("the limits of a number", async ({ page, company }) => {
   const maximum = page.getByLabel("Maximum", { exact: true });
   await page.getByLabel("Minimum", { exact: true }).fill("10");
   await maximum.fill("5");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Le maximum est plus petit que le minimum")).toBeVisible();
   await maximum.fill("50");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
 
   await page.goto(`/${company.slug}/comptes/nouveau`);
@@ -254,11 +255,11 @@ test("the limits of a date", async ({ page, company }) => {
   const grid = gridOf(page);
   await page.getByLabel("Pas avant", { exact: true }).selectOption("Le jour de la saisie");
   await page.getByLabel("Pas après", { exact: true }).selectOption("Une date fixe");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   const last = page.getByLabel("Dernier jour", { exact: true });
   await expect(last).toHaveAttribute("aria-invalid", "true");
   await last.fill("2090-01-31");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(grid.getByText("Modifications enregistrées.")).toBeVisible();
 
   await page.goto(`/${company.slug}/comptes/nouveau`);
@@ -275,7 +276,8 @@ test("a norm tells who uses it, and stays", async ({ page, company }) => {
   const admin = await company.admin();
   await normed(admin);
   await openGrid(admin, page, "objets/account");
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
+  await opened(page, "Normes");
   await own.getByRole("link", { name: "Numéro de contrat", exact: true }).click();
   const grid = gridOf(page);
   await shows(page, "Numéro de contrat");
@@ -290,26 +292,27 @@ test("a norm that no field has can be deleted", async ({ page, company }) => {
   const { key } = await admin.api<{ key: string }>("POST", "/schemas/norms", CONTRACT);
   await openGrid(admin, page, `objets/account/normes/${key}`);
   const grid = gridOf(page);
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
   await expect(own.getByRole("link", { name: "Numéro de contrat" })).toBeVisible();
   await expect(grid.getByText("Aucun champ", { exact: true })).toBeVisible();
   await button(page, "Supprimer").click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer la norme" }).click();
   await expect(grid.getByText("La norme « Numéro de contrat » est supprimée.")).toBeVisible(SLOW);
   // Another one can be made.
-  await expect(own.getByRole("link")).toHaveText(["Nouvelle norme"]);
+  await expect(own.getByRole("link")).toHaveCount(1);
+  await expect(own.getByRole("link", { name: "Nouvelle norme", exact: true })).toBeVisible();
 });
 
 test("a new norm is asked for from the left", async ({ page, company }) => {
   const admin = await company.admin();
   await openGrid(admin, page, "objets/contact");
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
   const add = own.getByRole("link", { name: "Nouvelle norme", exact: true });
   // There even before any norm.
   await add.focus();
   await page.keyboard.press("Enter");
   await shows(page, "Nouvelle norme");
-  await expect(page).toHaveURL(/\/objets\/contact\/nouvelle-norme$/);
+  await expect(page).toHaveURL(/\/objets\/contact\/nouvelle-norme\?retour=/);
   await expect(add).toHaveAttribute("aria-current", "true");
   await button(page, "Annuler").click();
   await shows(page, "Contacts");
@@ -337,7 +340,8 @@ test("without the right, or with settings locked, no new norm is asked for", asy
   await admin.api("POST", "/schemas/norms", CONTRACT);
   const ines = await company.member(admin, "Inès Roux", ["accounts.read"]);
   await openGrid(ines, page, "objets/account");
-  const own = page.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const own = page.getByRole("navigation", { name: "Normes", exact: true });
+  await opened(page, "Normes");
   await expect(own.getByRole("link")).toHaveText([/^Numéro de contrat/]);
 
   const other = await browser.newPage();
@@ -346,7 +350,8 @@ test("without the right, or with settings locked, no new norm is asked for", asy
     await route.fulfill({ response, json: { ...(await response.json()), settings_locked: true } });
   });
   await openGrid(admin, other, "objets/account");
-  const locked = other.getByRole("navigation", { name: "Normes de Norélia", exact: true });
+  const locked = other.getByRole("navigation", { name: "Normes", exact: true });
+  await opened(other, "Normes");
   await expect(locked.getByRole("link")).toHaveText([/^Numéro de contrat/]);
   await other.close();
 });

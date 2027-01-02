@@ -7,6 +7,7 @@
  */
 import type { Culture } from "../api/types/Culture.ts";
 import type { Language } from "../api/types/Language.ts";
+import { allBound } from "./french.ts";
 import type fr from "./fr/index.ts";
 
 export type Texts = typeof fr;
@@ -31,7 +32,7 @@ const listeners = new Set<() => void>();
 
 export async function load(wanted: Culture, wantedReference: Culture = wanted) {
   const texts = await LANGUAGES[languageOf(wanted)]();
-  t = texts.default;
+  t = languageOf(wanted) === "fr" ? allBound(texts.default) : texts.default;
   culture = wanted;
   reference = wantedReference;
   for (const listener of listeners) listener();

@@ -1,19 +1,16 @@
 import { type ComponentType, lazy, Suspense } from "react";
 import type { GuardGroup } from "../../api/types/GuardGroup.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { anyOf, NOTHING_KNOWN, sentence } from "./definition.ts";
 import { useKnown } from "./queries.ts";
 
 /** They are a part of the screen of the objects, which only comes when it is shown. */
 const load = () => import("./GuardsPage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
-const List = lazy(() => load().then((page) => ({ default: page.GuardList }), failed));
-const New = lazy(() => load().then((page) => ({ default: page.NewGuard }), failed));
-const Edit = lazy(() => load().then((page) => ({ default: page.EditGuard }), failed));
+const List = lazy(() => load().then((page) => ({ default: page.GuardList }), missingScreen));
+const New = lazy(() => load().then((page) => ({ default: page.NewGuard }), missingScreen));
+const Edit = lazy(() => load().then((page) => ({ default: page.EditGuard }), missingScreen));
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>

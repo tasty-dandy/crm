@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError } from "../../../api/error.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
 import type { ListValueInput } from "../../../api/types/ListValueInput.ts";
 import type { ListValueOrder } from "../../../api/types/ListValueOrder.ts";
 import type { ListValueUpdate } from "../../../api/types/ListValueUpdate.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import type { ValueListUpdate } from "../../../api/types/ValueListUpdate.ts";
@@ -20,9 +22,11 @@ import {
   ErrorNote,
   LinkButton,
   Loading,
+  SaveButton,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { dayOf, list } from "../../../ui/format.ts";
+import { useTyped } from "../../../ui/typing.ts";
 import {
   activeBranch,
   activeChildrenOf,
@@ -35,7 +39,8 @@ import {
 } from "../valueTree.ts";
 import { valueKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
-import { CancelButton, useArrivals } from "./FieldGrid.tsx";
+import { Asked } from "./Asked.tsx";
+import { useArrivals } from "./FieldGrid.tsx";
 import {
   Deletion,
   errorsOf,
@@ -48,6 +53,7 @@ import {
   OtherError,
   renamed,
   translations,
+  useNamedElsewhere,
   useListLock,
 } from "./Grid.tsx";
 import {
@@ -62,9 +68,10 @@ import {
 import { keyOf, namesToSend } from "./naming.ts";
 import { placeAmong, placeOptions, reordered } from "./order.ts";
 import { isOwn } from "./ownLists.ts";
+import { groupOf, propertyOf } from "./parameters.ts";
 import { pathTo } from "./place.ts";
 import { useValueChange, useValueUses } from "./queries.ts";
-import { useObject } from "./scope.ts";
+import { useDeleting, useObject } from "./scope.ts";
 import { shortKey, useModuleName } from "./TableGrid.tsx";
 
 interface ListProps {
@@ -246,8 +253,17 @@ function NativeListGrid({ table, values }: ListProps) {
 }
 
 /** One that the tenant made: its name can change, and it can go once no field uses it. */
-function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
-  const { tenant, path, api } = useTenant();
+const OwnListGrid = (props: ListProps & { list: ValueList }) => (
+  <Asked path={`lists/${props.list.key}`}>{(form) => <Known {...props} form={form} />}</Asked>
+);
+
+function Known({
+  table,
+  values,
+  list,
+  form,
+}: ListProps & { list: ValueList; form: ActionForm }) {
+  const { path, api, perform } = useTenant();
   const { scope, arrival, open } = useObject();
   const navigate = useNavigate();
   const lock = useListLock(table);
@@ -255,18 +271,21 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   const locked = Boolean(lock);
   const valueGroups = useValueGroups({ table, values });
   const users = listUsers(scope, list.key);
-  const [typed, setTyped] = useState<Labels | null>(null);
+  const { typed, draft: labels, setTyped, sends, keeps } = useTyped<Labels>(list.labels);
   const [done, setDone] = useState(arrival.notice ?? null);
-  const [deleting, setDeleting] = useState(false);
-  const leaving = useUnsavedChanges(typed !== null);
+  const [deleting, setDeleting] = useDeleting();
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);
-  const labels = typed ?? list.labels;
+  useNamedElsewhere(list.labels, (labels) => setTyped((now) => now && labels(now)));
   const url = `/schemas/lists/${list.key}`;
   const save = useSchemaChange(
-    (input: ValueListUpdate) => api("PUT", url, input),
+    (input: ValueListUpdate) => {
+      sends(input.labels);
+      return perform(form.action, "PUT", url, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const remove = useSchemaChange(async () => {
@@ -285,8 +304,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
     }
   }
   const properties: Property[] = [
-    ...nameProperties(tenant, locked, t.objects.renameListHelp),
-    { ...READ_ONLY, key: "key", label: t.objects.key },
+    ...form.parameters.map((one) => propertyOf(one, locked)),
     ...(users.length === 0 ? [{ ...READ_ONLY, key: "users", label: t.objects.usedBy }] : []),
     ...users.map(
       (user, index): Property => ({
@@ -309,14 +327,14 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={table.key}
         kind={t.objects.list}
         title={named(list.labels)}
         lock={elsewhere ? t.objects.changeInCopy : lock}
         done={done}
         groups={[
-          { key: "general", label: t.objects.general },
-          ...translations(tenant),
+          ...form.groups.map(groupOf),
           ...valueGroups,
         ]}
         properties={properties}
@@ -339,15 +357,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <Button
-                type={locked ? "button" : "submit"}
-                primary
-                locked={locked}
-                busy={save.isPending}
-                idle={!typed}
-              >
-                {t.common.save}
-              </Button>
+              <SaveButton changed={typed !== null} busy={save.isPending} locked={locked} />
               <Button
                 writes
                 locked={locked}
@@ -356,7 +366,7 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
                 {t.objects.addValue}
               </Button>
               {users.length === 0 && (
-                <Button locked={locked} onClick={() => setDeleting(true)}>
+                <Button danger locked={locked} onClick={() => setDeleting(true)}>
                   {t.common.delete}
                 </Button>
               )}
@@ -380,6 +390,10 @@ function OwnListGrid({ table, values, list }: ListProps & { list: ValueList }) {
     </>
   );
 }
+
+/** One of its actions, as the server tells them. Each is only offered where it has it. */
+const actionOf = ({ actions }: ListValueDetail, key: ModuleAction) =>
+  actions.find((action) => action.key === key)!;
 
 interface Draft {
   labels: Labels;
@@ -456,7 +470,7 @@ const orderOf = (values: string[], { parent }: Draft): ListValueOrder => ({
 
 /** A value that exists. */
 export function ValueGrid({ table, values, value }: ListProps & { value: ListValueDetail }) {
-  const { tenant, api } = useTenant();
+  const { tenant, perform } = useTenant();
   const { arrival, open } = useObject();
   const lock = useListLock(table);
   const uses = useUses(table);
@@ -475,32 +489,36 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
     parent: value.parent_id,
     after: placeAmong(siblings, value.id),
   };
-  const [typed, setTyped] = useState<Draft | null>(null);
+  const { typed, draft, setTyped, sends, keeps } = useTyped(saved);
   const [done, setDone] = useState(arrival.notice ?? null);
   const [withdrawing, setWithdrawing] = useState(false);
-  const draft = typed ?? saved;
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const url = `${list}/${value.id}`;
   const save = useValueChange(
     list,
     async (sent: Draft) => {
+      sends(sent);
+      const update = actionOf(value, "update");
       const moved = sent.parent !== saved.parent;
-      if (sent.labels !== saved.labels || moved) await api("PUT", url, updateOf(sent));
+      if (sent.labels !== saved.labels || moved) await perform(update, "PUT", url, updateOf(sent));
       const others = activeChildrenOf(values, sent.parent);
       // The server puts it after its new siblings.
       if (sent.after !== (moved ? placeAmong(others) : saved.after)) {
         const ids = reordered(others, value.id, sent.after);
-        await api("PUT", `${list}/order`, orderOf(ids, sent));
+        await perform(update, "PUT", `${list}/order`, orderOf(ids, sent));
       }
     },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
   const withdraw = useValueChange(
     list,
-    () => api("POST", `${url}/archive`),
+    () => {
+      const action = actionOf(value, "withdraw");
+      return perform(action, "POST", `${url}/archive`);
+    },
     () => {
       setTyped(null);
       setWithdrawing(false);
@@ -509,7 +527,10 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   );
   const putBack = useValueChange(
     list,
-    () => api("POST", `${url}/restore`),
+    () => {
+      const action = actionOf(value, "put_back");
+      return perform(action, "POST", `${url}/restore`);
+    },
     () => setDone(t.objects.valuePutBack(named(value.labels))),
   );
   const records = uses.records(value, "count");
@@ -536,6 +557,7 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
   return (
     <>
       <Grid
+        form={toSave}
         subject={value.id}
         kind={
           withdrawn
@@ -586,15 +608,7 @@ export function ValueGrid({ table, values, value }: ListProps & { value: ListVal
               </Button>
             ) : (
               <>
-                <Button
-                  type={locked ? "button" : "submit"}
-                  primary
-                  locked={locked}
-                  busy={save.isPending}
-                  idle={!typed}
-                >
-                  {t.common.save}
-                </Button>
+                <SaveButton changed={typed !== null} busy={save.isPending} locked={locked} />
                 {tree && (
                   <Button
                     writes
@@ -694,8 +708,8 @@ function Withdrawal({
 
 /** A value to add to a list. `parent`: the one that it is a part of. */
 export function NewValueGrid({ table, values, parent }: ListProps & { parent: string | null }) {
-  const { tenant, api } = useTenant();
-  const { scope, open } = useObject();
+  const { tenant, api, perform } = useTenant();
+  const { open } = useObject();
   const uses = useUses(table);
   const lock = useListLock(table);
   const locked = Boolean(lock);
@@ -708,11 +722,22 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   /** `null` until someone changes the one made from the name. */
   const [typedKey, setTypedKey] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
+  /** What was just done, and how many times: the next value is another subject. */
+  const [done, setDone] = useState<{ count: number; notice: string | null }>({
+    count: 0,
+    notice: null,
+  });
   const taken = values.map((value) => value.key);
   const key = typedKey ?? keyOf(draft.labels, taken, valueKeyFor);
-  const leaving = useUnsavedChanges(touched);
-  const goTo = useArrivals(leaving.leave);
-  const { object } = scope.main;
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched, toSave);
+  /** Ready for the next one, right after it. */
+  const next = (notice: string, after: Draft["after"] | undefined) => {
+    setDraft((now) => ({ ...now, labels: {}, ...(after && { after }) }));
+    setTypedKey(null);
+    setTouched(false);
+    setDone(({ count }) => ({ count: count + 1, notice }));
+  };
   const add = useValueChange(
     list,
     async (sent: Draft) => {
@@ -727,13 +752,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
       }
       return { id, labels: sent.labels };
     },
-    ({ id, labels }) => {
-      leaving.release();
-      goTo(pathTo(object, { kind: "table", table: table.key }), {
-        notice: t.objects.valueCreated(named(labels)),
-        ...(id && { added: id }),
-      });
-    },
+    ({ id, labels }) => next(t.objects.valueCreated(named(labels)), id),
   );
   const reason = add.error instanceof ApiError ? add.error.reason : null;
   // The one that was withdrawn is put back rather than made twice.
@@ -743,15 +762,13 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   const putBack = useValueChange(
     list,
     async (known: ListValueDetail) => {
-      await api("POST", `${list}/${known.id}/restore`);
+      const action = actionOf(known, "put_back");
+      await perform(action, "POST", `${list}/${known.id}/restore`);
       return known;
     },
     (known) => {
-      leaving.release();
-      goTo(pathTo(object, { kind: "table", table: table.key }), {
-        notice: t.objects.valuePutBack(named(known.labels)),
-        added: known.id,
-      });
+      add.reset();
+      next(t.objects.valuePutBack(named(known.labels)), undefined);
     },
   );
   const properties = [
@@ -769,7 +786,10 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
   return (
     <>
       <Grid
-        subject="new"
+        form={toSave}
+        subject={`new ${done.count}`}
+        making
+        done={done.notice}
         kind={ownName(table.names)}
         title={t.objects.newValue}
         lock={lock}
@@ -790,6 +810,7 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
           if (property === "key") setTypedKey(String(entered ?? "") || null);
           else setDraft(changed(draft, values, property, entered));
           setTouched(true);
+          setDone((before) => ({ ...before, notice: null }));
           if (add.error) add.reset();
         }}
         errors={errorsOf(add.error, properties)}
@@ -820,13 +841,17 @@ export function NewValueGrid({ table, values, parent }: ListProps & { parent: st
                 {t.objects.putBackThis(named(known.labels))}
               </Button>
             )}
-            <CancelButton
-              to={
-                parent
-                  ? { kind: "value", table: table.key, value: parent }
-                  : { kind: "table", table: table.key }
+            <Button
+              onClick={() =>
+                open(
+                  parent
+                    ? { kind: "value", table: table.key, value: parent }
+                    : { kind: "table", table: table.key },
+                )
               }
-            />
+            >
+              {t.common.close}
+            </Button>
           </>
         }
       />

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
+use axum::http::request::Builder;
 use axum::http::{Request, StatusCode};
 use crm_kernel::auth::{self, Oidc};
 use crm_kernel::culture::Culture;
@@ -24,22 +25,71 @@ pub struct Client {
 
 impl Client {
     pub async fn send(&self, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
-        let mut request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        self.finish(request, body).await
+    }
+
+    /// The same, whatever it takes from the views that programs read.
+    pub async fn accept(&self, method: &str, path: &str, body: Value) -> Value {
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = request.header("x-accept-broken-views", "true");
+        let (status, body) = self.finish(request, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {body}");
+        body
+    }
+
+    /// The same, for what looks like other records and is not one of them.
+    pub async fn another(&self, method: &str, path: &str, body: Value) -> Value {
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = request.header("x-accept-similar", "true");
+        let (status, body) = self.finish(request, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {body}");
+        body
+    }
+
+    /// The same as `send`, in spite of a rule that refuses it, for this reason.
+    pub async fn insist(&self, why: &str, method: &str, path: &str, body: Value) -> (u16, Value) {
+        let request = Request::builder().method(method).uri(format!("/api{path}"));
+        let request = request.header("x-override-reason", crate::guards::percent(why));
+        let (status, body) = self.finish(request, body).await;
+        (status.as_u16(), body)
+    }
+
+    /// Asks for a file.
+    pub async fn file(&self, path: &str, body: Value) -> (StatusCode, Vec<u8>) {
+        let request = Request::builder().method("POST").uri(format!("/api{path}"));
+        self.bytes(request, body.to_string()).await
+    }
+
+    /// Sends a file.
+    pub async fn upload(&self, path: &str, file: Vec<u8>) -> (StatusCode, Value) {
+        let request = Request::builder().method("POST").uri(format!("/api{path}"));
+        let (status, bytes) = self.bytes(request, file).await;
+        let answer = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, answer)
+    }
+
+    async fn finish(&self, request: Builder, body: Value) -> (StatusCode, Value) {
+        let (status, bytes) = self.bytes(request, body.to_string()).await;
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn bytes(&self, mut request: Builder, body: impl Into<Body>) -> (StatusCode, Vec<u8>) {
         if let Some(tenant) = &self.tenant {
             request = request.header("x-tenant", tenant);
         }
         let request = request
             .header("authorization", format!("Bearer {}", self.token))
             .header("content-type", "application/json")
-            .body(Body::from(body.to_string()))
+            .body(body.into())
             .unwrap();
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        (status, bytes.to_vec())
     }
 
     /// Sends a request that must succeed.
@@ -125,9 +175,15 @@ impl Client {
     }
 }
 
+/// The modules of the CRM. Its scripts run in the program itself, not in that of the tests.
+pub fn registry() -> Registry {
+    let runner = crm_scripts::Runner::new(env!("CARGO_BIN_EXE_crm"));
+    crm_app::registry().unwrap().with_scripts(runner)
+}
+
 /// Opens the CRM whose system database is that of the test.
 pub async fn db(pool: &PgPool) -> Db {
-    db_of(pool, &crm_app::registry().unwrap()).await
+    db_of(pool, &registry()).await
 }
 
 pub async fn db_of(pool: &PgPool, registry: &Registry) -> Db {
@@ -215,6 +271,22 @@ async fn drop_leftovers(pool: &PgPool) {
             let dropped = sqlx::raw_sql(AssertSqlSafe(drop)).execute(pool).await;
             dropped.unwrap();
         }
+    }
+    // With the accounts of those who read them.
+    let accounts: Vec<String> = sqlx::query_scalar(
+        "SELECT rolname::text FROM pg_roles
+         WHERE rolname ~ '^crm_(g|r_[0-9a-f]{32})_[0-9a-f]{16}$' AND NOT EXISTS (
+             SELECT FROM pg_database WHERE left(md5(datname::text), 16) = right(rolname::text, 16))",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    for account in accounts {
+        let drop = format!("DROP ROLE IF EXISTS {account}");
+        sqlx::raw_sql(AssertSqlSafe(drop))
+            .execute(pool)
+            .await
+            .unwrap();
     }
 }
 

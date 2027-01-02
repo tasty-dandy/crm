@@ -6,17 +6,19 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, Navigate, NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
 import type { ExtendedSchema } from "../schema.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import type { StructureTable } from "../../../api/types/StructureTable.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
+import type { NormDeed } from "../../../api/types/NormDeed.ts";
 import type { Norm } from "../../../api/types/Norm.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import { isAllowed, useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
-import { Diagram, type Selection } from "../../../diagram/index.ts";
+import type { Selection } from "../../../diagram/index.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
 import {
@@ -28,17 +30,17 @@ import {
   usePageTitle,
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
-import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
-import { ItsServices } from "../../services/ItsServices.tsx";
-import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
-import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { ownObjectName, ownTableName } from "../keys.ts";
-import { useLinkedTables, useLists, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
+import { useDuplicateRules, useLinkedTables, useLists, useNormActions, useNorms, useOwnModules, useOwnObjects, useSchemas, useUsedFields } from "../queries.ts";
 import { ArchivePage } from "./Archives.tsx";
 import { AddedFieldGrid, NativeFieldGrid, NewFieldGrid } from "./FieldGrid.tsx";
+import { EditableDiagram } from "./EditableDiagram.tsx";
 import { LinkedGrid, NewLinkedGrid } from "./LinkedGrid.tsx";
 import { LinkGrid } from "./LinkGrid.tsx";
-import { ItsObjects, Layout, Side } from "./Layout.tsx";
+import { Layout } from "./Layout.tsx";
+import { lastModule, placeOfModule } from "./lastModule.ts";
+import { ModuleSide } from "./ModuleSide.tsx";
+import { NewListGrid } from "./NewListGrid.tsx";
 import { ListGrid, NewValueGrid, ValueGrid } from "./ListGrid.tsx";
 import { ModulePage, NewModulePage } from "./ModulePages.tsx";
 import { NewNormGrid, NormGrid } from "./NormGrid.tsx";
@@ -46,24 +48,28 @@ import {
   addedField,
   isElsewhere,
   diagramOf,
+  diagramTexts,
   linkOf,
-  listUsers,
   nativeFields,
-  normUsers,
   objectOf,
   type Scope,
   scopeFor,
   scopeOf,
+  specializationsIn,
   selectionOf,
   tableOf,
   objectsOf,
   withTargets,
 } from "./model.ts";
+import { useGuards } from "../../guards/queries.ts";
+import { useRefusalRules } from "../../refusals/queries.ts";
+import { NewRefusalGrid, RefusalGrid } from "../../refusals/RefusalGrid.tsx";
 import { isOwn } from "./ownLists.ts";
 import { ObjectGrid } from "./ObjectGrid.tsx";
 import { ARCHIVES, NEW_MODULE, OWN_MODULES, pathTo, type Place, placeOf } from "./place.ts";
 import { References, ReferenceOf, Tabs } from "./References.tsx";
-import { useArrange, useLayouts, useStructure, useValues } from "./queries.ts";
+import { useArrange, useLayouts, usePersonalFields, useSearchableFields, useStructure, useValues } from "./queries.ts";
+import { NewRuleGrid, RuleGrid } from "./RuleGrid.tsx";
 import { type Arrival, CurrentObject, type Picking, useObject } from "./scope.ts";
 import { useFieldLock } from "./Grid.tsx";
 import { TableGrid } from "./TableGrid.tsx";
@@ -75,10 +81,20 @@ export function useData() {
   const schemas = useSchemas();
   const lists = useLists();
   const norms = useNorms();
+  const normActions = useNormActions();
   const used = useUsedFields();
   const layouts = useLayouts();
   const modules = useOwnModules();
-  if (modules.data && structure.data && schemas.data && lists.data && norms.data && used.data && layouts.data) {
+  if (
+    modules.data &&
+    structure.data &&
+    schemas.data &&
+    lists.data &&
+    norms.data &&
+    normActions.data &&
+    used.data &&
+    layouts.data
+  ) {
     return {
       data: {
         structure: structure.data,
@@ -86,12 +102,14 @@ export function useData() {
         schemas: schemas.data,
         lists: lists.data,
         norms: norms.data.filter(({ module }) => !module),
+        normActions: normActions.data,
         used: used.data,
         layouts: layouts.data,
       },
     };
   }
-  const failed = [structure, modules, schemas, lists, norms, used, layouts].find((query) => query.error);
+  const all = [structure, modules, schemas, lists, norms, normActions, used, layouts];
+  const failed = all.find((query) => query.error);
   return {
     waiting: failed ? (
       <LoadFailure error={failed.error} retry={() => void failed.refetch()} />
@@ -105,11 +123,12 @@ export function useData() {
 export function ObjectsPage() {
   usePageTitle(t.objects.title);
   const { object } = useParams();
-  const { path } = useTenant();
+  const { tenant, path } = useTenant();
   const { data, waiting } = useData();
   if (!data) return waiting;
   if (!object) {
-    return <Navigate to={path(pathTo(objectsOf(data.structure)[0]!.object))} replace />;
+    const { to } = placeOfModule(data, lastModule(tenant.id, data));
+    return <Navigate to={path(to)} replace />;
   }
   if (object === NEW_MODULE) return <NewModulePage {...data} />;
   if (object === ARCHIVES) return <ArchivePage {...data} />;
@@ -126,17 +145,31 @@ interface Props {
   lists: ValueList[];
   /** Those that the tenant made. */
   norms: Norm[];
+  normActions: Action<NormDeed>[];
   used: string[];
   /** Where the tables were moved to, by object. */
   layouts: Record<string, Record<string, TablePlace>>;
 }
 
-function ObjectPage({ object, structure, modules, schemas, lists, norms, used, layouts }: Props) {
+function ObjectPage({
+  object,
+  structure,
+  modules,
+  schemas,
+  lists,
+  norms,
+  normActions,
+  used,
+  layouts,
+}: Props) {
   const { tenant, path, can } = useTenant();
   const navigate = useNavigate();
   const arrange = useArrange(object);
   // Already read, for the menu.
   const own = useOwnObjects().data?.find((one) => ownObjectName(one) === object);
+  const personal = usePersonalFields();
+  const searchable = useSearchableFields();
+  const guards = useGuardNames();
   const [tidying, setTidying] = useState(false);
   /** The object whose tables were moved for nobody else. */
   const [unkept, setUnkept] = useState<string>();
@@ -158,12 +191,13 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
   // Given up with the field that asked for it.
   const picking = asking?.path === pathname ? asking : undefined;
   const pick = useCallback(
-    (picking: Picking) => setAsking({ ...picking, path: pathname }),
+    (picking: Picking | null) =>
+      setAsking(picking ? { ...picking, path: pathname } : undefined),
     [pathname],
   );
   const diagram = useMemo(
-    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope),
-    [scope, picking],
+    () => scope && diagramOf(picking ? withTargets(scope, picking.targets) : scope, personal.data, guards, searchable.data),
+    [scope, picking, personal.data, guards, searchable.data],
   );
   const pointed = useMemo(
     () =>
@@ -179,21 +213,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
       },
     [scope, picking],
   );
-  const texts = useMemo(
-    () => ({
-      title: scope ? titleOf(scope) : "",
-      tableHelp: t.objects.tableHelp,
-      linkHelp: t.objects.linkHelp,
-      link: t.objects.link,
-      zoomIn: t.objects.zoomIn,
-      zoomOut: t.objects.zoomOut,
-      zoom: t.objects.zoom,
-      fit: t.objects.fit,
-      focus: t.objects.focus,
-      tidy: t.objects.tidy,
-    }),
-    [scope],
-  );
+  const texts = useMemo(() => diagramTexts(scope ? titleOf(scope) : ""), [scope]);
   const open = useCallback(
     (place: Place | Selection) => void navigate(path(pathTo(object, place))),
     // oxlint-disable-next-line react/exhaustive-deps -- the paths of a tenant do not change
@@ -224,10 +244,19 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
         return scope!.links.some(({ key }) => key === place.link);
       case "norm":
         return norms.some(({ key }) => key === place.norm);
+      case "refusal":
+      case "newRefusal":
+        return whole!.main.target !== null;
       case "newNorm":
+      case "newList":
         return true;
       case "newTable":
+      case "newSpecialization":
         return whole!.main.target !== null && can("schemas.create_modules");
+      case "newRowSpecialization": {
+        const host = tableOf(scope!, place.table);
+        return Boolean(host?.target) && can("schemas.create_modules");
+      }
       case "references":
       case "reference":
       case "newReference":
@@ -240,18 +269,30 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
     <CurrentObject value={context}>
       <Layout
         side={
-          <Choices
-            scope={whole}
+          <ModuleSide
+            structure={structure}
             modules={modules}
-            shown={tableOf(scope, shown)}
-            norms={norms}
-            place={place}
+            module={whole.main.block}
+            object={object}
+            current={onScreen(
+              object,
+              place,
+              tableOf(scope, shown),
+              specializationsIn(scope).has(shown),
+            )}
           />
         }
         path={pathname}
         {...(place.kind !== "references" && {
           grid: (onShown) => (
-            <Details modules={modules} place={place} norms={norms} used={used} onShown={onShown} />
+            <Details
+              modules={modules}
+              place={place}
+              norms={norms}
+              normActions={normActions}
+              used={used}
+              onShown={onShown}
+            />
           ),
         })}
       >
@@ -270,7 +311,7 @@ function ObjectPage({ object, structure, modules, schemas, lists, norms, used, l
                   </span>
                 </output>
               )}
-              <Diagram
+              <EditableDiagram
                 {...diagram}
                 selected={selectionOf(scope, place)}
                 onSelect={open}
@@ -326,7 +367,10 @@ function PickNote({ onCancel }: { onCancel: () => void }) {
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
-      if (from instanceof HTMLElement) from.focus();
+      // Not away from the list, for whoever chose there after all.
+      if (from instanceof HTMLElement && !(document.activeElement instanceof HTMLSelectElement)) {
+        from.focus();
+      }
     };
   }, []);
   return (
@@ -339,6 +383,19 @@ function PickNote({ onCancel }: { onCancel: () => void }) {
   );
 }
 
+/** On the left, what is marked as being on the screen. */
+function onScreen(
+  object: string,
+  place: Place,
+  shown: StructureTable | undefined,
+  isSpecialization: boolean,
+) {
+  if (place.kind === "norm") return { norm: place.norm };
+  if (place.kind === "newNorm") return { newNorm: true };
+  if (shown && isSpecialization) return { object: shown.key };
+  return shown && isOwn(shown) ? { list: shown.key } : { object };
+}
+
 function titleOf({ main, tables }: Scope) {
   const [first] = tables;
   return first!.kind === "list"
@@ -346,133 +403,18 @@ function titleOf({ main, tables }: Scope) {
     : t.objects.diagramOf(ownName(main.one));
 }
 
-const OPENING: Arrival = { opening: true };
-
-interface ChoicesProps {
-  scope: Scope;
-  /** The table in the grid. */
-  shown?: StructureTable | undefined;
-  modules: OwnModule[];
-  norms: Norm[];
-  /** `null`: the guards, the presets or a widget are shown instead of an object. */
-  place: Place | null;
-}
-
-/** What can be opened. */
-export function Choices({ scope, shown, modules, norms, place }: ChoicesProps) {
-  const { tenant, production, path, can } = useTenant();
-  const { structure, main } = scope;
-  const list = shown && isOwn(shown) ? shown.key : null;
-  /** Its lists: those that nothing says the module of are with the objects of the CRM. */
-  const ownModule = modules.some(({ key }) => key === main.block) ? main.block : null;
-  const norm = place?.kind === "norm" ? place.norm : null;
-  const newNorm = place?.kind === "newNorm";
-  // A copy is one of the same company.
-  const { name: company } = production ?? tenant;
-  return (
-    <Side structure={structure} modules={modules} module={main.block}>
-        <ItsObjects
-          structure={structure}
-          modules={modules}
-          module={main.block}
-          current={place && !list && !norm && !newNorm ? main.object : null}
-        />
-        <ItsWidgets structure={structure} module={main.block} />
-        {ownModule !== null && (
-          <>
-            <ItsForms module={ownModule} />
-            <ItsServices module={ownModule} />
-            <ItsPages module={ownModule} />
-          </>
-        )}
-        <nav aria-label={`${t.guards.title}, ${t.presets.title}`} className="objects-lists">
-          <ul>
-            <li>
-              <NavLink to={path("objets/guards")}>{t.guards.title}</NavLink>
-            </li>
-            <li>
-              <NavLink to={path("objets/presets")}>{t.presets.title}</NavLink>
-            </li>
-          </ul>
-        </nav>
-        <Made
-          title={t.objects.ownLists(company)}
-          items={scope.ownLists.filter(({ module }) => module === ownModule).map(({ key, labels }) => ({
-            key,
-            name: named(labels),
-            to: pathTo(objectOf(scope, key), { kind: "table", table: key }),
-            used: listUsers(scope, key).length > 0,
-          }))}
-          current={list}
-        />
-        <Made
-          title={t.norms.own(company)}
-          items={norms.map(({ key, labels }) => ({
-            key,
-            name: named(labels),
-            to: pathTo(main.object, { kind: "norm", norm: key }),
-            used: normUsers(scope, key).length > 0,
-          }))}
-          current={norm}
-          {...(can("schemas.write") &&
-            !tenant.settings_locked && {
-              add: {
-                label: t.norms.add,
-                to: pathTo(main.object, { kind: "newNorm" }),
-                current: newNorm,
-              },
-            })}
-        />
-    </Side>
-  );
-}
-
-interface MadeProps {
-  title: string;
-  items: { key: string; name: string; to: string; used: boolean }[];
-  /** Key of the one in the grid. */
-  current: string | null;
-  /** To make another one. */
-  add?: { label: string; to: string; current: boolean };
-}
-
-/** What the tenant made for its fields. */
-function Made({ title, items, current, add }: MadeProps) {
-  const { path } = useTenant();
-  if (items.length === 0 && !add) return null;
-  return (
-    <nav aria-label={title} className="objects-lists">
-      <h2>{title}</h2>
-      <ul>
-        {items
-          .toSorted((a, b) => a.name.localeCompare(b.name, culture))
-          .map(({ key, name, to, used }) => (
-            <li key={key}>
-              <Link
-                to={path(to)}
-                state={OPENING}
-                aria-current={key === current ? "true" : undefined}
-              >
-                {name}
-                {!used && <small>{t.objects.noUser}</small>}
-              </Link>
-            </li>
-          ))}
-        {add && (
-          <li key="+">
-            <Link
-              className="objects-add"
-              to={path(add.to)}
-              state={OPENING}
-              aria-current={add.current ? "true" : undefined}
-            >
-              <Icon name="plus" size={16} /> {add.label}
-            </Link>
-          </li>
-        )}
-      </ul>
-    </nav>
-  );
+/** Of the guard of each specialization, by key of its table. */
+function useGuardNames(): ReadonlyMap<string, string> {
+  const linked = useLinkedTables().data;
+  const guards = useGuards().data;
+  return useMemo(() => {
+    const nameOf = (key: string) => {
+      const guard = guards?.find((one) => one.key === key);
+      return guard ? named(guard.labels) : key;
+    };
+    const guarded = linked?.filter(({ guard }) => guard !== null) ?? [];
+    return new Map(guarded.map(({ table, guard }) => [table, nameOf(guard!)]));
+  }, [linked, guards]);
 }
 
 function Legend() {
@@ -485,8 +427,17 @@ function Legend() {
         <span className="dg-key dg-dotted">{t.links.elsewhereShort}</span>
       )}
       <span className="dg-key dg-linked">{t.objects.part}</span>
+      {specializationsIn(scope).size > 0 && (
+        <span className="dg-key dg-sometimes">{t.linked.dashed}</span>
+      )}
       <span className="dg-key dg-list">{t.objects.list}</span>
       <span className="dg-added">{t.objects.addedBy(tenant.name)}</span>
+      <span className="dg-sign">
+        <span className="dg-mark">{t.schemas.personalShort}</span> {t.schemas.personal}
+      </span>
+      <span className="dg-sign">
+        <Icon name="search" size={13} /> {t.schemas.searchable}
+      </span>
     </>
   );
 }
@@ -495,22 +446,32 @@ interface DetailsProps {
   modules: OwnModule[];
   place: Place;
   norms: Norm[];
+  normActions: Action<NormDeed>[];
   used: string[];
   /** Once it is there, and not only loading. */
   onShown: () => void;
 }
 
-function Details({ modules, place, norms, used, onShown }: DetailsProps) {
+function Details({ modules, place, norms, normActions, used, onShown }: DetailsProps) {
   const { scope } = useObject();
   useLayoutEffect(onShown, [onShown]);
   if (place.kind === "link") {
     return <LinkGrid link={scope.links.find(({ key }) => key === place.link)!} />;
   }
   if (place.kind === "norm") {
-    return <NormGrid norm={norms.find(({ key }) => key === place.norm)!} />;
+    const norm = norms.find(({ key }) => key === place.norm)!;
+    return <NormGrid norm={norm} actions={normActions} />;
   }
-  if (place.kind === "newNorm") return <NewNormGrid />;
+  if (place.kind === "newNorm") return <NewNormGrid actions={normActions} />;
+  if (place.kind === "refusal") return <RefusalOf id={place.refusal} />;
+  if (place.kind === "newRefusal") return <NewRefusalGrid />;
   if (place.kind === "newTable") return <NewLinkedGrid modules={modules} />;
+  if (place.kind === "newSpecialization") return <NewLinkedGrid modules={modules} specialization />;
+  if (place.kind === "newRowSpecialization") {
+    const host = tableOf(scope, place.table);
+    return <NewLinkedGrid key={place.table} modules={modules} specialization host={host} />;
+  }
+  if (place.kind === "newList") return <NewListGrid />;
   if (place.kind === "references") return null;
   if (place.kind === "reference") return <ReferenceOf id={place.reference} />;
   if (place.kind === "newReference") return <ReferenceOf id={null} />;
@@ -536,10 +497,33 @@ function Details({ modules, place, norms, used, onShown }: DetailsProps) {
       if (!table.target || (place.group && !group?.nested_schema_id)) return <UnknownPage />;
       return <NewFieldGrid table={added?.table ?? table} group={group} />;
     }
+    case "rule":
+      return <RuleOf table={table} id={place.rule} />;
+    case "newRule":
+      return table.target ? <NewRuleGrid table={table} /> : <UnknownPage />;
     case "value":
     case "newValue":
       return table.kind === "list" ? <Values table={table} place={place} onShown={onShown} /> : <UnknownPage />;
   }
+}
+
+function RefusalOf({ id }: { id: string }) {
+  const { object } = useObject().scope.main;
+  const { data, error, refetch } = useRefusalRules();
+  if (!data) {
+    return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  }
+  const rule = data.rules.find((one) => one.id === id && one.object === object);
+  return rule ? <RefusalGrid key={rule.id} rule={rule} /> : <UnknownPage />;
+}
+
+function RuleOf({ table, id }: { table: StructureTable; id: string }) {
+  const { data, error, refetch } = useDuplicateRules();
+  if (!data) {
+    return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  }
+  const rule = data.find((one) => one.id === id && one.target === table.target);
+  return rule ? <RuleGrid key={rule.id} table={table} rule={rule} /> : <UnknownPage />;
 }
 
 /** An object can be named again when the tenant made it, and so can a table that it linked. */

@@ -71,6 +71,20 @@ impl Norm {
         accepted.then_some(Cow::Borrowed(text))
     }
 
+    /// The same one, with another expression.
+    pub fn with_pattern(&self, pattern: &str) -> Self {
+        Self {
+            id: self.id,
+            key: self.key.clone(),
+            module: self.module.clone(),
+            labels: self.labels.clone(),
+            pattern: Some(pattern.to_owned()),
+            example: self.example.clone(),
+            messages: self.messages.clone(),
+            compiled: OnceLock::new(),
+        }
+    }
+
     /// Compiles it now: this takes much longer than a check, and is not a part
     /// of its time.
     fn prepare(&self) {
@@ -79,7 +93,8 @@ impl Norm {
         }
     }
 
-    fn refusal(&self) -> Reason {
+    /// Why a value is refused, in the words of whoever wrote the norm.
+    pub fn refusal(&self) -> Reason {
         Reason::OffNorm {
             messages: self.messages.clone(),
             example: self.example.clone(),

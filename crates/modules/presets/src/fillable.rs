@@ -27,6 +27,9 @@ pub enum Kind {
     Country,
     /// A value of a list.
     List,
+    /// The id of someone, or of a team. Only properties have them.
+    Person,
+    Team,
 }
 
 /// A column that a preset can fill.
@@ -38,6 +41,8 @@ pub struct Fillable {
     /// Key of the list of its values.
     pub list: Option<&'static str>,
     pub choices: &'static [Choice],
+    /// Only what a service finds fills it: see [`Shown::found`].
+    pub found: bool,
 }
 
 /// A table that presets can fill.
@@ -50,6 +55,12 @@ pub struct Target {
 }
 
 impl Target {
+    /// Only what a preset can give.
+    pub fn for_presets(mut self) -> Self {
+        self.fields.retain(|field| !field.found);
+        self
+    }
+
     pub fn field(&self, key: &str) -> Option<&Fillable> {
         self.fields.iter().find(|field| field.key == key)
     }
@@ -115,6 +126,7 @@ fn fields(
             kind,
             list,
             choices: shown.choices,
+            found: shown.is_found(),
         })
     };
     shown.iter().filter_map(one).collect()
@@ -188,6 +200,8 @@ struct FieldView {
     /// Key of the list of its values.
     list: Option<&'static str>,
     choices: Vec<ChoiceView>,
+    /// Only for what a service finds: no preset gives it.
+    found: bool,
 }
 
 #[derive(Serialize, TS)]
@@ -207,6 +221,7 @@ impl TargetView {
             kind: field.kind,
             list: field.list,
             choices: field.choices.iter().map(choice).collect(),
+            found: field.found,
         };
         Self {
             target: table.target,

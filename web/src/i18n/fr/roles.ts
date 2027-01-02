@@ -12,6 +12,9 @@ export default {
   read: "voir",
   write: "créer et modifier",
   archive: "archiver",
+  merge: "fusionner",
+  /** Where a part of a record cannot be archived on its own. */
+  asRecord: "avec la fiche",
   /** Which records a role lets see: after the name of a type, its choices, and in one line. */
   seen: "fiches vues",
   scopes: { all: "Toutes", team: "Celles de l'équipe", own: "Les siennes" },
@@ -39,4 +42,5 @@ export default {
       : `Les ${number(count)} profils qui ont ce rôle passeront à`,
   changesAtOnce: "Les droits changeront aussitôt.",
   unused: "Aucun profil n'a ce rôle.",
+  used: (names: string[]) => `Ces réglages utilisent ce rôle : ${names.join(", ")}. Retirez-le d'abord de leurs boutons.`,
 };

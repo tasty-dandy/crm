@@ -8,7 +8,7 @@ import type { Language } from "../../../api/types/Language.ts";
 import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { t } from "../../../i18n/index.ts";
-import type { Property } from "../../../property-grid/index.ts";
+import type { Property, Value } from "../../../property-grid/index.ts";
 
 type Languages = Pick<TenantAccess, "culture" | "cultures">;
 
@@ -43,6 +43,49 @@ export function englishName(
   ];
 }
 
+/** A name that can be proposed from another one: their languages, and their keys. */
+export interface Proposable {
+  from: Language;
+  to: Language;
+  name: string;
+  other: string;
+}
+
+/**
+ * What can be proposed in a grid. For something new (`making`), all the names in other languages.
+ * Otherwise only those in English that make a key: a translation is never required, which tells
+ * them apart.
+ */
+export function proposable(
+  tenant: Languages,
+  properties: Property[],
+  making: boolean,
+): Proposable[] {
+  const [own, ...others] = languagesOf(tenant);
+  const typed = new Map(
+    properties.flatMap((one) => (one.type === "text" && !one.readOnly ? [[one.key, one]] : [])),
+  );
+  return [...typed.keys()].flatMap((name) => {
+    if (!name.endsWith(`.${own}`)) return [];
+    const prefix = name.slice(0, -own.length);
+    const pairs = [...new Set([ENGLISH, ...others])].flatMap((to) => {
+      const other = prefix + to;
+      const there = to === own ? undefined : typed.get(other);
+      const wanted = there && (making || (to === ENGLISH && there.required));
+      return wanted ? [{ from: own, to, name, other }] : [];
+    });
+    // Whoever does not think in English starts with their own language.
+    const first = own === ENGLISH ? pairs[0] : undefined;
+    return first
+      ? [...pairs, { from: first.to, to: own, name: first.other, other: name }]
+      : pairs;
+  });
+}
+
+/** Whether a proposal can go there: what someone typed by hand is never replaced. */
+export const canPropose = (english: string, proposed: string | null) =>
+  english.trim() === "" || english === proposed;
+
 /** The key, empty until there is a name in English. */
 export const keyOf = (
   labels: Labels,
@@ -63,4 +106,21 @@ export function namesToSend(tenant: Languages, labels: Labels, prefix: string): 
   return Object.fromEntries(
     Object.entries(labels).filter(([language]) => languages.includes(language as Language)),
   );
+}
+
+/** Of the names, in the words of the server. */
+export const LABELS = "labels.";
+
+export const nameValues = (labels: Labels, prefix = LABELS): Record<string, Value> =>
+  Object.fromEntries(Object.entries(labels).map(([language, name]) => [prefix + language, name]));
+
+/** The names once this property is changed. `null` when it is not one of them. */
+export function renamed(
+  labels: Labels,
+  key: string,
+  value: Value,
+  prefix = LABELS,
+): Labels | null {
+  if (!key.startsWith(prefix)) return null;
+  return { ...labels, [key.slice(prefix.length)]: String(value ?? "") };
 }

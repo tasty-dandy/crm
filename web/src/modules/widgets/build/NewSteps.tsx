@@ -1,10 +1,11 @@
 /** A new widget: its form, its object, then what it shows, which are its settings. */
 import { useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
+import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
@@ -13,14 +14,16 @@ import { Button, LinkButton } from "../../../ui/controls.tsx";
 import { Grid } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { pathToModule } from "../../schemas/objects/place.ts";
-import { formInReach, homeOf, objectsOn, rootsOf } from "../arrange/editor.ts";
+import { formInReach, goesOn, homeOf, objectsOn, rootsOf } from "../arrange/editor.ts";
 import { blockOf, isOfProgram } from "../blocks.ts";
 import { needsOne, reshaped, type Settings } from "../definition.ts";
 import type { WidgetTrip } from "../roundTrip.ts";
 import { reached } from "../tree/paths.ts";
 import { titleOf } from "./title.ts";
-import { type Kept, type Loaded, Return, WidgetEditor } from "./WidgetEditor.tsx";
+import { WidgetExample } from "./WidgetExample.tsx";
+import { type Kept, type Loaded, placeInHistory, Return, type Started, WidgetEditor } from "./WidgetEditor.tsx";
 
+/** Each one is in the state of the address: the browser goes back from one to the other. */
 type Step =
   | { type: "form"; component: string | null }
   | { type: "object"; component: string; module: string | null; object: string | null }
@@ -39,10 +42,23 @@ interface Props extends Omit<Loaded, "lock"> {
 export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }: Props) {
   const { data, side } = loaded;
   const { tenant, path, can } = useTenant();
-  const { pathname } = useLocation();
-  const [step, setStep] = useState<Step>(() =>
-    resumed ? { type: "settings", settings: resumed.first } : { type: "form", component: null },
+  const { pathname, search, state, key: address } = useLocation();
+  const navigate = useNavigate();
+  /** Back from the page of a guard, which knows nothing of the steps. */
+  const [back] = useState(() =>
+    resumed ? { address, step: { type: "settings", settings: resumed.first } as const } : null,
   );
+  /** What is chosen in each, by its address, while the next one is not there. */
+  const [chosen, setChosen] = useState<Record<string, Step>>({});
+  const step: Step =
+    chosen[address] ??
+    (state as { step?: Step } | null)?.step ??
+    (back?.address === address ? back.step : { type: "form", component: null });
+  const choose = (next: Step) => setChosen((before) => ({ ...before, [address]: next }));
+  /** Where the first one is in the history of the browser. */
+  const start = (state as Started | null)?.start ?? placeInHistory();
+  const go = (next: Step) => void navigate(pathname + search, { state: { step: next, start } });
+  const origin = useOrigin();
   const [asked, setAsked] = useState(false);
   const languages = [...languagesOf(tenant), "en" as const];
   /** Those that a page can show, and whether it only shows several of them. */
@@ -94,28 +110,43 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
         .toSorted((a, b) => a.name.localeCompare(b.name, culture)),
     ].filter(({ key }) => blocks.has(key));
   };
+  const objectsIn = (component: WidgetComponent, home: string | null) =>
+    offered(component).filter(({ object }) => blockOf(data.structure, object) === home);
+  /** Chosen from the start when there is no other. */
+  const onlyObject = (component: WidgetComponent, home: string | null) => {
+    const [first, ...others] = objectsIn(component, home);
+    return first && others.length === 0 ? first.object : null;
+  };
   /** Of the page that asks: it only shows what this module needs. */
   const home = homeOf({ ...data, screen });
-  const cancel = <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>;
+  const cancel = <LinkButton to={path(trip?.back ?? origin ?? "objets")}>{t.common.cancel}</LinkButton>;
   const next = () => {
     setAsked(true);
     if (!component) return;
     if (step.type === "form") {
       setAsked(false);
       const all = homes(component);
-      const only = all.length === 1 ? all[0]!.key : module;
-      return setStep({ type: "object", component: component.key, module: only, object: null });
+      // The one of the page that asks is chosen already: it can be changed.
+      const usual = module ?? all.find(({ key }) => key === home)?.key ?? null;
+      const only = all.length === 1 ? all[0]!.key : usual;
+      return go({
+        type: "object",
+        component: component.key,
+        module: only,
+        object: onlyObject(component, only),
+      });
     }
     const object = data.objects.find((one) => one.object === step.object);
     if (!object) return;
+    setAsked(false);
     const definition = {
       ...reshaped({}, component, object.information, onlyMany(object.object)),
       ...(component.opens && { opens: true }),
     };
-    setStep({
+    go({
       type: "settings",
       settings: {
-        labels: titleOf(object, !needsOne(component), languages),
+        labels: titleOf(object, !needsOne(component), languages, component.reading === "button"),
         component: component.key,
         object: object.object,
         definition,
@@ -146,13 +177,13 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                     value={step.component}
                     cards={data.components
                       // Those that no object here can have are only of other modules.
-                      .filter((one) => !one.form || offered(one).length > 0)
+                      .filter((one) => (!one.form && goesOn(screen, one.key)) || offered(one).length > 0)
                       .map(({ key, names, form }) => ({
                         key,
                         name: named(names),
                         under: data.modules.find((one) => one.key === form?.module)?.labels,
                       }))}
-                    onChoose={(key) => setStep({ type: "form", component: key })}
+                    onChoose={(key) => choose({ type: "form", component: key })}
                   />
                 ),
               },
@@ -162,7 +193,7 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
             onSubmit={next}
             footer={
               <>
-                <Button type="submit" primary>
+                <Button type="submit" primary data-continues>
                   {t.arrange.next}
                 </Button>
                 {cancel}
@@ -199,7 +230,9 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                           label={label}
                           value={step.module}
                           cards={homes(component!)}
-                          onChoose={(to) => setStep({ ...step, module: to, object: null })}
+                          onChoose={(to) =>
+                            choose({ ...step, module: to, object: onlyObject(component!, to) })
+                          }
                         />
                       ),
                     } satisfies Property,
@@ -215,10 +248,11 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
                       <Cards
                         label={label}
                         value={step.object}
-                        cards={offered(component!)
-                          .filter(({ object }) => blockOf(data.structure, object) === step.module)
-                          .map(({ object, one }) => ({ key: object, name: named(one) }))}
-                        onChoose={(object) => setStep({ ...step, object })}
+                        cards={objectsIn(component!, step.module).map(({ object, one }) => ({
+                          key: object,
+                          name: named(one),
+                        }))}
+                        onChoose={(object) => choose({ ...step, object })}
                       />
                     )}
                     {home && (
@@ -242,10 +276,15 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
             onSubmit={next}
             footer={
               <>
-                <Button type="submit" primary>
+                <Button type="submit" primary data-continues>
                   {t.arrange.next}
                 </Button>
-                <Button onClick={() => setStep({ type: "form", component: step.component })}>
+                <Button
+                  onClick={() => {
+                    setAsked(false);
+                    void navigate(-1);
+                  }}
+                >
                   {t.building.previous}
                 </Button>
                 {cancel}
@@ -256,11 +295,15 @@ export function NewSteps({ module, trip, screen, resumed, returned, ...loaded }:
       }
     >
       <div className="building stack">
-        {trip && <Return trip={trip}>{t.building.comeBack(trip.from)}</Return>}
-        <div className="card centered">
-          <h2>{t.building.create}</h2>
-          <p className="muted">{t.building.intro}</p>
-        </div>
+        {trip && <Return trip={trip}>{t.building.comeBack(trip.into ?? trip.from)}</Return>}
+        {component ? (
+          <WidgetExample component={component} />
+        ) : (
+          <div className="card centered">
+            <h2>{t.building.create}</h2>
+            <p className="muted">{t.building.intro}</p>
+          </div>
+        )}
       </div>
     </Layout>
   );

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { Field } from "../../api/types/Field.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
-import { chosen, filledBy, restarted, startWith, typedIn } from "./start.ts";
+import { chosen, completed, filledBy, restarted, startWith, typedIn, withGiven } from "./start.ts";
 
 const property = (key: string, multiple = false): Field => ({
   id: key,
@@ -14,9 +14,11 @@ const property = (key: string, multiple = false): Field => ({
   required: false,
   list: null,
   nested_schema_id: null, target: null,
+  format: null,
+  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, numbering: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false,
   norm: null,
   minimum: null,
-  maximum: null,
+  maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
   column_name: null,
@@ -61,6 +63,15 @@ describe("a form that starts with a preset", () => {
     });
   });
 
+  test("never changes what the new row is made for", () => {
+    const given = { door: "A", gone: "x" };
+    const opened = withGiven(start(spain), given, properties, []);
+    expect(opened).toEqual({
+      fields: { city: "", country: "ES" },
+      extended: { door: "A", tags: ["a"] },
+    });
+  });
+
   test("keeps a value that was erased", () => {
     const now = { fields: { city: "", country: "ES" }, extended: { door: "", tags: [] } };
     expect(typedIn(now, start(spain))).toEqual(["extended.door", "extended.tags"]);
@@ -84,5 +95,14 @@ describe("a form that starts with a preset", () => {
     });
     const corrected = { ...first, fields: { ...first.fields, city: "Aix" } };
     expect(chosen(corrected, opened, rue, quai, properties, []).fields.city).toBe("Aix");
+  });
+});
+
+test("what another record has completes what is not typed", () => {
+  const now = { fields: { city: "Vigo", country: "" }, extended: { door: "", tags: ["b"] } };
+  const other = { fields: { city: "Madrid", country: "ES", gone: "x" }, extended: { door: "B", tags: ["a"] } };
+  expect(completed(now, other, properties, [])).toEqual({
+    fields: { city: "Vigo", country: "ES" },
+    extended: { door: "B", tags: ["b"] },
   });
 });

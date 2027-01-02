@@ -5,7 +5,12 @@ use std::sync::Arc;
 
 use crate::culture::Names;
 use crate::records::RecordType;
+use crate::views::Shows;
 use crate::{Module, OwnPage, Permission, RegistryError};
+
+/// Start of the key of what shows a table that the tenant linked to the record, before
+/// the name of this table.
+pub const LINKED: &str = "linked.";
 
 /// A screen that each tenant arranges.
 #[derive(Debug)]
@@ -32,6 +37,10 @@ pub struct Supplied {
     pub aside: bool,
     /// It can show a record as it was at some time.
     pub past: bool,
+    /// What its information is, for whoever reads the record without the screen.
+    pub shows: Shows,
+    /// Full name of the table whose properties it shows, when the tenant can choose which.
+    pub fields: Option<&'static str>,
 }
 
 /// A screen, with what the modules supply for it.

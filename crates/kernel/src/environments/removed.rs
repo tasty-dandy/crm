@@ -48,6 +48,8 @@ pub struct Removal {
     pub(super) tables: Vec<Emptied>,
     /// It was put aside already: someone wants it gone for good.
     pub(super) archived: bool,
+    /// What the records have there is never erased: it can only be put aside.
+    pub(super) never_erased: bool,
 }
 
 /// A table whose rows go away.
@@ -70,6 +72,9 @@ pub struct Correction {
     pub(super) id: String,
     /// Queries that give, each one, how many records are to be corrected.
     pub(super) counts: Vec<String>,
+    /// Statements that only leave the first value to these records. Nobody is asked to correct
+    /// them when a copy goes back to its version: they were only trying.
+    pub(super) erase: Vec<String>,
 }
 
 impl Correction {
@@ -78,6 +83,35 @@ impl Correction {
         Self {
             id: id.to_string(),
             counts,
+            erase: Vec::new(),
+        }
+    }
+
+    /// Statements that only leave the first value.
+    pub fn erase(mut self, statements: Vec<String>) -> Self {
+        self.erase = statements;
+        self
+    }
+}
+
+/// A setting that records follow as it was when they started. A version leaves them there. They
+/// stop when a copy gives up the changes that made it so.
+#[derive(Debug)]
+pub struct Tried {
+    /// The `id` of its row, in one of the tables of settings.
+    pub(super) id: String,
+    /// The query that gives how many records follow it.
+    pub(super) used: String,
+    /// The statement that has them stop.
+    pub(super) erase: String,
+}
+
+impl Tried {
+    pub fn new(id: impl ToString, used: String, erase: String) -> Self {
+        Self {
+            id: id.to_string(),
+            used,
+            erase,
         }
     }
 }
@@ -122,6 +156,7 @@ impl Removal {
             whole: None,
             tables: Vec::new(),
             archived: !row[ARCHIVED].is_null() && held == Held::Records,
+            never_erased: false,
         })
     }
 
@@ -149,6 +184,12 @@ impl Removal {
         self
     }
 
+    /// As long as records have something there, it can only be put aside.
+    pub fn never_erased(mut self, never: bool) -> Self {
+        self.never_erased = never;
+        self
+    }
+
     pub fn keeping(mut self, rows: Vec<Kept>) -> Self {
         self.keep = Some(rows);
         self
@@ -168,12 +209,31 @@ impl Settings {
             .collect()
     }
 
+    /// What records follow of changes that are given up.
+    pub fn followed(&self, before: &SettingsState, after: &SettingsState) -> Vec<Tried> {
+        let modules = self.modules().iter();
+        modules
+            .flat_map(|module| module.followed(before, after))
+            .collect()
+    }
+
     pub fn removals(&self, before: &SettingsState, after: &SettingsState) -> Vec<Removal> {
         let modules = self.modules().iter();
         let all = profiles::removals(before, after)
             .into_iter()
             .chain(modules.flat_map(|module| module.removals(before, after)));
-        together(all)
+        let mut all = together(all);
+        for removal in &mut all {
+            let Some(whole) = &removal.whole else {
+                continue;
+            };
+            let modules = self.modules().iter();
+            for (table, query) in modules.flat_map(|module| module.lost_with(before, whole)) {
+                removal.tables.push(table);
+                removal.used.push(query);
+            }
+        }
+        all
     }
 }
 

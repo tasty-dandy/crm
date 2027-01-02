@@ -1,0 +1,93 @@
+import type { DateRuleSide } from "../../api/types/DateRuleSide.ts";
+import type { DateRuleUnit } from "../../api/types/DateRuleUnit.ts";
+import type { Texts } from "../index.ts";
+
+const units: Record<DateRuleUnit, [string, string]> = {
+  day: ["giorno", "giorni"],
+  week: ["settimana", "settimane"],
+  month: ["mese", "mesi"],
+};
+const sides: Record<DateRuleSide, string> = { before: "prima", after: "dopo" };
+
+const delay = (amount: number, unit: DateRuleUnit, side: DateRuleSide) =>
+  amount === 0 ? "Il giorno stesso" : `${amount} ${units[unit][amount === 1 ? 0 : 1]} ${sides[side]}`;
+
+export default {
+  sentBy: "Che cosa lo attiva",
+  heardBy: "Che cosa lo ascolta",
+  person: "Una persona",
+  date: "Una data",
+  create: "Nuova data",
+  delay,
+  rule: (amount, unit, side, date) =>
+    amount === 0 ? `Il giorno di «${date}»` : `${delay(amount, unit, side)} di ${date}`,
+  when: "Quando",
+  object: "Oggetto",
+  field: "Campo data",
+  noDate: "Nessuna scheda alla portata di questo modulo ha un campo data. Aggiunga prima un campo di tipo Data a un oggetto del modulo.",
+  moment: "Momento della partenza",
+  amount: "Scarto",
+  unit: "Unità",
+  units: { day: "giorni", week: "settimane", month: "mesi" },
+  side: "Prima o dopo",
+  sides,
+  at: "Ora",
+  timezone: "Fuso orario",
+  ofCompany: (zone) => `Quello dell'impresa (${zone})`,
+  ofRecord: (one) => `Quello della scheda: ${one}`,
+  ofLink: (one, link) => `Quello di: ${one} (${link})`,
+  ofAddress: "Ricavato dal suo indirizzo principale. Senza indirizzo, o fuori dalla Francia, si usa quello dell'impresa.",
+  guard: "Solo se",
+  noGuard: "Sempre",
+  guardHelp: "Verificato al momento della partenza.",
+  whenPast: "Già passata",
+  past: { nothing: "Non fare nulla", send: "Attivare subito" },
+  pastHelp: {
+    nothing: "Se la data inserita è già troppo vicina, l'evento non parte.",
+    send: "Vale per le date inserite da ora in poi, mai per quelle delle schede già esistenti.",
+  },
+  values: "Campi dell'evento",
+  valuesHelp: "Ciò che l'evento dirà della scheda, letto al momento della partenza.",
+  empty: "Lasciare vuoto",
+  constant: "Sempre lo stesso valore",
+  others: "Altri",
+  valueOf: (field) => `Valore di «${field}»`,
+  gone: "Non esiste più",
+  created: "La data è stata aggiunta. Vale anche per le schede già esistenti.",
+  saved: "Modifiche salvate. Le prossime partenze vengono ricalcolate.",
+  deleteHelp: "Tutte le sue prossime partenze vengono annullate.",
+  departures: "Prossime partenze",
+  record: "Scheda",
+  leaves: "Partirà il",
+  why: "Perché",
+  leavesAt: (day, time) => `${day} alle ${time}`,
+  leavesNot: "Non partirà",
+  inZone: (zone) => `ora di ${zone}`,
+  movedToday: "data modificata oggi",
+  movedYesterday: "data modificata ieri",
+  movedOn: (day) => `data modificata il ${day}`,
+  pastTyped: (when) => `Il ${when} era già passato al momento dell'inserimento`,
+  pastBefore: (when) => `Il ${when} era già passato`,
+  unmet: (guard) => `«${guard}» non era più vero al momento della partenza`,
+  refused: "L'evento ha rifiutato questi valori.",
+  noDeparture: "Nessuna partenza prevista. Una scheda appare qui non appena la sua data è inserita.",
+  filling: "Le schede già esistenti vengono esaminate: l'elenco si completa da solo.",
+  hidden: "Non ha il diritto di vedere queste schede.",
+  previous: "Precedenti",
+  next: "Successivi",
+  zones: {
+    help: "Vale ovunque non sia scelto altro.",
+    regions: {
+      Africa: "Africa",
+      America: "America",
+      Antarctica: "Antartide",
+      Arctic: "Artico",
+      Asia: "Asia",
+      Atlantic: "Atlantico",
+      Australia: "Australia",
+      Europe: "Europa",
+      Indian: "Oceano Indiano",
+      Pacific: "Pacifico",
+    },
+  },
+} satisfies Texts["dates"];

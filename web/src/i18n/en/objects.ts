@@ -4,12 +4,21 @@ import { plural } from "../words.ts";
 const objects: Texts["objects"] = {
   title: "Modules",
   module: "Module",
-  itsObjects: "Its objects",
+  objects: "Objects",
+  lists: "Lists of values",
+  groups: {
+    data: "Data",
+    screens: "Screens",
+    automation: "Automation",
+    company: "Shared by the whole company",
+  },
+  seeAll: "See the list",
+  /** Back to the module where someone was. */
+  backTo: (module) => `To ${module}`,
   /** Those that the tenant made. */
-  ownLists: (tenant) => `Lists of ${tenant}`,
   diagramOf: (object) => `Diagram of the object ${object}`,
   diagramOfList: (list) => `Diagram of the list ${list}`,
-  tableHelp: "Up and down arrows to go through its fields.",
+  tableHelp: "Up and down arrows to go through its fields. F2 to rename.",
   linkHelp: "Enter to see the link.",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
@@ -50,6 +59,7 @@ const objects: Texts["objects"] = {
     url: "Link",
     country: "Country",
     value: "List",
+    file: "File",
     group: "Group",
   },
 
@@ -80,6 +90,8 @@ const objects: Texts["objects"] = {
   nowhere: "No record",
   unused: "Not used",
   usedBy: "Used by",
+  /** Under a family of the menu that has nothing. */
+  noneYet: "Nothing yet",
   noUser: "No field",
   archivedUser: (user) => `${user} (archived)`,
   tree: "Hierarchy",
@@ -104,13 +116,24 @@ const objects: Texts["objects"] = {
   keptThere: "It stays, marked “To change”",
   open: (name) => `Open ${name}`,
 
+  newFieldName: "Name of the new field",
+  rename: "Double-click to rename",
+  addFieldTo: (table) => `New field in “${table}”`,
+  singularName: "Singular name",
+  englishMissing: "Add the name in English: it is used to make the key.",
   addField: "Add a field",
   newField: "New field",
   createField: "Create the field",
+  createFieldAndAnother: "Create and add another",
   fieldCreated: (name) => `The field “${name}” is created.`,
   fieldDeleted: (name) => `The field “${name}” is deleted.`,
   deleteField: "Delete the field",
   fieldUnused: "No record uses it.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Background of the diagram",
+  },
   fieldArchived: "Archived field: it no longer appears in the records, but its values are kept.",
   noField: "No field yet.",
 
@@ -150,6 +173,8 @@ const objects: Texts["objects"] = {
   /** One of a list. */
   oneValue: "value",
   newList: "New list",
+  createList: "Create the list",
+  listMade: "The list is created. Now add its values.",
   listName: "Name of the list",
   listExample: "Example: Contact sources",
   treeHelp: "A value can be part of another.",
@@ -161,6 +186,7 @@ const objects: Texts["objects"] = {
   /** Asked when something is created, when the company has another language. */
   englishName: "Name in English",
   englishHelp: "Used to make the key.",
+  proposed: "Translated automatically: correct it if needed.",
   englishListName: "Name of the list in English",
   listKey: "Key of the list",
   keyHelp: "Made from the English name. It will never change.",
@@ -169,7 +195,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Add the value in a test environment, then apply it in production.",
   changeInCopy:
     "The settings of the production are locked. Change the list in a test environment, then apply it in production.",
-  renameListHelp: "The records do not change.",
   listNameTaken: (name) => `“${name}” already exists: choose another name.`,
   listStays: (fields) =>
     fields === 1
@@ -182,7 +207,7 @@ const objects: Texts["objects"] = {
   },
   listDeleted: (name) => `The list “${name}” is deleted.`,
   /** After its last field is deleted. */
-  listKept: (name, tenant) => `Its list “${name}” stays in “Lists of ${tenant}”.`,
+  listKept: (name) => `Its list “${name}” stays in “Lists of values”.`,
   saved: "Changes saved.",
 };
 export default objects;

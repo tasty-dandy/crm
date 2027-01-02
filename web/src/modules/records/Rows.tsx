@@ -1,22 +1,32 @@
 /** The rows of a table linked to a record, in a section of its page: addresses, lines… */
 import { type ReactNode, useState } from "react";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, Opener } from "../../ui/controls.tsx";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { type Color, IconTile } from "../../ui/tiles.tsx";
+import type { RowActions } from "./actions.tsx";
+import type { useReplacements } from "./OnlyOne.tsx";
 
 /** What is shown of a row. `name` opens it. */
 export interface RowLook {
   above?: ReactNode;
   name: string;
   below?: ReactNode;
+  /** Before the others, what can be done with it at once. */
+  actions?: ReactNode;
   /** One of its values was withdrawn from its list since. */
   toChange?: boolean;
+  /** Something of it is to check: the button that opens it for that. `name` says which row. */
+  toCheck?: { label: string; name: string } | undefined;
 }
 
 interface Opened<Row> {
   row?: Row;
   removing?: boolean;
+  checking?: boolean;
 }
 
 export function RowsCard<Row extends { id: string }>({
@@ -25,8 +35,8 @@ export function RowsCard<Row extends { id: string }>({
   icon,
   color,
   texts,
+  actions: { add, edit, remove },
   frozen,
-  locked,
   look,
   form,
   removal,
@@ -36,31 +46,36 @@ export function RowsCard<Row extends { id: string }>({
   icon: IconName;
   color: Color;
   texts: {
-    /** Nothing can be added without it. */
+    /** On the button, when what the action says is too long for it. */
     add?: string;
     empty: ReactNode;
     /** For those who do not see which row it is about. */
     removeThis: (name: string) => string;
-    /** The same, when several sections have the same button. */
-    addThere?: string;
   };
+  actions: RowActions;
   /** Past or archived: nothing can be done. */
   frozen: boolean;
-  locked: boolean;
   look: (row: Row) => RowLook;
-  /** In a dialog. `row`: none for a new one. */
-  form: (row: Row | undefined, close: () => void) => ReactNode;
-  removal: (row: Row, close: () => void) => ReactNode;
+  /** In a dialog. `row`: none for a new one. `checking`: see `toCheck`. */
+  form: (action: ScreenAction, row: Row | undefined, close: () => void, checking: boolean) => ReactNode;
+  removal: (action: ScreenAction, row: Row, close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState<Opened<Row> | null>(null);
   const close = () => setOpen(null);
+  const shown = useBlockTitle(title);
+  const saving = open?.row ? edit : add;
   return (
     <section className="card stack">
       <div className="row apart">
-        <h2>{title}</h2>
-        {!frozen && texts.add && (
-          <Button writes locked={locked} aria-label={texts.addThere} onClick={() => setOpen({})}>
-            {texts.add}
+        <h2>{shown}</h2>
+        {!frozen && add && (
+          <Button
+            writes
+            locked={add.off !== null}
+            aria-label={texts.add && named(add.names)}
+            onClick={() => setOpen({})}
+          >
+            {texts.add ?? named(add.names)}
           </Button>
         )}
       </div>
@@ -69,7 +84,7 @@ export function RowsCard<Row extends { id: string }>({
       ) : (
         <ul className="stack tight">
           {rows.map((row) => {
-            const { above, name, below, toChange } = look(row);
+            const { above, name, below, actions, toChange, toCheck } = look(row);
             return (
               <li key={row.id} className="row apart opens">
                 <span className="identity">
@@ -77,10 +92,14 @@ export function RowsCard<Row extends { id: string }>({
                   <span className="lines">
                     {above && <span className="muted">{above}</span>}
                     <strong>
-                      {frozen ? (
+                      {frozen || !edit ? (
                         name
                       ) : (
-                        <Opener writes locked={locked} onOpen={() => setOpen({ row })}>
+                        <Opener
+                          writes
+                          locked={edit.off !== null}
+                          onOpen={() => setOpen({ row })}
+                        >
                           {name}
                         </Opener>
                       )}
@@ -90,7 +109,17 @@ export function RowsCard<Row extends { id: string }>({
                 </span>
                 {!frozen && (
                   <span className="actions">
-                    {toChange && !locked && (
+                    {actions}
+                    {toCheck && edit && !edit.off && (
+                      <Button
+                        writes
+                        aria-label={toCheck.name}
+                        onClick={() => setOpen({ row, checking: true })}
+                      >
+                        {toCheck.label}
+                      </Button>
+                    )}
+                    {toChange && edit && !edit.off && (
                       <Button
                         writes
                         aria-label={t.records.chooseAnotherFor(name)}
@@ -99,13 +128,15 @@ export function RowsCard<Row extends { id: string }>({
                         {t.records.chooseAnother}
                       </Button>
                     )}
-                    <Button
-                      aria-label={texts.removeThis(name)}
-                      locked={locked}
-                      onClick={() => setOpen({ row, removing: true })}
-                    >
-                      {t.common.remove}
-                    </Button>
+                    {remove && (
+                      <Button
+                        aria-label={texts.removeThis(name)}
+                        locked={remove.off !== null}
+                        onClick={() => setOpen({ row, removing: true })}
+                      >
+                        {t.common.remove}
+                      </Button>
+                    )}
                     <Icon name="right" />
                   </span>
                 )}
@@ -114,7 +145,9 @@ export function RowsCard<Row extends { id: string }>({
           })}
         </ul>
       )}
-      {open?.row && open.removing ? removal(open.row, close) : open && form(open.row, close)}
+      {open?.row && open.removing
+        ? remove && removal(remove, open.row, close)
+        : open && saving && form(saving, open.row, close, open.checking ?? false)}
     </section>
   );
 }
@@ -124,12 +157,18 @@ export function RemoveRow({
   title,
   confirm,
   remove,
+  warning,
+  replacements,
   onClose,
   children,
 }: {
   title: string;
   confirm: string;
   remove: { mutate: () => void; isPending: boolean; error: unknown };
+  /** What else goes with it. */
+  warning?: string;
+  /** What takes over what it has. */
+  replacements?: ReturnType<typeof useReplacements>;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -138,7 +177,9 @@ export function RemoveRow({
       <p>
         {children}. {t.records.staysInHistory}
       </p>
-      <ErrorNote error={remove.error} />
+      {warning && <p className="banner warm">{warning}</p>}
+      {replacements?.inputs(remove.error)}
+      {!replacements?.tells(remove.error) && <ErrorNote error={remove.error} />}
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>
           {confirm}

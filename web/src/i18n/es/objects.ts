@@ -4,12 +4,21 @@ import { plural } from "../words.ts";
 const objects: Texts["objects"] = {
   title: "Módulos",
   module: "Módulo",
-  itsObjects: "Sus objetos",
+  objects: "Objetos",
+  lists: "Listas de valores",
+  groups: {
+    data: "Datos",
+    screens: "Pantallas",
+    automation: "Automatismos",
+    company: "Común a toda la empresa",
+  },
+  seeAll: "Ver la lista",
+  /** Back to the module where someone was. */
+  backTo: (module) => `Ir a ${module}`,
   /** Those that the tenant made. */
-  ownLists: (tenant) => `Listas de ${tenant}`,
   diagramOf: (object) => `Diagrama del objeto ${object}`,
   diagramOfList: (list) => `Diagrama de la lista ${list}`,
-  tableHelp: "Flechas arriba y abajo para recorrer sus campos.",
+  tableHelp: "Flechas arriba y abajo para recorrer sus campos. F2 para cambiar el nombre.",
   linkHelp: "Intro para ver el vínculo.",
   zoomIn: "Ampliar",
   zoomOut: "Reducir",
@@ -50,6 +59,7 @@ const objects: Texts["objects"] = {
     url: "Enlace",
     country: "País",
     value: "Lista",
+    file: "Archivo",
     group: "Grupo",
   },
 
@@ -80,6 +90,8 @@ const objects: Texts["objects"] = {
   nowhere: "Ninguna ficha",
   unused: "Sin usar",
   usedBy: "La usa",
+  /** Under a family of the menu that has nothing. */
+  noneYet: "Nada por ahora",
   noUser: "Ningún campo",
   archivedUser: (user) => `${user} (archivado)`,
   tree: "Jerarquía",
@@ -104,13 +116,24 @@ const objects: Texts["objects"] = {
   keptThere: "Se queda, con «Por cambiar»",
   open: (name) => `Abrir ${name}`,
 
+  newFieldName: "Nombre del nuevo campo",
+  rename: "Doble clic para cambiar el nombre",
+  addFieldTo: (table) => `Nuevo campo en «${table}»`,
+  singularName: "Nombre en singular",
+  englishMissing: "Añada el nombre en inglés: sirve para crear la clave.",
   addField: "Añadir un campo",
   newField: "Nuevo campo",
   createField: "Crear el campo",
+  createFieldAndAnother: "Crear y añadir otro",
   fieldCreated: (name) => `El campo «${name}» se ha creado.`,
   fieldDeleted: (name) => `El campo «${name}» se ha eliminado.`,
   deleteField: "Eliminar el campo",
   fieldUnused: "Ninguna ficha lo usa.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Fondo del diagrama",
+  },
   fieldArchived: "Campo archivado: ya no aparece en las fichas, pero sus valores se conservan.",
   noField: "Ningún campo por ahora.",
 
@@ -150,6 +173,8 @@ const objects: Texts["objects"] = {
   /** One of a list. */
   oneValue: "valor",
   newList: "Nueva lista",
+  createList: "Crear la lista",
+  listMade: "La lista se ha creado. Añada ahora sus valores.",
   listName: "Nombre de la lista",
   listExample: "Ejemplo: Orígenes del contacto",
   treeHelp: "Un valor puede formar parte de otro.",
@@ -161,6 +186,7 @@ const objects: Texts["objects"] = {
   /** Asked when something is created, when the company has another language. */
   englishName: "Nombre en inglés",
   englishHelp: "Sirve para crear la clave.",
+  proposed: "Traducido automáticamente: corríjalo si hace falta.",
   englishListName: "Nombre de la lista en inglés",
   listKey: "Clave de la lista",
   keyHelp: "Creada a partir del nombre en inglés. Ya no cambiará.",
@@ -169,7 +195,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Añada el valor en un entorno de prueba y aplíquelo después en producción.",
   changeInCopy:
     "Los ajustes de producción están bloqueados. Cambie la lista en un entorno de prueba y aplíquela después en producción.",
-  renameListHelp: "Las fichas no cambian.",
   listNameTaken: (name) => `«${name}» ya existe: elija otro nombre.`,
   listStays: (fields) =>
     fields === 1
@@ -182,7 +207,7 @@ const objects: Texts["objects"] = {
   },
   listDeleted: (name) => `La lista «${name}» se ha eliminado.`,
   /** After its last field is deleted. */
-  listKept: (name, tenant) => `Su lista «${name}» sigue en «Listas de ${tenant}».`,
+  listKept: (name) => `Su lista «${name}» sigue en «Listas de valores».`,
   saved: "Cambios guardados.",
 };
 export default objects;

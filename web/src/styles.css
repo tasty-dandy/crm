@@ -271,6 +271,16 @@ ul.steps {
   padding: 48px 24px;
   text-align: center;
 }
+.crash details {
+  max-width: 100%;
+  text-align: left;
+}
+.crash pre {
+  max-height: 16rem;
+  overflow: auto;
+  user-select: all;
+  font-size: 0.8rem;
+}
 .centered h2 {
   font-size: 28px;
 }
@@ -309,12 +319,34 @@ ul.steps {
   border-color: var(--blue-dark);
   background: var(--blue-dark);
 }
+.button.secondary.danger {
+  border-color: #b3261e;
+  color: #b3261e;
+}
+.button.secondary.danger:hover {
+  background: #fdecea;
+}
+.button.primary.danger {
+  border-color: #b3261e;
+  background: #b3261e;
+}
+.button.primary.danger:hover {
+  border-color: #8c1d18;
+  background: #8c1d18;
+}
 .button.locked,
 .button.locked:hover {
   border-color: #c3cadb;
   background: #e6e9f1;
   color: #4a5369;
   cursor: not-allowed;
+}
+.button.saved,
+.button.saved:hover {
+  border-color: transparent;
+  background: #ddf3e5;
+  color: #145c32;
+  cursor: default;
 }
 .button[aria-busy] {
   cursor: progress;
@@ -339,6 +371,10 @@ textarea {
 textarea {
   border-radius: 16px;
   resize: vertical;
+}
+:is(input, select, textarea):disabled {
+  background: var(--page);
+  color: var(--muted);
 }
 [aria-invalid] {
   border-color: #b3261e;
@@ -427,6 +463,25 @@ select.to-change:not([aria-invalid]) {
   min-width: 0;
 }
 /* An input beside its type or its button. */
+/* The code asked besides the password. */
+.to-scan {
+  width: 168px;
+  height: 168px;
+  border-radius: 8px;
+}
+.to-copy {
+  max-width: 220px;
+  font-family: ui-monospace, monospace;
+  overflow-wrap: break-word;
+  user-select: all;
+}
+.backup-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+  font-family: ui-monospace, monospace;
+  font-weight: 600;
+}
 .reach-row {
   display: flex;
   flex-wrap: wrap;
@@ -548,6 +603,13 @@ legend {
   background: #e4ecfd;
   font-size: 15px;
 }
+.chosen.people li {
+  gap: 8px;
+  padding: 3px 12px 3px 4px;
+}
+.chosen.people li:has(button) {
+  padding-right: 0;
+}
 .chosen .to-change {
   background: #ffebcf;
   color: #7d3a06;
@@ -607,11 +669,11 @@ legend {
   color: #fff;
 }
 .banner.copy {
-  background: var(--purple);
+  background: var(--ink);
   color: #fff;
 }
-.banner.stop a,
-.banner.copy a {
+.banner.stop a:not(.button),
+.banner.copy a:not(.button) {
   color: inherit;
 }
 .shell > main > .banner {
@@ -642,7 +704,7 @@ legend {
   inset: 0;
 }
 /* The chevron stays at the end of the line, even when the buttons wrap. */
-.opens > :is(.actions, .row):last-child {
+.opens > :is(.actions, .row:not(.apart)):last-child {
   align-items: center;
   justify-content: flex-end;
   margin-left: auto;
@@ -795,6 +857,10 @@ li.opens:not(.card) {
   background: #ddf3e5;
   color: #145c32;
 }
+.chip.primary {
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+}
 .chip.prospect {
   background: #ffebcf;
   color: #7d3a06;
@@ -912,6 +978,8 @@ li.opens:not(.card) {
 .entrance > main {
   flex: 3 1 340px;
   display: flex;
+  flex-direction: column;
+  gap: 32px;
   align-items: center;
   justify-content: center;
   padding: 40px 24px;
@@ -1096,12 +1164,41 @@ button.choice {
   font-weight: 500;
   text-decoration: none;
 }
+/* How many things wait there. */
+.menu-count {
+  min-width: 24px;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #ffebcf;
+  color: #7d3a06;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
 .menu a:hover,
 .menu a[aria-current] {
   background: var(--page);
 }
 .menu a[aria-current] {
   font-weight: 600;
+}
+.menu-branch,
+.menu-inside {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.menu-title {
+  padding: 12px 10px 2px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+.menu-inside {
+  margin-left: 18px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
 }
 .shell > nav > .person,
 .shell > nav > .language {
@@ -1187,7 +1284,7 @@ td {
   vertical-align: middle;
   overflow-wrap: break-word;
 }
-table .button {
+table :is(.button, summary) {
   white-space: nowrap;
 }
 .table-card .identity {
@@ -1221,6 +1318,10 @@ tbody tr:last-child > * {
 .rights tbody th {
   font-weight: 600;
 }
+.rights .within th:first-child {
+  padding-left: 24px;
+  font-weight: 400;
+}
 .rights :is(th, td):not(:first-child) {
   text-align: center;
 }
@@ -1231,6 +1332,12 @@ tbody tr:last-child > * {
   border: 1px solid var(--line);
   border-radius: 16px;
   overflow-x: auto;
+}
+/* A history is narrow: what is long goes on the next line. */
+.timeline .inner-table :is(th, td) {
+  padding: 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 summary {
   color: var(--blue);
@@ -1369,9 +1476,19 @@ dd.plain {
 .timeline .link:hover {
   text-decoration: underline;
 }
+.history-choice {
+  flex-flow: row wrap;
+}
+.gave {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 /* What happened */
 .events-filters select {
-  flex: 1 1 170px;
+  flex: 1 1 210px;
   min-width: 0;
 }
 .views .chip {
@@ -1408,6 +1525,33 @@ dd.plain {
 .event-details h3 {
   margin-bottom: 8px;
 }
+/* What will leave by itself */
+.events > li.open {
+  background: var(--blue-soft);
+}
+.events > li:first-child {
+  border-radius: 19px 19px 0 0;
+}
+.events > li:last-child {
+  border-radius: 0 0 19px 19px;
+}
+.events > li:only-child {
+  border-radius: 19px;
+}
+/* What shows the focus goes around the line, not over it. */
+.coming .event {
+  margin: -8px -12px;
+  padding: 8px 12px;
+  border-radius: 14px;
+}
+.coming > .open > .event.opens:hover {
+  background: none;
+}
+.coming-details {
+  display: grid;
+  grid-template-columns: minmax(140px, max-content) minmax(0, 1fr);
+  gap: 10px 24px;
+}
 .possible li {
   border-top: 1px solid var(--line);
 }
@@ -1419,6 +1563,19 @@ dd.plain {
   padding: 8px 12px;
   margin-inline: -12px;
   border-radius: 14px;
+}
+.event-identifier {
+  overflow-wrap: anywhere;
+}
+.blockage {
+  flex-wrap: nowrap;
+  min-width: 190px;
+}
+.blockages .chip {
+  white-space: nowrap;
+}
+.blockages .cause {
+  min-width: 220px;
 }
 .event-content {
   max-height: 420px;
@@ -1446,6 +1603,31 @@ dialog[open] {
 }
 dialog::backdrop {
   background: rgb(21 27 46 / 45%);
+}
+
+/* The names have all the room that the buttons leave. */
+.currencies :is(th, td):last-child {
+  width: 1%;
+}
+@media (min-width: 561px) {
+  .currencies .row {
+    flex-wrap: nowrap;
+  }
+}
+/* All the currencies of the world: the list moves, the search and the buttons stay. */
+.currency-choice {
+  max-height: min(360px, 45vh);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.currency-choice li {
+  flex-wrap: nowrap;
+  min-height: 54px;
+  padding: 6px 14px;
+}
+.currency-choice li + li {
+  border-top: 1px solid var(--line);
 }
 
 .confetti {
@@ -1501,6 +1683,14 @@ dialog::backdrop {
     padding: 5px;
     overflow-x: auto;
   }
+  /* A single line: nothing is above anything. */
+  .menu-branch,
+  .menu-inside {
+    display: contents;
+  }
+  .menu-title {
+    display: none;
+  }
   .menu a {
     flex: 1;
     flex-direction: column;
@@ -1542,7 +1732,7 @@ dialog::backdrop {
     display: none;
   }
   .entrance > main {
-    align-items: flex-start;
+    justify-content: flex-start;
   }
   .card {
     padding: 18px;
@@ -1612,6 +1802,13 @@ dialog::backdrop {
   .events .event-details {
     padding-left: 0;
   }
+  .coming-details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .coming-details dd + dt {
+    margin-top: 10px;
+  }
   .possible-event {
     grid-template-columns: minmax(0, 1fr) auto;
   }
@@ -1634,4 +1831,245 @@ dialog::backdrop {
   .shell > :is(nav, .fold) {
     display: none;
   }
+}
+
+/* The terms of use and the legal notice */
+.legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 15px;
+}
+.legal-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+}
+.legal-brand {
+  color: var(--blue);
+  font: 600 20px var(--titles);
+  text-decoration: none;
+}
+.legal-page [aria-current] {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+.legal-body {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.legal-body h2 {
+  font-size: 20px;
+}
+.legal-body h2:not(:first-child) {
+  margin-top: 12px;
+}
+.legal-body p {
+  white-space: pre-line;
+}
+/* As long as the text beside it. */
+.legal-preview {
+  max-height: 680px;
+  overflow: auto;
+}
+
+/* An e-mail as it will be received: see « Réglages › E-mails » */
+.email-letter {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--page);
+  overflow: hidden;
+}
+.letter-subject {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.letter-page {
+  display: grid;
+  gap: 16px;
+  margin: 16px;
+  padding: 20px;
+  border-radius: 14px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.letter-page p {
+  white-space: pre-line;
+}
+.letter-page img,
+.email-logo {
+  height: 40px;
+  max-width: 240px;
+  object-fit: contain;
+  object-position: left;
+}
+.letter-name {
+  font-size: 20px;
+  font-weight: 700;
+}
+.letter-button {
+  display: inline-block;
+  padding: 10px 20px;
+  border-radius: 20px;
+  font-weight: 700;
+}
+.letter-footer {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+input[type="color"].color {
+  width: 56px;
+  height: 44px;
+  padding: 4px;
+}
+/* A part of a record that no longer applies: its values are only read. */
+.card:has(> .no-longer) {
+  background: transparent;
+}
+.no-longer > h2,
+.no-longer strong,
+.no-longer dd {
+  color: var(--muted);
+}
+
+/* A formula, and where it is made. */
+.chip.calculated {
+  background: #e6dffb;
+  color: #43308f;
+  padding: 1px 10px;
+  font-size: 13px;
+}
+.calculated-value {
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.number-example {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.objects-formula {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+dialog:has(.formula-maker) {
+  width: min(960px, calc(100vw - 32px));
+}
+.formula-maker {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.formula-box,
+.formula-group,
+.formula-line,
+.formula-tools,
+.formula-signs,
+.formula-piece {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.formula-box {
+  flex: 1 1 auto;
+  min-width: 90px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--white, #fff);
+}
+.formula-box.whole {
+  min-height: 64px;
+  padding: 12px;
+  border-color: var(--border, #7f89a3);
+  border-radius: 14px;
+}
+.formula-box:has(> .formula-end[aria-pressed="true"]) {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+.formula-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+.formula-group {
+  padding: 6px;
+  border-radius: 12px;
+  background: #f0f3fb;
+}
+.formula-group.choice {
+  flex: 1 1 100%;
+  flex-direction: column;
+  align-items: stretch;
+}
+.formula-chip {
+  min-height: 32px;
+  padding: 3px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.formula-chip:is(.sign, .open, .close) {
+  padding: 3px 8px;
+  background: none;
+  color: var(--ink);
+}
+.formula-chip[aria-pressed="true"] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+[data-wrong] {
+  outline: 2px solid #a3211b;
+  outline-offset: 1px;
+}
+.formula-end {
+  flex: 1 0 24px;
+  align-self: stretch;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  text-align: left;
+  cursor: text;
+}
+.formula-maker .formula-input {
+  width: auto;
+  min-height: 32px;
+  max-width: 190px;
+  padding: 3px 8px;
+  field-sizing: content;
+  min-width: 56px;
+}
+.formula-maker .formula-menu {
+  width: 128px;
+  color: var(--blue);
+  font-weight: 600;
+}
+.formula-maker .formula-tools > .formula-menu:last-child {
+  width: 186px;
+}
+.formula-maker .formula-tools > button,
+.formula-signs > button {
+  padding-inline: 16px;
+}
+.formula-signs {
+  gap: 4px;
+}
+.formula-piece {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #f0f3fb;
 }

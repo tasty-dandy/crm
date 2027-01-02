@@ -1,7 +1,8 @@
 //! The space that the tenants of a customer account take, against the one that
 //! it was given: a warning first, then no more tenants, then no more entries.
 //!
-//! Databases are measured now and then, not at each change. A server that does
+//! Databases are measured now and then, not at each change. The files of the records count
+//! with them. A server that does
 //! not answer keeps its last measures: nobody is blocked by an outage.
 //!
 //! Copies have a space of their own, with the same levels.
@@ -17,7 +18,7 @@ use uuid::Uuid;
 
 use super::servers::sizes_by_server;
 use super::sign_in::SignedIn;
-use crate::{Db, Error, Reason, Result};
+use crate::{Context, Db, Error, Reason, Result};
 
 /// Between two measures.
 const PAUSE: Duration = Duration::from_secs(120);
@@ -96,7 +97,8 @@ pub async fn measure(db: &Db, customer: Option<Uuid>) -> Result<Vec<TenantSize>>
     // never wait for each other.
     sqlx::query(
         "INSERT INTO system.tenant_sizes (tenant_id, bytes, measured_at)
-         SELECT t.id, m.bytes, now()
+         SELECT t.id, m.bytes + COALESCE((SELECT sum(f.bytes)::bigint FROM system.files f
+                                         WHERE f.tenant_id = t.id AND f.erased_at IS NULL), 0), now()
          FROM unnest($1::uuid[], $2::bigint[]) m (id, bytes) JOIN system.tenants t USING (id)
          ORDER BY t.id
          ON CONFLICT (tenant_id) DO UPDATE
@@ -194,6 +196,35 @@ pub async fn check_entry(db: &Db, tenant: Uuid, method: &Method) -> Result<()> {
         Some(SpaceLevel::Blocked) => Err(Error::forbidden(Reason::EntryBlocked)),
         _ => Ok(()),
     }
+}
+
+/// Refuses a file of this size that would leave no space, or any without space left.
+pub(crate) async fn check_room(db: &Db, tenant: Uuid, bytes: u64) -> Result<()> {
+    let Some((_, mut around)) = use_around(db, tenant).await? else {
+        return Ok(());
+    };
+    around.used = (around.used).saturating_add(i64::try_from(bytes).unwrap_or(i64::MAX));
+    match around.level() {
+        Some(SpaceLevel::Blocked) => Err(Error::forbidden(Reason::EntryBlocked)),
+        _ => Ok(()),
+    }
+}
+
+/// The same for a program whose way to call says nothing of what it does: whoever answers
+/// it asks for this before it changes anything.
+pub async fn check_change(db: &Db, ctx: &Context) -> Result<()> {
+    check_entry(db, ctx.tenant_id, &Method::POST).await
+}
+
+/// What is left of the space that a tenant shares, from the last measures. `None` without
+/// any limit.
+pub async fn space_left(db: &Db, ctx: &Context) -> Result<Option<i64>> {
+    let around = use_around(db, ctx.tenant_id).await?;
+    let Some((_, Use { used, space_gb })) = around else {
+        return Ok(None);
+    };
+    let left = space_gb.map(|space| i128::from(space) * GIGABYTE - i128::from(used));
+    Ok(left.map(|left| i64::try_from(left.max(0)).unwrap_or(i64::MAX)))
 }
 
 /// What someone is told of it in a tenant.

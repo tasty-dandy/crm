@@ -10,20 +10,25 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+crm-scripts.workspace = true
 argon2.workspace = true
 axum.workspace = true
 base64.workspace = true
 calendarium.workspace = true
 chacha20poly1305.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 openidconnect.workspace = true
 percent-encoding.workspace = true
+hmac.workspace = true
+image.workspace = true
 rand.workspace = true
+rusty-s3.workspace = true
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 sha1.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
@@ -32,3 +37,4 @@ tokio.workspace = true
 tracing.workspace = true
 ts-rs.workspace = true
 uuid.workspace = true
+zip.workspace = true

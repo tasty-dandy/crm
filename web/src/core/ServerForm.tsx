@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { request } from "../api/client.ts";
 import type { DatabaseServer } from "../api/types/DatabaseServer.ts";
@@ -104,7 +104,8 @@ function ServerForm({ known }: { known: DatabaseServer | null }) {
       leave(known ? `${SERVERS_PAGE}/${server.id}` : SERVERS_PAGE);
     },
   });
-  const { dialog, release, leave } = useUnsavedChanges(changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const { dialog, release, leave } = useUnsavedChanges(changed, toSave);
   const ready = changed && (!newLogin || passed);
 
   const failure = current ? test.error : null;
@@ -119,6 +120,7 @@ function ServerForm({ known }: { known: DatabaseServer | null }) {
     ["name", "host", "port", "username", "password", "space_gb"].some((f) => problemOf(error, f));
   return (
     <form
+      ref={toSave}
       className="card stack"
       onSubmit={(event) => {
         event.preventDefault();

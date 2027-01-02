@@ -7,6 +7,18 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
+/// What has rights of its own in a record starts with those of the record: see `write_of`.
+#[test]
+fn seeing_and_changing_a_type_of_record_have_the_same_name() {
+    let registry = crm_app::registry().unwrap();
+    let permissions = registry.permissions();
+    for table in crm_app::TABLES {
+        let object = table.read.name().strip_suffix(".read").unwrap();
+        let write = format!("{object}.write");
+        assert!(permissions.iter().any(|one| one.name() == write), "{write}");
+    }
+}
+
 #[test]
 fn write_the_catalogue_for_the_screens() {
     let registry = crm_app::registry().unwrap();
@@ -19,8 +31,23 @@ fn write_the_catalogue_for_the_screens() {
                 .iter()
                 .map(|column| (column.key, json!(column.names)))
                 .collect();
-            let table_names = json!({ "names": table.names, "columns": columns });
+            let mut table_names = json!({ "names": table.names, "columns": columns });
+            table_names.sort_all_objects();
             (table.target, table_names)
+        })
+        .collect();
+    let writable: BTreeMap<_, _> = crm_transactions::Base::ALL
+        .into_iter()
+        .map(|one| {
+            let keys = one.columns().iter().filter(|key| one.is_key(key));
+            let mut told = json!({
+                "parent": one.parent().map(|parent| parent.table().target),
+                "one": one.table().one,
+                "fields": one.columns(),
+                "keys": keys.collect::<Vec<_>>(),
+            });
+            told.sort_all_objects();
+            (one.table().target, told)
         })
         .collect();
     let text = format!(
@@ -28,9 +55,15 @@ fn write_the_catalogue_for_the_screens() {
          import type {{ Culture }} from \"./Culture\";\n\n\
          export const CULTURES: Culture[] = {};\n\n\
          export const PERMISSIONS = {} as const;\n\n\
+         /** What the CRM adds to each message received. */\n\
+         export const MESSAGE_FIELDS: string[] = {};\n\n\
+         /** The tables of the program that a transaction can write in, with its own fields. */\n\
+         export const WRITABLE = {};\n\n\
          export const TABLES = {};\n",
         serde_json::to_string(&crm_kernel::culture::Culture::ALL).unwrap(),
         serde_json::to_string_pretty(&permissions).unwrap(),
+        serde_json::to_string(&crm_kernel::events::MESSAGE_FIELDS).unwrap(),
+        serde_json::to_string_pretty(&writable).unwrap(),
         serde_json::to_string_pretty(&tables).unwrap(),
     );
     let path = PathBuf::from(std::env::var("TS_RS_EXPORT_DIR").unwrap());

@@ -4,6 +4,13 @@
   container-type: inline-size;
   min-width: 0;
 }
+/* Nothing to show for this record: no hole. */
+.arranged [class*="size-"]:empty {
+  display: none;
+}
+.section-name {
+  margin-bottom: 14px;
+}
 .arranged > .top {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -216,20 +223,20 @@
     justify-content: flex-start;
   }
 }
-/* Each line becomes a block. */
+/* Each line becomes a block, unless the columns are being arranged. */
 @container (max-width: 400px) {
-  .widget-table thead {
+  table.widget-table:not(.arranging) thead {
     display: none;
   }
-  .widget-table tr {
+  table.widget-table:not(.arranging) tr {
     display: grid;
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
   }
-  .widget-table tr:last-child {
+  table.widget-table:not(.arranging) tr:last-child {
     border-bottom: 0;
   }
-  .widget-table tr > * {
+  table.widget-table:not(.arranging) tr > * {
     padding: 0;
     border: 0;
   }
@@ -255,4 +262,16 @@
   gap: 6px;
   max-width: 320px;
   text-align: right;
+}
+
+.page-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+a.page-link:hover {
+  background: var(--blue-soft);
 }

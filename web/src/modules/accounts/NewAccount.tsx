@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ExtendedAccount } from "../../api/types/ExtendedAccount.ts";
@@ -22,10 +22,15 @@ import { useSchemas } from "../schemas/queries.ts";
 import { valuesOf } from "../schemas/values.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { ArchivedTwins, askedOf, CopiedNote, type Copied } from "../records/ArchivedTwins.tsx";
 import { labelOf } from "../records/kind.ts";
 import { useOwnerOptions } from "../records/owner.tsx";
-import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
+import { type New, WithNew } from "../records/actions.tsx";
+import { RecordLockNote } from "../records/lock.tsx";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import { SpecializationParts, useNewSpecializations } from "../records/specializations.tsx";
+import { AddingNote } from "../workflows/AddingNote.tsx";
+import { useAdding } from "../workflows/adding.ts";
 import { CountrySelect } from "./CountrySelect.tsx";
 import { ACCOUNTS, statusOptions } from "./kind.ts";
 import { useIndustries } from "./industries.ts";
@@ -48,7 +53,11 @@ export function NewAccount() {
       </div>
       {schemas.data ? (
         <WithPresets target={ACCOUNTS.name}>
-          {(presets) => <Form schemas={schemas.data} presets={presets} />}
+          {(presets) => (
+            <WithNew kind={ACCOUNTS}>
+              {(made) => <Form schemas={schemas.data} presets={presets} made={made} />}
+            </WithNew>
+          )}
         </WithPresets>
       ) : schemas.error ? (
         <LoadFailure error={schemas.error} retry={() => void schemas.refetch()} />
@@ -62,34 +71,66 @@ export function NewAccount() {
 /** Not asked for, unless a preset fills them. */
 const OTHERS = ["website", "registration_number", "vat_number"] as const;
 
-function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: AvailablePreset[] }) {
-  const { tenant, user, api, path } = useTenant();
+function Form({
+  schemas,
+  presets,
+  made: { create: action, usual },
+}: {
+  schemas: ExtendedSchema[];
+  presets: AvailablePreset[];
+  made: New;
+}) {
+  const { tenant, user, perform, path } = useTenant();
   const start = useStart({
     target: ACCOUNTS.name,
     schemas,
     presets,
     usual: {
-      name: "",
-      status: "prospect",
-      industry: "",
-      website: "",
-      country: tenant.country,
-      registration_number: "",
-      vat_number: "",
+      name: usual("name"),
+      status: usual("status"),
+      industry: usual("industry"),
+      website: usual("website"),
+      country: usual("country"),
+      registration_number: usual("registration_number"),
+      vat_number: usual("vat_number"),
     },
   });
   const { draft, set, asked } = start;
-  const [owner, setOwner] = useState(user.id);
+  const [owner, setOwner] = useState(usual("assigned_user_id"));
   const industries = useIndustries().data ?? [];
   const owners = useOwnerOptions(ACCOUNTS, user.id);
-  const unsaved = useUnsavedChanges(start.typed);
+  const [copied, setCopied] = useState<Copied | null>(null);
+  const parent = (copied?.copy.values["parent_id"] as string | undefined) ?? null;
+  const input: AccountInput = {
+    name: draft.name,
+    status: draft.status as Status,
+    assigned_user_id: owner || null,
+    country: draft.country || null,
+    registration_number: draft.registration_number || null,
+    vat_number: draft.vat_number || null,
+    website: draft.website || null,
+    industry: draft.industry || null,
+    parent_id: parent,
+    extended: valuesOf(start.asked, start.extended, schemas),
+    specializations: {},
+  };
+  const specialized = useNewSpecializations({ kind: ACCOUNTS, schemas, record: input });
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(start.typed || specialized.typed, form);
+  const adding = useAdding(ACCOUNTS.one, action);
+  const leave = ({ id }: { id: string }) =>
+    unsaved.leave(adding.back ?? path(`comptes/${id}`), { replace: true });
   const create = useAccountChange(
-    (input: AccountInput) => api<ExtendedAccount>("POST", "/accounts", input),
-    (account) => unsaved.leave(path(`comptes/${account.id}`), { replace: true }),
+    (asked: string) =>
+      adding.create(async () => {
+        const sent = await specialized.sent(input);
+        return perform<ExtendedAccount>(action, "POST", `/accounts${asked}`, sent);
+      }),
+    leave,
     unsaved.release,
   );
-  const form = useFocusOnRefusal(create.error);
-  const locked = useRecordLock(ACCOUNTS);
+  useFocusOnRefusal(create.error, form);
+  const locked = action.off !== null;
   const { labels } = ACCOUNTS;
   return (
     <form
@@ -98,21 +139,12 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending || locked) return;
-        create.mutate({
-          name: draft.name,
-          status: draft.status as Status,
-          assigned_user_id: owner || null,
-          country: draft.country || null,
-          registration_number: draft.registration_number || null,
-          vat_number: draft.vat_number || null,
-          website: draft.website || null,
-          industry: draft.industry || null,
-          parent_id: null,
-          extended: valuesOf(asked, start.extended, schemas),
-        });
+        create.mutate(askedOf(copied));
       }}
     >
       {locked && <RecordLockNote what={t.accounts.toCreate} />}
+      <AddingNote adding={adding} />
+      <CopiedNote copied={copied} along={parent ? [labels.parent_id] : []} />
       {start.choice}
       <TextInput
         label={labels.name}
@@ -173,14 +205,37 @@ function Form({ schemas, presets }: { schemas: ExtendedSchema[]; presets: Availa
         path="extended"
         help={t.accounts.askedForEach(tenant.name)}
       />
+      <SpecializationParts of={specialized} refused={create.error} />
       <p className="muted">{t.accounts.restLater}</p>
-      <Refusal kind={ACCOUNTS} error={create.error} fields={asked} record={draft} />
+      <Refusal
+        kind={ACCOUNTS}
+        error={create.error}
+        fields={asked}
+        record={draft}
+        specializations={specialized.all}
+      />
       <div className="row">
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.accounts.create}
         </Button>
-        <LinkButton to={path("comptes")}>{t.common.cancel}</LinkButton>
+        <LinkButton to={adding.back ?? path("comptes")}>{t.common.cancel}</LinkButton>
       </div>
+      <ArchivedTwins
+        kind={ACCOUNTS}
+        error={create.error}
+        onCreate={() => create.mutate("")}
+        onCopy={(copied) => {
+          start.complete({ fields: copied.copy.values, extended: copied.copy.extended });
+          specialized.complete(copied.copy);
+          setCopied(copied);
+        }}
+        restored={adding.create}
+        onRestored={(account) => {
+          unsaved.release();
+          leave(account);
+        }}
+        onClose={create.reset}
+      />
       {unsaved.dialog}
     </form>
   );

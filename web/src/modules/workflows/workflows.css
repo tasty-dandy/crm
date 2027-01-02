@@ -1,0 +1,494 @@
+/* The steps from top to bottom, each with what can happen there. */
+.workflow-diagram {
+  display: grid;
+  gap: 12px;
+}
+.workflow-diagram button {
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.workflow-start {
+  display: inline-grid;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 44px;
+  align-items: center;
+  padding: 8px 18px;
+  border: 2px solid transparent;
+  border-radius: 22px;
+  background: var(--blue-soft);
+}
+.workflow-diagram .workflow-start {
+  color: var(--blue);
+  font-weight: 600;
+}
+.workflow-card {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fff;
+}
+.workflow-step {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: none;
+}
+.workflow-step:hover,
+.workflow-events button:hover {
+  background: var(--blue-soft);
+}
+.workflow-card > p,
+.workflow-events p {
+  margin: 0;
+  padding: 2px 12px 6px;
+}
+.workflow-diagram [aria-pressed="true"] {
+  border-color: var(--blue);
+}
+/* What happens, when, and where it leads: the next cases leave the first column empty. */
+.workflow-events {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-events button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 4px 16px;
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: none;
+}
+.workflow-leads,
+.workflow-lead {
+  display: grid;
+  gap: 4px 16px;
+}
+.workflow-lead {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+@media (max-width: 800px) {
+  .workflow-events button {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Where a record is. */
+.workflow-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.workflow-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 6px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: #e6e9f1;
+  color: #4a5369;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.workflow-pill[aria-current] {
+  background: var(--blue);
+  color: #fff;
+}
+button.workflow-pill {
+  background: var(--blue-soft);
+  color: var(--blue);
+  cursor: pointer;
+}
+button.workflow-pill[aria-pressed="true"] {
+  outline: 2px solid var(--blue);
+}
+.workflow-past {
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+/* What a record that moves to another version leaves. */
+.workflow-current {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.workflow-current dt {
+  color: var(--muted);
+}
+.workflow-current dd {
+  margin: 0;
+  font-weight: 600;
+}
+.workflow-versions tbody th {
+  white-space: nowrap;
+}
+.workflow-versions .link {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.workflow-followers {
+  display: grid;
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.workflow-followers li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+/* The records that a step waits for. */
+.workflow-records ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow-records li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.workflow-records .is-met {
+  color: var(--green);
+  font-weight: 600;
+}
+.workflow-records .is-missing {
+  color: var(--orange);
+  font-weight: 600;
+}
+.workflow-ready,
+.workflow-missing {
+  display: grid;
+  gap: 2px;
+  font-weight: 600;
+}
+.workflow-ready {
+  color: var(--green);
+}
+.workflow-missing {
+  color: var(--orange);
+}
+
+/* What a step does, under its name. */
+.workflow-does {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  font-size: 0.9em;
+}
+/* What a step is still to do by itself, in order. */
+.workflow-planned {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A field of an action: its name, where its value comes from, then this value. */
+.workflow-fill {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.workflow-days {
+  display: grid;
+  grid-template-columns: minmax(70px, 1fr) 2fr;
+  gap: 12px;
+}
+.workflow-team {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.workflow-turns {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+/* A text, and the people of a team, need all the width. */
+.workflow-fill.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+.workflow-case {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+/* A text with holes: words and informations on the same lines. */
+.composer-label {
+  font-weight: 600;
+}
+.composer {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 2px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: #fff;
+  cursor: text;
+}
+.composer.refused {
+  border-color: #b3261e;
+}
+.composer:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+.composer-part {
+  display: contents;
+}
+.composer textarea {
+  field-sizing: content;
+  width: auto;
+  min-width: 6px;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 3px 1px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  resize: none;
+  overflow: hidden;
+}
+.composer textarea:focus {
+  outline: none;
+}
+.composer-part:last-child textarea {
+  flex: 1 1 auto;
+}
+.composer-hole {
+  max-width: 100%;
+  min-height: 30px;
+  padding: 2px 12px;
+  border: 2px solid transparent;
+  border-radius: 15px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.composer-hole[aria-pressed="true"] {
+  border-color: var(--blue);
+}
+.composer-hole.refused {
+  border-color: #b3261e;
+  color: #b3261e;
+}
+.composer-settings,
+.composer-insert {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.composer-settings > legend,
+.workflow-case > legend {
+  margin: 0;
+  padding: 0 6px;
+  font-weight: 600;
+}
+.composer-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.composer-example {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--page);
+}
+.composer-result {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.composer-unknown {
+  padding: 0 8px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.workflow-origin {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.workflow-origin > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* Beside the field, under its label, even when a sentence follows it. */
+.workflow-origin > .button {
+  margin-top: 28px;
+}
+
+/* Read aloud when it fills in: until then, it takes no place among the cards. */
+.workflow-calls:empty {
+  position: absolute;
+}
+
+/* What the automations did on a record. */
+.automation-run summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.automation-run summary::before {
+  content: "›";
+  width: 1ch;
+  color: var(--muted);
+}
+.automation-run[open] summary::before {
+  rotate: 90deg;
+}
+.automation-run + .automation-run {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.run-state {
+  justify-self: start;
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  font-size: 13px;
+  font-weight: 600;
+}
+.run-state.done,
+.run-state.succeeded {
+  background: #ddf3e5;
+  color: #145c32;
+}
+.run-state.failed {
+  background: #fde2e0;
+  color: #8a1c13;
+}
+.run-state.stopped {
+  background: #eceff6;
+  color: #3b4359;
+}
+.run-passages {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.run-passages li {
+  display: grid;
+  grid-template-columns: 11em minmax(8em, 1fr) 7em minmax(8em, 1.4fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.run-passages time {
+  color: var(--muted);
+}
+.automation-run {
+  container-type: inline-size;
+}
+@container (max-width: 620px) {
+  .run-passages li {
+    grid-template-columns: 1fr auto;
+  }
+  .run-passages time,
+  .run-passages li > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The head of the column says it already to those who see it. */
+.workflow-settling td label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The passages of a record, each as wide as it lasted. */
+.workflow-stays {
+  display: flex;
+  gap: 2px;
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.workflow-stays > span {
+  flex: 0 1 0;
+  min-width: 4px;
+}
+.workflow-times {
+  width: 100%;
+  border-collapse: collapse;
+}
+.workflow-times th,
+.workflow-times td {
+  padding: 6px 8px 6px 0;
+  text-align: left;
+  vertical-align: baseline;
+}
+.workflow-times tbody tr {
+  border-top: 1px solid var(--line);
+}
+.workflow-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}

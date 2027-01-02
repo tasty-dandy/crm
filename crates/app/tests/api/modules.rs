@@ -88,10 +88,8 @@ async fn a_role_makes_modules_and_nothing_more(pool: PgPool) {
     );
     assert_eq!(shown["changes_settings"], true);
 
-    // Without a batch, nothing is made.
+    // Nobody has to start before, and they can say it.
     let opportunities = module("opportunities", "Opportunités", &[]);
-    let answer = hugo.send("POST", MODULES, opportunities.clone()).await;
-    assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
     assert_eq!(hugo.ok("GET", BATCH, Value::Null).await, Value::Null);
     open(&hugo).await;
     assert_eq!(locks(&hugo).await, (json!(false), json!(true)));
@@ -135,13 +133,13 @@ async fn a_role_makes_modules_and_nothing_more(pool: PgPool) {
     forbidden(&hugo).await;
     let made = hugo.ok("POST", CLOSE, json!({ "name": "Modules" })).await;
     assert!(made["number"].is_number());
-    assert_eq!(locks(&hugo).await, (json!(true), json!(false)));
+    assert_eq!(locks(&hugo).await, (json!(false), json!(false)));
     forbidden(&hugo).await;
 
     // One where nothing changed is given up without any harm.
     open(&hugo).await;
     hugo.ok("DELETE", BATCH, Value::Null).await;
-    assert_eq!(locks(&hugo).await, (json!(true), json!(false)));
+    assert_eq!(locks(&hugo).await, (json!(false), json!(false)));
 
     // The right is of no use in the production, even with the same role.
     let profile = profile_of_hugo(claire).await;
@@ -275,6 +273,33 @@ async fn names_keys_and_needs_are_checked(pool: PgPool) {
         let way: Vec<_> = way.iter().map(|name| name["fr"].clone()).collect();
         assert_eq!(way, expected);
     }
+
+    // Its grid tells the same before anyone tries.
+    let form = format!("{}/form", path("quotes"));
+    let form = recette.ok("GET", &form, Value::Null).await;
+    assert_eq!(form["action"]["key"], "update");
+    assert_eq!(form["action"]["off"], Value::Null);
+    let parameters = form["parameters"].as_array().unwrap().iter();
+    let needs: Vec<_> = parameters.filter(|one| one["group"] == "needs").collect();
+    let keys: Vec<_> = needs
+        .iter()
+        .map(|one| one["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["needs.base", "needs.orders", "needs.invoices"]);
+    assert_eq!(needs[0]["off"], Value::Null);
+    assert!(needs[0]["detail"].to_string().contains("Comptes"));
+    assert_eq!(needs[2]["off"]["reason"], "module_circle");
+    let way = needs[2]["off"]["path"].as_array().unwrap().iter();
+    let way: Vec<_> = way.map(|name| name["fr"].as_str().unwrap()).collect();
+    assert_eq!(way, ["Factures", "Commandes", "Devis"]);
+    // A new one is in no circle.
+    let new = recette
+        .ok("GET", "/schemas/new-module/form", Value::Null)
+        .await;
+    assert_eq!(new["action"]["key"], "add_module");
+    let parameters = new["parameters"].as_array().unwrap().iter();
+    assert!(parameters.clone().all(|one| one["off"].is_null()));
+    assert!(parameters.clone().any(|one| one["key"] == "needs.quotes"));
 
     // The rest can change, and a module can need nothing any more.
     let input = json!({ "labels": { "fr": "Devis clients", "en": "Quotes" }, "needs": [],

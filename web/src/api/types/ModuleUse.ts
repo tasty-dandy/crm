@@ -4,4 +4,4 @@ import type { Labels } from "./Labels";
 /**
  * What a module has that leads to another one.
  */
-export type ModuleUse = { "field": Labels } | { "table": Labels } | { "page": Labels } | { "widget": Labels } | { "form": Labels } | { "fill": Labels } | { "guard": Labels } | { "screen": Labels };
+export type ModuleUse = { "field": Labels } | { "table": Labels } | { "page": Labels } | { "widget": Labels } | { "form": Labels } | { "fill": Labels } | { "service": Labels } | { "guard": Labels } | { "workflow": Labels } | { "automation": Labels } | { "date_rule": Labels } | { "public_form": Labels } | { "transaction": Labels } | { "screen": Labels } | { "duplicate_rule": Labels };

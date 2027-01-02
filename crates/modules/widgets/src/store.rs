@@ -2,24 +2,35 @@ use std::collections::HashMap;
 
 use crm_guards::{Catalogue, GUARD};
 use crm_kernel::culture;
+use crm_kernel::measures;
 use crm_kernel::structure::MODULE;
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Context, Error, Result, TenantTx, events};
+use crm_kernel::{Context, Error, Result, SettingsState, TenantTx, events};
+use crm_schemas::{SENT, block_of};
+use serde_json::Value;
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::component::Component;
 use crate::forms::{self, FORM};
-use crate::model::{Definition, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput};
+use crate::model::{
+    Definition, LastChange, Plug, Steps, Widget, WidgetChange, WidgetDetail, WidgetInput,
+};
 use crate::offer::{self, Offer};
-use crate::{Reason, WIDGET, check, layout, objects, pages, reach};
+use crate::{Reason, WIDGET, button, check, layout, objects, pages, reach, widget_building};
 
 const COLUMNS: &str = "id, key, labels, component, object, definition,
      md5(concat_ws(' ', labels, component, object, definition)) AS version";
 
-/// Not those of what is archived, nor those with one of its forms.
-const SHOWN: &str = "NOT schemas.is_archived(object) AND NOT schemas.is_archived(component)";
+/// Not those of what is archived, nor those with one of its forms,
+/// or that send one of its events.
+const SHOWN: &str = "NOT schemas.is_archived(object) AND NOT schemas.is_archived(component)
+     AND NOT coalesce(schemas.is_archived(definition #>> '{button,event}'), false)";
+
+/// When those that are not [`SHOWN`] went away.
+pub const HIDDEN_AT: &str = "coalesce(schemas.archived_at(object), schemas.archived_at(component),
+     schemas.archived_at(definition #>> '{button,event}'))";
 
 pub async fn all(tx: &mut TenantTx) -> Result<Vec<Widget>> {
     Ok(sqlx::query_as(AssertSqlSafe(format!(
@@ -63,11 +74,25 @@ pub async fn details(
     let layouts = layout::all(tx).await?;
     let mut screens = tx.screens().await?.to_vec();
     screens.retain(|screen| screen.page.is_none_or(|page| pages::is_known(ctx, page)));
-    let detail = |widget: Widget| WidgetDetail {
-        used_by: layout::with_widget(&layouts, &screens, &widget.key),
-        widget,
-    };
-    Ok(widgets.into_iter().map(detail).collect())
+    // One for each module, whatever the number of its widgets.
+    let mut locks = HashMap::new();
+    let mut all = Vec::with_capacity(widgets.len());
+    for widget in widgets {
+        let module = block_of(&widget.object);
+        if !locks.contains_key(module) {
+            let lock = crm_schemas::lock_of(tx, module).await?;
+            locks.insert(module.to_owned(), lock);
+        }
+        let used_by = layout::with_widget(&layouts, &screens, &widget.key);
+        let shown: Vec<_> = used_by.iter().map(|page| page.labels.clone()).collect();
+        let actions = widget_building::told(locks[module].as_ref(), &shown);
+        all.push(WidgetDetail {
+            widget,
+            used_by,
+            actions,
+        });
+    }
+    Ok(all)
 }
 
 fn setting(key: &str) -> Setting<'_> {
@@ -107,14 +132,50 @@ pub async fn check_definition(
 ) -> Result<Definition> {
     let language = culture::reference(tx).await?.language();
     let component = check::find(components, component)?;
-    reach::check(tx, object, &component.key).await?;
+    reach::check(tx, object, &component.key, definition.event()).await?;
     let catalogue = Catalogue::load(tx).await?;
     let record = catalogue.record(object);
     record.map_err(|reason| Error::invalid(reason).on("object"))?;
     let offers = offer::of(&catalogue, object);
-    check::definition(component, &offers, &mut definition, language)?;
+    check::definition(component, object, &offers, &mut definition, language)?;
+    if let Some(button) = &mut definition.button {
+        let checked = button::check(tx, &catalogue, object, button, language).await;
+        checked.map_err(|error| error.within("definition.button"))?;
+    }
     crm_guards::check_all(tx, object, &guards(&definition)).await?;
     Ok(definition)
+}
+
+/// Settings that were kept before the right to press a button was that of its event.
+pub fn upgrade(state: &mut SettingsState) {
+    let mut given: HashMap<String, Vec<Value>> = HashMap::new();
+    for widget in state.get_mut("widgets.widgets").into_iter().flatten() {
+        let Some(button) = widget["definition"]["button"].as_object_mut() else {
+            continue;
+        };
+        let roles = button.remove("roles");
+        let event = button.get("event").and_then(Value::as_str);
+        if let (Some(Value::Array(roles)), Some(event)) = (roles, event) {
+            let key = event.rsplit(':').next().unwrap_or_default().to_owned();
+            given.entry(key).or_default().extend(roles);
+        }
+    }
+    for event in state.get_mut("schemas.events").into_iter().flatten() {
+        let roles = event["key"].as_str().and_then(|key| given.remove(key));
+        if let (Some(mut roles), Some(event)) = (roles, event.as_object_mut()) {
+            roles.extend(
+                event
+                    .get("roles")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .cloned(),
+            );
+            roles.sort_by_key(ToString::to_string);
+            roles.dedup();
+            event.insert("roles".to_owned(), Value::Array(roles));
+        }
+    }
 }
 
 /// The guards that a widget has, with where they are.
@@ -122,6 +183,9 @@ pub fn guards(definition: &Definition) -> Vec<(String, &str)> {
     let mut guards = Vec::new();
     if let Some(key) = &definition.guard {
         guards.push(("definition.guard".to_owned(), key.as_str()));
+    }
+    if let Some(key) = definition.button.as_ref().and_then(|b| b.guard.as_deref()) {
+        guards.push(("definition.button.guard".to_owned(), key));
     }
     if let Some(Steps::Guards { steps, .. }) = &definition.steps {
         guards.extend(steps.iter().enumerate().map(|(i, step)| {
@@ -234,10 +298,18 @@ async fn check_version(tx: &mut TenantTx, id: Uuid, version: &str) -> Result<()>
     Err(Error::conflict(Reason::WidgetChanged { key: now.key, by }))
 }
 
+/// When a setting was changed last, and by whom.
+pub async fn last_change(tx: &mut TenantTx, id: Uuid) -> Result<Option<LastChange>> {
+    let last = events::history(tx, id, None, 1).await?;
+    Ok(last.into_iter().next().map(|event| LastChange {
+        at: event.occurred_at,
+        by: event.actor_name,
+    }))
+}
+
 /// Name of the person who changed a setting last.
 pub async fn author(tx: &mut TenantTx, id: Uuid) -> Result<Option<String>> {
-    let last = events::history(tx, id, None, 1).await?;
-    Ok(last.into_iter().next().and_then(|event| event.actor_name))
+    Ok(last_change(tx, id).await?.and_then(|last| last.by))
 }
 
 /// The screens that have it change too: they are checked again. Its key stays.
@@ -302,10 +374,12 @@ pub async fn put_back(tx: &mut TenantTx, widget: Widget) -> Result<()> {
 /// Kind of a property among the settings that others use.
 pub const PROPERTY: &str = "schema.field";
 
-/// The widgets that rely on a property, on a guard, on a form, or on what a module
-/// needs.
+/// The widgets that rely on a property, on a guard, on a form, on an event, or on
+/// what a module needs.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if !matches!(setting.kind, PROPERTY | GUARD | FORM | MODULE) {
+    if !matches!(setting.kind, PROPERTY | GUARD | FORM | SENT | MODULE)
+        && !measures::come_from(setting.kind)
+    {
         return Ok(Vec::new());
     }
     let widgets = all(tx).await?;
@@ -321,11 +395,21 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
     }
     let relies = |widget: &&Widget| {
         let definition = &widget.definition.0;
+        if measures::come_from(setting.kind) {
+            return information(definition).any(|key| measures::relies_on(key, None, setting));
+        }
         if setting.kind == FORM {
             return widget.component == form;
         }
         if setting.kind == MODULE {
-            return reach::relies(&widget.object, &widget.component, setting);
+            let event = definition.event();
+            return reach::relies(&widget.object, &widget.component, event, setting);
+        }
+        let button = definition.button.as_ref();
+        if button.is_some_and(|b| {
+            b.sends(setting) || b.has_property(&catalogue, &widget.object, setting)
+        }) {
+            return true;
         }
         if setting.kind == GUARD {
             return guards(definition)
@@ -334,10 +418,11 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         }
         information(definition).any(|key| {
             let offer = offer::find(&offers[widget.object.as_str()], key).ok();
-            let property = offer.and_then(|offer| offer.property.as_ref());
-            property.is_some_and(|property| {
-                property.target == setting.within && property.key == setting.key
-            })
+            let properties = offer.map(|offer| offer.property.iter().chain(&offer.ticked));
+            properties
+                .into_iter()
+                .flatten()
+                .any(|property| property.target == setting.within && property.key == setting.key)
         })
     };
     let usage = |widget: &Widget| Usage {

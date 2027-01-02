@@ -1,16 +1,19 @@
 import { beforeAll, expect, test } from "vitest";
 import type { Names as Words } from "../../api/types/Names.ts";
 import type { Section } from "../../api/types/Section.ts";
+import type { WidgetButton } from "../../api/types/WidgetButton.ts";
 import type { WidgetComponent } from "../../api/types/WidgetComponent.ts";
 import type { WidgetDetail } from "../../api/types/WidgetDetail.ts";
 import type { WidgetInformation } from "../../api/types/WidgetInformation.ts";
 import { load } from "../../i18n/index.ts";
 import {
+  emptied,
   problemsOf,
   reshaped,
   same,
   type Settings,
   settingsOf,
+  shapeOf,
   waysFor,
   withGuard,
 } from "./definition.ts";
@@ -19,6 +22,7 @@ import type { Node } from "./tree/paths.ts";
 
 beforeAll(() => load("fr-FR", "fr-FR"));
 
+const LOOK = "as_is" as const;
 const words = (fr: string): Words => ({ fr, en: fr, es: fr, de: fr, it: fr });
 
 const information = (key: string, kind: WidgetInformation["kind"]): WidgetInformation => ({
@@ -102,6 +106,17 @@ test("another form keeps what the places have in common", () => {
   expect(reshaped(one, NUMBER, KNOWN, false)).toEqual(one);
   // There is no single number to show for several records.
   expect(reshaped(one, NUMBER, KNOWN, true)).toEqual({ places: {} });
+});
+
+test("the button that makes a record stays with what shows several of the company", () => {
+  const adds = { labels: { fr: "Nouveau ticket" } };
+  expect(reshaped({ adds }, { ...LIST, key: "table" }, KNOWN, true).adds).toEqual(adds);
+  expect(reshaped({ adds }, NUMBER, KNOWN, true).adds).toBeUndefined();
+  // Its text is about these records.
+  expect(emptied({ adds })).toEqual({});
+  const mute = { ...PLACED, definition: { ...PLACED.definition, adds: { labels: {} } } };
+  expect(problemsOf(mute, LIST, "fr")).toEqual({ "definition.adds.labels.fr": "text" });
+  expect(same(mute, PLACED)).toBe(false);
 });
 
 test("what is missing is told where it is", () => {
@@ -231,8 +246,106 @@ test("the journal says what the settings are", () => {
   expect(tellLayout(SECTIONS, names)).toBe(
     "Section sans nom [Toute la largeur, Depuis le haut] (Contacts [Petit])",
   );
-  const sections = [{ ...SECTIONS[0]!, name: "Chiffres clés" }];
+  const sections = [{ ...SECTIONS[0]!, labels: { fr: "Chiffres clés" } }];
   expect(tellLayout({ sections, removed: ["owner"] }, names)).toBe(
     "Chiffres clés [Toute la largeur, Depuis le haut] (Contacts [Petit]) ; Retirés : Responsable",
   );
+  // What was told before the names had a language.
+  const former = [{ ...SECTIONS[0]!, name: "Chiffres" }];
+  expect(tellLayout(former, names)).toBe(
+    "Chiffres [Toute la largeur, Depuis le haut] (Contacts [Petit])",
+  );
+  const listed = [
+    { ...SECTIONS[0]!, content: [{ type: "list" as const, key: "list", object: "m_sales:deal" }] },
+  ];
+  const deals = { object: "m_sales:deal", names: { fr: "Opportunités" } };
+  expect(tellLayout(listed, { ...(names as object), objects: [deals] } as never)).toBe(
+    "Section sans nom [Toute la largeur, Depuis le haut] (La liste « Opportunités »)",
+  );
+});
+
+const BUTTON: WidgetComponent = { ...LIST, key: "button", reading: "button", places: [], opens: false };
+
+test("a button only keeps what it sends", () => {
+  const made = reshaped(
+    { places: { title: [{ type: "information", key: "name" }] }, guard: "big" },
+    BUTTON,
+    KNOWN,
+    false,
+  );
+  expect(made).toEqual({ button: { event: "" } });
+  const settings: Settings = { ...settingsOf(PEOPLE), labels: { fr: "Demander" }, definition: made };
+  expect(problemsOf(settings, BUTTON, "fr")).toEqual({ "definition.button.event": "event" });
+});
+
+test("a button that waits for a guard says why", () => {
+  const settings: Settings = {
+    ...settingsOf(PEOPLE),
+    labels: { fr: "Demander" },
+    definition: { button: { event: "m_x.event:asked" } },
+  };
+  const guarded = withGuard(settings, { type: "button" }, "ready");
+  expect(guarded.definition).toEqual({
+    button: { event: "m_x.event:asked", guard: "ready", otherwise: {} },
+  });
+  expect(problemsOf(guarded, BUTTON, "fr")).toEqual({
+    "definition.button.otherwise.fr": "text",
+  });
+  expect(withGuard(guarded, { type: "button" }, null)).toEqual(settings);
+});
+
+test("on other records, a button keeps all that reads nothing of them", () => {
+  const button: WidgetButton = {
+    event: "m_x.event:asked",
+    guard: "ready",
+    otherwise: { fr: "Il manque une adresse." },
+    confirm: true,
+    question: [{ hole: { source: "record.fields.name", look: LOOK, otherwise: null } }],
+    values: {
+      note: { mode: "ask" },
+      kind: { mode: "constant", value: "new" },
+      day: { mode: "copy", source: "record.extended.day" },
+      title: { mode: "text", text: [{ hole: { source: "record.fields.name", look: LOOK, otherwise: null } }] },
+    },
+  };
+  expect(emptied({ button }).button).toEqual({
+    event: "m_x.event:asked",
+    confirm: true,
+    question: [],
+    values: { note: { mode: "ask" }, kind: { mode: "constant", value: "new" } },
+  });
+});
+
+test("the journal tells what a button sends, and when", () => {
+  const told = tellWidget(
+    {
+      button: {
+        event: "m_x.event:asked",
+        values: { note: { mode: "ask" } },
+        confirm: true,
+      },
+    },
+    { screens: [], widgets: [], objects: [], components: [], guards: [] },
+    { component: BUTTON },
+  );
+  for (const line of [
+    "Évènement : asked",
+    "Champs demandés : note",
+    "Demander « Êtes-vous sûr ? » : ",
+  ]) {
+    expect(told).toContain(line);
+  }
+});
+
+test("typing words changes nothing of what is asked", () => {
+  const typed = (words: string): Settings => ({
+    labels: { fr: words },
+    component: "number",
+    object: "account",
+    definition: { places: { detail: [{ type: "text", labels: { fr: words } }] } },
+  });
+  expect(shapeOf(typed("Clients"))).toEqual(shapeOf(typed("Cl")));
+  const counted = typed("Clients");
+  counted.definition.places = { detail: [{ type: "calculation", calculation: "count" }] };
+  expect(shapeOf(counted)).not.toEqual(shapeOf(typed("Clients")));
 });

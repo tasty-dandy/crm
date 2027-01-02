@@ -4,9 +4,18 @@ import type { GuardRelation } from "./GuardRelation";
 import type { Labels } from "./Labels";
 
 /**
- * A type of record for the screens.
+ * A type of record for the screens, or an event that the tenant made.
  */
 export type GuardRecordType = { object: string, 
+/**
+ * Nothing is there to try the conditions on: they are about what an event says.
+ */
+is_event: boolean, 
+/**
+ * They are about the rows of a linked table, that have no name of their own to choose
+ * one to try them on.
+ */
+is_row: boolean, 
 /**
  * One of them.
  */

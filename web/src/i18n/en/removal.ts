@@ -15,9 +15,6 @@ const removal: Texts["removal"] = {
   on: "On",
   by: "By",
   kept: "Data kept",
-  restore: "Restore",
-  erase: "Delete for good",
-  openFirst: "To restore it, first start changing the settings of this environment.",
   elsewhere: "A module is restored in a test environment, then applied in production.",
   withModule: "The module is archived: restore it first.",
   restoring: (name) => `Restore “${name}”?`,
@@ -41,6 +38,7 @@ const removal: Texts["removal"] = {
   contains: (held) => `Production has ${held}: what should happen?`,
   archiveHelp: "It disappears from the screens. The data stays and can come back.",
   eraseHelp: "The data is erased. A backup is made just before.",
+  neverErased: "Some records have information in it: it is kept. You can only archive it.",
   alreadyArchived:
     "It is already archived. To keep it, restore it in the test environment, or give up this change.",
   comesBack: (held) =>

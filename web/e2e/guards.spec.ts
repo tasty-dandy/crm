@@ -11,6 +11,7 @@ import {
   tab,
   widget,
 } from "./screens.ts";
+import { opened } from "./families.ts";
 
 const add = (page: Page | Locator, name: string) =>
   page.getByRole("button", { name, exact: true }).click();
@@ -27,9 +28,9 @@ test("an administrator names conditions, and sees who meets them", async ({ page
 
   // Among the objects.
   await claire.open(page, "objets");
-  await page.getByRole("link", { name: "Guards" }).click();
-  await expect(page.getByRole("heading", { name: "Aucun guard" })).toBeVisible();
-  await page.getByRole("link", { name: "Nouveau guard" }).click();
+  const guards = await opened(page, "Guards");
+  await expect(guards.getByText("Rien pour l'instant")).toBeVisible();
+  await guards.getByRole("link", { name: "Nouveau guard" }).click();
   await nameIt(page, "Client restaurateur");
   await expect(page.getByText("Quand est-il rempli ?")).toBeVisible();
   await expect(page.getByText("Complétez les conditions")).toBeVisible();
@@ -89,7 +90,7 @@ test("an administrator names conditions, and sees who meets them", async ({ page
   await claire.api("POST", `/accounts/industries/${commerce.id}/archive`);
 
   await claire.open(page, "objets/guards");
-  const line = page.getByRole("listitem").filter({ hasText: "Client restaurateur" });
+  const line = page.locator(".guards-center").getByRole("listitem").filter({ hasText: "Client restaurateur" });
   await expect(line).toContainText(
     "Statut est Client et Secteur est dans Commerce et a au moins un : Contacts",
   );
@@ -308,7 +309,7 @@ test("the others only read the guards", async ({ page, company }) => {
   await marc.open(page, "objets/guards");
   await expect(page.getByText("Lecture seule.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nouveau guard" })).toBeDisabled();
-  await page.getByRole("link", { name: "Nommé" }).click();
+  await page.locator(".guards-center").getByRole("link", { name: "Nommé" }).click();
   await expect(page.getByLabel("Comparaison")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
 });
@@ -365,7 +366,7 @@ test("settings locked: a guard is only read, and still tried", async ({ page, co
   await claire.open(page, "objets/guards");
   await expect(page.getByText("Ils ne se modifient plus en production")).toBeVisible();
   await expect(page.getByRole("button", { name: "Nouveau guard", exact: true })).toBeDisabled();
-  await page.getByRole("link", { name: "Client en activité", exact: true }).click();
+  await page.locator(".guards-center").getByRole("link", { name: "Client en activité", exact: true }).click();
   const grid = page.locator(".pg");
   await expect(grid.getByRole("link", { name: "Voir les environnements", exact: true })).toBeVisible();
   await expect(page.getByLabel("Valeur", { exact: true })).toBeDisabled();
@@ -391,7 +392,7 @@ test("on a phone, the panel is below the conditions", async ({ page, company }) 
   await page.setViewportSize({ width: 390, height: 844 });
   const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
   await claire.open(page, "objets/guards");
-  await page.getByRole("link", { name: "Sans adresse en France", exact: true }).click();
+  await page.locator(".guards-center").getByRole("link", { name: "Sans adresse en France", exact: true }).click();
   const center = page.locator(".guards-center");
   await expect(center.getByLabel("Relation", { exact: true })).toBeVisible();
   expect(await wide()).toBe(390);

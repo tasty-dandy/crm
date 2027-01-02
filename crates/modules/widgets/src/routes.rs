@@ -2,23 +2,30 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
+use crm_filling::copies::{self, SourceView};
 use crm_guards::Catalogue;
 use crm_kernel::culture::Labels;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Context, Db, Error, Permission, Result, TenantTx, settings_since};
-use crm_schemas::{CREATE_MODULES, WRITE};
+use crm_kernel::views;
+use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx, settings_since};
+use crm_schemas::{ActionForm, CREATE_MODULES, WRITE};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::button::Press;
 use crate::component::Component;
-use crate::data::Data;
-use crate::model::{Layout, LayoutInput, WidgetChange, WidgetDetail, WidgetDraft, WidgetInput};
+use crate::data::{Data, Wanted};
+use crate::model::{LayoutInput, LayoutView, Sort, WidgetChange, WidgetDetail, WidgetInput};
 use crate::offer::ObjectView;
 use crate::page::Page;
 use crate::pages::{PageInput, PageUpdate, PageView};
-use crate::{delivered, forms, layout, offer, page, pages, store};
+use crate::{delivered, forms, layout, offer, page, page_building, pages, store, widget_building};
+
+/// Lines read at once.
+const MOST_LINES: i64 = 200;
 
 pub fn routes(components: &'static [Component]) -> Router<Db> {
     Router::new()
@@ -26,7 +33,9 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
         .route("/components", get(all_components))
         .nest("/forms", forms::routes())
         .route("/objects", get(objects))
+        .route("/sources", get(sources))
         .route("/preview", get(try_one))
+        .route("/form", get(widget_form))
         .route("/screens", get(screens))
         .route(
             "/screens/{screen}/layout",
@@ -34,8 +43,12 @@ pub fn routes(components: &'static [Component]) -> Router<Db> {
         )
         .route("/screens/{screen}/page", get(read_page))
         .route("/screens/{screen}/data/{key}", get(read_data))
+        .route("/screens/{screen}/press/{key}", post(press))
         .route("/screens/{screen}/preview", get(preview))
         .route("/pages", get(all_pages))
+        // Not below the pages: a module can have any key.
+        .route("/new-page/{module}/form", get(new_page_form))
+        .route("/pages/{module}/{key}/form", get(page_form))
         .route("/pages/{module}", post(create_page))
         .route(
             "/pages/{module}/{key}",
@@ -92,7 +105,11 @@ fn check_right(ctx: &Context, object: &str) -> Result<()> {
 }
 
 /// The same for all those that are saved with a screen.
-async fn check_rights(tx: &mut TenantTx, ctx: &Context, changes: &[WidgetChange]) -> Result<()> {
+pub async fn check_rights(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    changes: &[WidgetChange],
+) -> Result<()> {
     for change in changes {
         let widget = match change {
             WidgetChange::New { widget } => widget,
@@ -194,7 +211,32 @@ async fn take_back(
 async fn objects(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ObjectView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let catalogue = Catalogue::load(&mut tx).await?;
-    Ok(Json(offer::views(&catalogue, &ctx)))
+    Ok(Json(offer::views(&mut tx, &catalogue).await?))
+}
+
+#[derive(Deserialize)]
+struct Given {
+    /// Type of the records of a button.
+    object: String,
+    /// The event that it sends.
+    event: String,
+}
+
+/// What a button can copy in the fields of its event.
+async fn sources(
+    State(db): State<Db>,
+    ctx: Context,
+    Query(Given { object, event }): Query<Given>,
+) -> Result<Json<Vec<SourceView>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let catalogue = Catalogue::load(&mut tx).await?;
+    let record = catalogue.record(&object).map_err(|_| Error::NotFound)?;
+    ctx.require(crm_guards::read(record))?;
+    let key = crm_schemas::event_in(&event).ok_or(Error::NotFound)?;
+    let event = crm_schemas::event_with_fields(&mut tx, key).await?;
+    let (_, fields) = event.ok_or(Error::NotFound)?;
+    let fields: Vec<_> = fields.active_fields().collect();
+    Ok(Json(copies::all(&catalogue, record, &fields)))
 }
 
 /// A screen that can be arranged.
@@ -217,6 +259,8 @@ struct ScreenView {
 struct SuppliedView {
     key: &'static str,
     names: Labels,
+    /// Full name of the table whose properties it shows, when they can be chosen.
+    fields: Option<&'static str>,
 }
 
 async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenView>>> {
@@ -238,6 +282,7 @@ async fn screens(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<ScreenVi
             .map(|one| SuppliedView {
                 key: one.key,
                 names: one.names.into(),
+                fields: one.fields,
             })
             .collect(),
     };
@@ -248,14 +293,15 @@ async fn read_layout(
     State(db): State<Db>,
     ctx: Context,
     Path(screen): Path<String>,
-) -> Result<Json<Layout>> {
+) -> Result<Json<LayoutView>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
     if let Some(page) = screen.page.filter(|page| !pages::is_known(&ctx, page)) {
         ctx.require(page.read)?;
     }
-    Ok(Json(layout::get(&mut tx, screen).await?))
+    let layout = layout::get(&mut tx, screen).await?;
+    Ok(Json(layout::view(&mut tx, screen, layout).await?))
 }
 
 /// A page of the tenant is saved whole, with who sees it: see [`update_page`].
@@ -273,13 +319,14 @@ async fn save_layout(
     ctx: Context,
     Path(screen): Path<String>,
     Json(input): Json<LayoutInput>,
-) -> Result<Json<Layout>> {
+) -> Result<Json<LayoutView>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = arranged_here(&screens, &screen)?;
     check_rights(&mut tx, &ctx, &input.widgets).await?;
     let saved = layout::save(&mut tx, &components, screen, input).await?;
+    let saved = layout::view(&mut tx, screen, saved).await?;
     tx.commit().await?;
     Ok(Json(saved))
 }
@@ -328,19 +375,77 @@ async fn read_page(
     Ok(Json(page))
 }
 
+/// Which lines of a widget, and in which order, when it is not as it says.
+#[derive(Deserialize)]
+struct Lines {
+    record: Option<Uuid>,
+    /// Key of the information of a column, after a « - » for the last ones first.
+    sort: Option<String>,
+    limit: Option<i64>,
+    #[serde(default)]
+    offset: i64,
+}
+
+impl Lines {
+    fn wanted(&self) -> Result<Wanted> {
+        let within = |name: &str, number: i64, min: i64, max: i64| {
+            let refused = Error::invalid(Reason::OutOfRange { min, max });
+            let known = (min..=max).contains(&number);
+            known.then_some(()).ok_or_else(|| refused.on(name))
+        };
+        let part = match self.limit {
+            Some(limit) => {
+                within("limit", limit, 1, MOST_LINES)?;
+                within("offset", self.offset, 0, i64::from(i32::MAX))?;
+                let offset = self.offset;
+                Some(views::Page { limit, offset })
+            }
+            None => None,
+        };
+        let sort = self.sort.as_deref().map(Sort::read);
+        Ok(Wanted { part, sort })
+    }
+}
+
 async fn read_data(
     State(db): State<Db>,
     axum::Extension(Components(standard)): Installed,
     ctx: Context,
     Path((screen, key)): Path<(String, String)>,
-    Query(Asked { record, .. }): Query<Asked>,
+    Query(asked): Query<Lines>,
 ) -> Result<Json<Data>> {
+    let (record, wanted) = (asked.record, asked.wanted()?);
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     let components = forms::with_standard(&mut tx, standard).await?;
     let screens = tx.screens().await?;
     let screen = layout::screen(&screens, &screen)?;
-    let data = page::data(&mut tx, &ctx, &components, screen, &key, record).await?;
+    let data = page::data_from(&mut tx, &ctx, &components, screen, &key, record, wanted).await?;
     Ok(Json(data))
+}
+
+#[derive(Deserialize)]
+struct Shown {
+    /// The one of the page.
+    record: Uuid,
+}
+
+/// Whoever sees the record can have the right to do it, even without changing anything:
+/// see [`crm_filling::check_press`].
+async fn press(
+    State(db): State<Db>,
+    axum::Extension(Components(standard)): Installed,
+    ctx: Context,
+    Path((screen, key)): Path<(String, String)>,
+    Query(Shown { record }): Query<Shown>,
+    Json(input): Json<Press>,
+) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
+    let screens = tx.screens().await?;
+    let screen = layout::screen(&screens, &screen)?;
+    page::press(&mut tx, &ctx, &components, screen, &key, record, input).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The pages of the tenant that the person can open. All of them for whoever
@@ -348,6 +453,41 @@ async fn read_data(
 async fn all_pages(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<PageView>>> {
     let mut tx = db.begin(&ctx, Permission::Member).await?;
     Ok(Json(pages::views(&mut tx, &ctx).await?))
+}
+
+#[derive(Deserialize)]
+struct NewKind {
+    #[serde(default)]
+    kind: pages::Kind,
+}
+
+/// What its grid asks.
+async fn new_page_form(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(module): Path<String>,
+    Query(NewKind { kind }): Query<NewKind>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(page_building::new_form(&mut tx, &module, kind).await?))
+}
+
+/// As it is chosen so far.
+#[derive(Deserialize)]
+struct Placed {
+    in_menu: bool,
+    under: Option<String>,
+}
+
+async fn page_form(
+    State(db): State<Db>,
+    ctx: Context,
+    Path((module, key)): Path<(String, String)>,
+    Query(Placed { in_menu, under }): Query<Placed>,
+) -> Result<Json<ActionForm>> {
+    let mut tx = db.begin(&ctx, crm_schemas::WRITE).await?;
+    let form = page_building::page_form(&mut tx, (&module, &key), in_menu, under);
+    Ok(Json(form.await?))
 }
 
 /// Pages are made and changed like the modules that they are in.
@@ -388,6 +528,27 @@ async fn delete_page(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A widget as it is being set. `id`: none for a new one.
+#[derive(Deserialize)]
+struct Setting {
+    id: Option<Uuid>,
+    draft: String,
+}
+
+/// What its grid asks.
+async fn widget_form(
+    State(db): State<Db>,
+    axum::Extension(Components(standard)): Installed,
+    ctx: Context,
+    Query(Setting { id, draft }): Query<Setting>,
+) -> Result<Json<ActionForm>> {
+    let draft = drafted(&draft)?;
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    let components = forms::with_standard(&mut tx, standard).await?;
+    let form = widget_building::screen_form(&mut tx, &components, id, draft);
+    Ok(Json(form.await?))
+}
+
 /// It changes nothing, so what is being set is in the address, in JSON.
 #[derive(Deserialize)]
 struct Drafted {
@@ -395,7 +556,7 @@ struct Drafted {
     draft: String,
 }
 
-fn drafted(draft: &str) -> Result<WidgetDraft> {
+fn drafted<Draft: DeserializeOwned>(draft: &str) -> Result<Draft> {
     serde_json::from_str(draft).map_err(|error| Error::BadRequest {
         status: StatusCode::BAD_REQUEST,
         detail: error.to_string(),

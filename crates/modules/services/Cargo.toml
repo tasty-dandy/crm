@@ -11,14 +11,23 @@ workspace = true
 
 [dependencies]
 crm-kernel.workspace = true
+crm-openapi.workspace = true
 crm-presets.workspace = true
+crm-sandbox.workspace = true
 crm-schemas.workspace = true
+crm-scripts.workspace = true
+crm-transactions.workspace = true
 axum.workspace = true
+base64.workspace = true
+chrono.workspace = true
 hex.workspace = true
+indexmap.workspace = true
 percent-encoding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
 ts-rs.workspace = true
 uuid.workspace = true

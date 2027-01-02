@@ -7,26 +7,55 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crm_scripts::Runner;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use sqlx::{Connection, PgConnection, PgPool, Postgres, Transaction};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use crate::auth::{Rights, Sight};
+use crate::acts::Acts;
+use crate::auth::{Calls, ReportTool};
 use crate::connections::{Door, PER_TENANT, Room, Seat};
-use crate::environments::Settings;
-use crate::events::{self, Listener, Looks};
+use crate::environments::{self, Settings};
+use crate::events::{self, Catalogue, Listener, Looks};
 use crate::module::is_reserved;
-use crate::own::{self, OwnObject};
+use crate::own::{self, OwnObject, OwnPart};
+use crate::people::{self, Anonymised};
 use crate::records::RecordType;
 use crate::screens::ScreenType;
-use crate::structure::Block;
-use crate::{Context, Error, Permission, Reason, RegistryError, Result, SecretKey, migrate};
+use crate::structure::{self, Block};
+use crate::timezone::Located;
+use crate::view_reads::{self, Noted};
+use crate::{
+    Context, Error, Permission, Reason, RegistryError, Result, SecretKey, files, migrate, numbers,
+};
 
 /// An unused connection is closed after this time.
 const IDLE: Duration = Duration::from_secs(10);
-/// Longest wait for a transaction in the database of a tenant.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// Those that run next to this one.
+pub(crate) struct Programs {
+    pub scripts: Arc<Runner>,
+    pub report_tool: Option<ReportTool>,
+}
+
+/// How the databases of tenants are entered.
+#[derive(Clone, Copy)]
+pub(crate) struct Sharing {
+    /// Most connections to one server.
+    pub most: u32,
+    /// Longest wait for a transaction.
+    pub patience: Duration,
+}
+
+impl Default for Sharing {
+    fn default() -> Self {
+        Self {
+            most: 50,
+            patience: Duration::from_secs(5),
+        }
+    }
+}
+
 /// A database that could not be opened is left alone for this time, so that
 /// callers do not all wait for it.
 const REST: Duration = Duration::from_secs(5);
@@ -52,11 +81,14 @@ struct Inner {
     tenants: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<Access>>>>,
     /// By server.
     rooms: Mutex<HashMap<Uuid, Arc<Room>>>,
-    /// Most connections to one server.
-    connections: u32,
+    sharing: Sharing,
+    calls: Calls,
+    noted: Noted,
     looks: Arc<Looks>,
     creations: Semaphore,
-    backups: PathBuf,
+    folders: Folders,
+    scripts: Arc<Runner>,
+    report_tool: Option<ReportTool>,
 }
 
 /// What the installed modules put in the database of each tenant.
@@ -65,6 +97,8 @@ pub(crate) struct Content {
     pub records: Arc<[RecordType]>,
     pub screens: Arc<[ScreenType]>,
     pub listeners: Vec<Arc<dyn Listener>>,
+    pub structure: Arc<structure::View>,
+    pub catalogue: Catalogue,
 }
 
 /// Where the database of a tenant is.
@@ -140,12 +174,22 @@ enum Access {
     },
 }
 
+/// What is kept on the disk.
+#[derive(Clone)]
+pub(crate) struct Folders {
+    pub backups: PathBuf,
+    /// Those of the records.
+    pub files: PathBuf,
+}
+
 impl Db {
     pub(crate) fn new(
         system: PgPool,
         secret_key: Option<SecretKey>,
-        backups: PathBuf,
-        connections: u32,
+        folders: Folders,
+        sharing: Sharing,
+        calls: Calls,
+        programs: Programs,
         content: Content,
     ) -> Self {
         Self(Arc::new(Inner {
@@ -154,10 +198,14 @@ impl Db {
             content,
             tenants: Mutex::default(),
             rooms: Mutex::default(),
-            connections,
+            sharing,
+            calls,
+            noted: Noted::default(),
             looks: Arc::default(),
             creations: Semaphore::new(MAX_CREATIONS),
-            backups,
+            folders,
+            scripts: programs.scripts,
+            report_tool: programs.report_tool,
         }))
     }
 
@@ -166,10 +214,38 @@ impl Db {
         &self.0.system
     }
 
+    /// What people make reports with, if it is there.
+    pub(crate) fn report_tool(&self) -> Option<&ReportTool> {
+        self.0.report_tool.as_ref()
+    }
+
+    /// The views that programs read lately.
+    pub(crate) fn noted(&self) -> &Noted {
+        &self.0.noted
+    }
+
+    /// Those that the connections of the tenants make.
+    pub(crate) fn calls(&self) -> &Calls {
+        &self.0.calls
+    }
+
     /// What encrypts the passwords of the other servers.
     pub(crate) fn secret_key(&self) -> Result<&SecretKey> {
         let key = self.0.secret_key.as_ref();
         key.ok_or_else(|| Error::conflict(Reason::NoSecretKey))
+    }
+
+    /// Something that only this program can read again, and only for the same `id`: what it
+    /// gives to someone outside who has to bring it back untouched.
+    pub fn seal(&self, id: Uuid, text: &str) -> Result<String> {
+        Ok(hex::encode(self.secret_key()?.encrypt(id, text)?))
+    }
+
+    /// What was sealed for this `id`. `None` for anything else.
+    pub fn unseal(&self, id: Uuid, sealed: &str) -> Result<Option<String>> {
+        let key = self.secret_key()?;
+        let bytes = hex::decode(sealed).ok();
+        Ok(bytes.and_then(|bytes| key.decrypt(id, &bytes).ok()))
     }
 
     /// Those of the installed modules.
@@ -191,6 +267,11 @@ impl Db {
             || self.blocks().iter().any(|block| block.key == name)
     }
 
+    /// What runs the scripts of the tenants: no transaction is to be open meanwhile.
+    pub fn scripts(&self) -> &Runner {
+        &self.0.scripts
+    }
+
     /// When to look for events to handle.
     pub(crate) fn looks(&self) -> &Looks {
         &self.0.looks
@@ -198,7 +279,12 @@ impl Db {
 
     /// Folder of the backups of the databases.
     pub(crate) fn backups(&self) -> &Path {
-        &self.0.backups
+        &self.0.folders.backups
+    }
+
+    /// Folder of the files of the records: see [`crate::files`].
+    pub(crate) fn files(&self) -> &Path {
+        &self.0.folders.files
     }
 
     /// A place to take before making a tenant, or changing its settings.
@@ -222,12 +308,36 @@ impl Db {
         };
         // Whoever asks only waits for a while: a long upgrade goes on without
         // them, and there may be no connection left for now.
-        let begun = tokio::time::timeout(PATIENCE, begun).await;
+        let begun = tokio::time::timeout(self.0.sharing.patience, begun).await;
         let (tx, owner) = begun.unwrap_or_else(|_| {
             tracing::warn!(%tenant_id, "no connection to the database of a tenant in time");
             Err(Error::Unavailable)
         })?;
         check_owner(tenant_id, owner)?;
+        Ok(tx)
+    }
+
+    /// Opens a transaction that is never saved, to see what a message of this sender would
+    /// do, for someone who holds the permission. It has every right, as the sender does: what
+    /// it reads is not for that person. It soon gives up rather than wait for the others, or
+    /// keep them waiting.
+    pub async fn begin_trial(
+        &self,
+        ctx: &Context,
+        permission: Permission,
+        sender: &str,
+    ) -> Result<TenantTx> {
+        ctx.require(permission)?;
+        let sender = Context::unrestricted(ctx.tenant_id, format!("sender:{sender}"));
+        let mut tx = self.begin(&sender, Permission::Admin).await?;
+        tx.trial = true;
+        tx.numbers = false;
+        sqlx::query(
+            "SELECT set_config('lock_timeout', '2s', true),
+                    set_config('statement_timeout', '5s', true)",
+        )
+        .execute(tx.conn())
+        .await?;
         Ok(tx)
     }
 
@@ -268,21 +378,26 @@ impl Db {
         let owner: Option<Uuid> = sqlx::query_scalar(
             "SELECT (SELECT id FROM kernel.settings)
              FROM set_config('app.operation_id', $1, true) operation,
-                  set_config('app.actor', $2, true) actor",
+                  set_config('app.actor', $2, true) actor,
+                  set_config('app.connection_id', $3, true) connection",
         )
         .bind(Uuid::now_v7().to_string())
         .bind(&ctx.actor)
+        .bind(ctx.connection.map(|id| id.to_string()).unwrap_or_default())
         .fetch_one(&mut *tx)
         .await?;
         let tx = TenantTx {
             tx,
             _seat: seat,
-            tenant_id: ctx.tenant_id,
-            rights: ctx.rights.clone(),
-            sight: ctx.sight.clone(),
+            ctx: ctx.clone(),
             system: self.0.system.clone(),
             looks: self.0.looks.clone(),
             db: self.clone(),
+            trial: false,
+            numbers: true,
+            anonymised: Vec::new(),
+            erased_files: Vec::new(),
+            acts: Acts::default(),
         };
         Ok((tx, owner))
     }
@@ -295,7 +410,7 @@ impl Db {
                 None => self.0.system.options().get_max_connections(),
                 Some(_) => 0,
             };
-            let left = self.0.connections.saturating_sub(system);
+            let left = self.0.sharing.most.saturating_sub(system);
             Room::new(usize::try_from(left).unwrap_or(usize::MAX))
         });
         room.clone()
@@ -313,11 +428,13 @@ impl Db {
         sqlx::query(
             "SELECT set_config('app.tenant_id', $1, true),
                     set_config('app.operation_id', $2, true),
-                    set_config('app.actor', $3, true)",
+                    set_config('app.actor', $3, true),
+                    set_config('app.connection_id', $4, true)",
         )
         .bind(ctx.tenant_id.to_string())
         .bind(Uuid::now_v7().to_string())
         .bind(&ctx.actor)
+        .bind(ctx.connection.map(|id| id.to_string()).unwrap_or_default())
         .execute(&mut *tx)
         .await?;
         Ok(SystemTx {
@@ -414,6 +531,12 @@ impl Db {
             .unwrap_or_else(|error| Err(Error::Internal(error.to_string())))
     }
 
+    /// Where the database of a tenant that can be entered is.
+    pub(crate) async fn address_of(&self, tenant_id: Uuid) -> Result<Address> {
+        let place = self.place(tenant_id).await?;
+        Ok(place.ok_or(Error::NotFound)?.address)
+    }
+
     /// The only one that reads where the database of a tenant is.
     async fn place(&self, tenant_id: Uuid) -> Result<Option<Place>> {
         Ok(sqlx::query_as(
@@ -508,7 +631,7 @@ impl Db {
             .max_connections(PER_TENANT)
             .min_connections(0)
             .idle_timeout(IDLE)
-            .acquire_timeout(PATIENCE)
+            .acquire_timeout(self.0.sharing.patience)
             .connect_lazy_with(options))
     }
 
@@ -598,13 +721,21 @@ pub struct TenantTx {
     tx: Transaction<'static, Postgres>,
     /// After the transaction, for its connection to be given back first.
     _seat: Option<Seat>,
-    tenant_id: Uuid,
-    rights: Rights,
-    sight: Sight,
+    ctx: Context,
     /// For the reference data that the kernel checks on behalf of modules.
     pub(crate) system: PgPool,
     looks: Arc<Looks>,
     db: Db,
+    /// See [`Db::begin_trial`].
+    trial: bool,
+    /// Whether new records get their numbers: see [`crate::numbers`].
+    numbers: bool,
+    /// Who is anonymised here: see [`Self::note_anonymised`].
+    anonymised: Vec<Anonymised>,
+    /// Those that go from the disk once this is saved: see [`crate::files`].
+    erased_files: Vec<Uuid>,
+    /// What was done to records so far: see [`crate::acts`].
+    pub(crate) acts: Acts,
 }
 
 impl TenantTx {
@@ -613,13 +744,56 @@ impl TenantTx {
     }
 
     pub fn tenant_id(&self) -> Uuid {
-        self.tenant_id
+        self.ctx.tenant_id
+    }
+
+    /// Whether a setting was changed since the operation started.
+    pub async fn changes_settings(&mut self) -> Result<bool> {
+        let settings = self.settings();
+        let tables: Vec<&str> = settings.tables().map(|table| table.name()).collect();
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM kernel.tracking
+                 WHERE operation_id = kernel.current_operation() AND table_name = ANY ($1))",
+        )
+        .bind(tables)
+        .fetch_one(self.conn())
+        .await?)
+    }
+
+    /// Whoever calls this puts back the one that it gives.
+    pub(crate) fn change_context(&mut self, ctx: Context) -> Context {
+        std::mem::replace(&mut self.ctx, ctx)
+    }
+
+    /// Gives up after this long, rather than keep the database busy.
+    pub async fn limit_time(&mut self, longest: Duration) -> Result<()> {
+        sqlx::query("SELECT set_config('statement_timeout', $1, true)")
+            .bind(format!("{}ms", longest.as_millis()))
+            .execute(self.conn())
+            .await?;
+        Ok(())
+    }
+
+    /// Whoever asks.
+    pub fn context(&self) -> &Context {
+        &self.ctx
+    }
+
+    /// Someone else asks from now on. Gives back who did: see [`events::react`]. In the middle
+    /// of a reaction, this tells what whoever did the event sees.
+    pub fn asked_by(&mut self, ctx: Context) -> Context {
+        std::mem::replace(&mut self.ctx, ctx)
     }
 
     /// Whether whoever asks has a permission, for what depends on the records
     /// that it is about.
     pub fn allows(&self, permission: Permission) -> bool {
-        self.rights.allows(permission)
+        self.ctx.rights.allows(permission)
+    }
+
+    /// The same by its name.
+    pub fn allows_named(&self, permission: &str) -> bool {
+        self.ctx.rights.has(permission)
     }
 
     /// Every type of record, for what works with any of them: those of the
@@ -651,21 +825,133 @@ impl TenantTx {
             .collect())
     }
 
+    /// How the data is arranged: the tables of the program and those of the tenant, with
+    /// their fields and what links them.
+    pub async fn structure(&mut self) -> Result<structure::View> {
+        let own = own::all(self).await?;
+        let parts = own::parts(self).await?;
+        self.structure_with(&own, &parts)
+    }
+
+    /// The same with these objects and these linked tables of the tenant.
+    pub fn structure_with(
+        &self,
+        own: &[&'static OwnObject],
+        parts: &[&'static OwnPart],
+    ) -> Result<structure::View> {
+        let content = &self.db.0.content;
+        content.structure.with(own, parts, &content.catalogue)
+    }
+
+    /// The modules of the program, as people know them.
+    pub fn blocks(&self) -> Vec<Block> {
+        self.db.blocks()
+    }
+
+    /// As [`Db::is_reserved`].
+    pub fn is_reserved(&self, name: &str) -> bool {
+        self.db.is_reserved(name)
+    }
+
+    /// The types of record that are somewhere, in all the modules.
+    pub fn located(&self) -> Vec<&'static Located> {
+        let settings = self.db.settings();
+        let located = settings.modules().iter().flat_map(|one| one.located());
+        located.collect()
+    }
+
+    /// Where it came from, for what goes on without it.
+    pub fn db(&self) -> &Db {
+        &self.db
+    }
+
     pub(crate) fn settings(&self) -> Settings {
         self.db.settings().clone()
     }
 
     /// The people whose records are seen with this permission, or `None` for all
     /// the records, those of nobody included. Every query that finds records
-    /// that have someone in charge must respect it:
-    /// `($1::uuid[] IS NULL OR assigned_user_id = ANY ($1))`.
+    /// that have someone in charge must respect it, with [`seen`](crate::seen): a field can
+    /// open a record to more people.
     pub fn owners_seen(&self, permission: Permission) -> Option<Vec<Uuid>> {
-        self.sight.owners(permission).map(<[Uuid]>::to_vec)
+        self.ctx.sight.owners(permission).map(<[Uuid]>::to_vec)
     }
 
-    pub async fn commit(self) -> Result<()> {
-        self.tx.commit().await?;
-        self.looks.now(self.tenant_id);
+    /// Whoever anonymises someone tells it, for it to be done again after a backup is put
+    /// back.
+    pub fn note_anonymised(&mut self, done: Anonymised) {
+        self.anonymised.push(done);
+    }
+
+    /// Whoever writes was already asked about the records that look like theirs: they are not
+    /// asked again when this is saved.
+    pub fn was_asked(&mut self) {
+        self.ctx.is_asked = false;
+    }
+
+    /// What is done is only tried: no record gets a number.
+    pub fn without_numbers(&mut self) {
+        self.numbers = false;
+    }
+
+    pub fn gives_numbers(&self) -> bool {
+        self.numbers
+    }
+
+    /// What these files hold goes once this is saved.
+    pub(crate) fn erase_files(&mut self, ids: Vec<Uuid>) {
+        self.erased_files.extend(ids);
+    }
+
+    pub async fn commit(mut self) -> Result<()> {
+        if self.trial {
+            return Err(Error::Internal("a trial is never saved".to_owned()));
+        }
+        // All that can lack a number did by now.
+        numbers::check()?;
+        for module in self.settings().modules() {
+            module.settle(&mut self).await?;
+        }
+        // What was made up for someone who is anonymised looks like the others.
+        if self.ctx.is_asked && self.anonymised.is_empty() {
+            for module in self.settings().modules() {
+                module.ask(&mut self).await?;
+            }
+        }
+        if self.ctx.is_warned {
+            view_reads::check(&mut self).await?;
+        }
+        // Saved first: without it, these people would come back with a backup.
+        for done in &self.anonymised {
+            people::remember(&self.db, &self.ctx, done).await?;
+        }
+        // The first change of the settings of a copy starts a batch, in the system database.
+        let touched = environments::touched(&mut self).await?;
+        if touched.opens {
+            environments::opens_batch(&mut self).await?.commit().await?;
+        }
+        if let Err(error) = self.tx.commit().await {
+            // Nothing was done: nothing is to be done again.
+            for done in &self.anonymised {
+                people::unremember(&self.db, &self.ctx, done).await?;
+            }
+            return Err(error.into());
+        }
+        self.looks.now(self.ctx.tenant_id);
+        if touched.changes
+            && let Err(error) = environments::settle(&self.db, &self.ctx).await
+        {
+            // The change is saved. The next one looks again.
+            tracing::error!(
+                ?error,
+                "nobody looked whether anything still changes in a copy"
+            );
+        }
+        // It is said to be gone: what remains for now goes with the next look.
+        if let Err(error) = files::erase_now(&self.db, self.ctx.tenant_id, &self.erased_files).await
+        {
+            tracing::error!(?error, "erased files remain on the disk");
+        }
         Ok(())
     }
 }

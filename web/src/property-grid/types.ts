@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 /** A date is written "2026-12-29". `null`: nothing entered. */
 export type Value = string | number | boolean | null;
@@ -47,13 +47,23 @@ export type Property =
   /** `code`: every sign counts. */
   | (Entered & { type: "text"; multiline?: boolean; code?: boolean })
   /** A drop-down list, or all the choices side by side when there are few. */
-  | (Entered & { type: "choice" | "segmented"; choices: Choice[] })
+  | (Entered & {
+      type: "choice" | "segmented";
+      choices: Choice[];
+      /** What choosing nothing means. */
+      none?: string;
+    })
   /**
    * A box to tick, on a line of its own. `detail`: what the name stands for. When it is
    * `disabled`, `help` tells why.
    */
   | (Described & { type: "check"; detail?: string; disabled?: boolean })
-  | (Described & { type: "custom"; render: (control: Control) => ReactNode });
+  /** `needs`: whether something is there yet, when it cannot stay empty. */
+  | (Described & {
+      type: "custom";
+      needs?: { filled: boolean };
+      render: (control: Control) => ReactNode;
+    });
 
 /** Something to open, such as a value of a list. */
 export interface Row {
@@ -71,11 +81,15 @@ export interface Group {
   label: string;
   /** What all of it is for. */
   help?: string;
+  /** What its values lead to, under them. Told again when it changes. */
+  note?: { tone: "state" | "warning"; text: ReactNode } | undefined;
   rows?: {
     items: Row[];
     /** Shown when there are none. */
     empty: string;
     onOpen: (key: string) => void;
+    /** Adds one, under them. */
+    add?: { label: string; onClick: () => void };
   };
 }
 
@@ -85,6 +99,8 @@ export interface Texts {
   no: string;
   /** The choice of a list where nothing is chosen. */
   choose: string;
+  /** What the dot beside a name means. */
+  required: string;
 }
 
 export interface PropertyGridProps {
@@ -106,8 +122,14 @@ export interface PropertyGridProps {
   onChange?: (key: string, value: Value) => void;
   /** By key of property. */
   errors?: Record<string, string>;
-  /** With a submit button in the footer. */
-  onSubmit?: () => void;
+  /** With a submit button in the footer. `by`: the value of the one pressed, if it has one. */
+  onSubmit?: (by?: string) => void;
+  /** Key of the property where the cursor is as soon as the subject is shown. */
+  startsAt?: string;
+  /** The form itself, when there is `onSubmit`. */
+  form?: Ref<HTMLFormElement>;
+  /** At the right of the title. */
+  actions?: ReactNode;
   /** The buttons. */
   footer?: ReactNode;
   texts: Texts;

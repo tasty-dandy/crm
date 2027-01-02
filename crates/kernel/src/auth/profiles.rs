@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::members::{check_admin_left, check_role, has_admin, lock_invitations, lock_members};
+use super::members::{
+    check_admin_left, check_role, has_admin, is_active_member, lock_invitations, lock_members,
+};
 use super::teams::check_team;
 use super::{Context, Permission, objects};
 use crate::db::SystemTx;
@@ -224,32 +226,68 @@ pub async fn own_profile(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Uuid
 /// Who is calling, for what is filled with it.
 #[derive(Debug)]
 pub struct Person {
+    pub id: Uuid,
     pub name: String,
     pub email: String,
     /// Name of the team of their profile.
     pub team: Option<String>,
+    pub team_id: Option<Uuid>,
 }
 
 /// `None` for an access token.
 pub async fn person(tx: &mut TenantTx, ctx: &Context) -> Result<Option<Person>> {
-    let user: Option<(String, String)> =
-        sqlx::query_as("SELECT name, email FROM system.users WHERE id = $1")
-            .bind(ctx.user_id())
+    named(tx, ctx.user_id()).await
+}
+
+/// The same for someone else, as long as they can come here. `None` once they left.
+pub async fn member(tx: &mut TenantTx, id: Uuid) -> Result<Option<Person>> {
+    match is_active_member(tx, id).await? {
+        true => named(tx, Some(id)).await,
+        false => Ok(None),
+    }
+}
+
+/// Who does what this request asks: the person, even through an agent that acts for them.
+/// `None` when a program does, with a key or a token: nobody is there.
+pub async fn someone(tx: &mut TenantTx) -> Result<Option<Uuid>> {
+    let (person, connection) = (tx.context().user_id(), tx.context().connection());
+    let Some(connection) = connection else {
+        return Ok(person);
+    };
+    let sql = "SELECT kind = 'agent' FROM kernel.connections WHERE id = $1";
+    let is_agent: Option<bool> = sqlx::query_scalar(sql)
+        .bind(connection)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(person.filter(|_| is_agent == Some(true)))
+}
+
+async fn named(tx: &mut TenantTx, id: Option<Uuid>) -> Result<Option<Person>> {
+    let user: Option<(Uuid, String, String)> =
+        sqlx::query_as("SELECT id, name, email FROM system.users WHERE id = $1")
+            .bind(id)
             .fetch_optional(&tx.system)
             .await?;
-    let Some((name, email)) = user else {
+    let Some((id, name, email)) = user else {
         return Ok(None);
     };
-    let team = sqlx::query_scalar(
-        "SELECT t.name FROM kernel.members m
+    let team: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT t.id, t.name FROM kernel.members m
          JOIN kernel.profiles p ON p.id = m.profile_id
          JOIN kernel.teams t ON t.id = p.team_id
          WHERE m.user_id = $1",
     )
-    .bind(ctx.user_id())
+    .bind(id)
     .fetch_optional(tx.conn())
     .await?;
-    Ok(Some(Person { name, email, team }))
+    let (team_id, team) = team.unzip();
+    Ok(Some(Person {
+        id,
+        name,
+        email,
+        team,
+        team_id,
+    }))
 }
 
 /// Name of who did something, as the events tell it. `None` if no person did.
@@ -262,6 +300,17 @@ pub async fn actor_name(tx: &mut TenantTx, actor: &str) -> Result<Option<String>
         sqlx::query_scalar("SELECT name FROM system.users WHERE id = $1")
             .bind(id)
             .fetch_optional(&tx.system)
+            .await?,
+    )
+}
+
+/// Name of the program that works for the person, if it is not them.
+pub async fn program_name(tx: &mut TenantTx) -> Result<Option<String>> {
+    let connection = tx.context().connection;
+    Ok(
+        sqlx::query_scalar("SELECT name FROM kernel.connections WHERE id = $1")
+            .bind(connection)
+            .fetch_optional(tx.conn())
             .await?,
     )
 }

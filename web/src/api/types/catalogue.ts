@@ -9,13 +9,158 @@ export const PERMISSIONS = [
   "schemas.create_modules",
   "guards.write",
   "presets.write",
+  "workflows.force",
+  "relations.write",
   "accounts.read",
   "accounts.write",
   "accounts.archive",
+  "accounts.merge",
   "contacts.read",
   "contacts.write",
-  "contacts.archive"
+  "contacts.archive",
+  "contacts.merge",
+  "imports.run",
+  "feed.read",
+  "views.export",
+  "api.connect_agent",
+  "api.create_key",
+  "api.manage_connections",
+  "reports.create"
 ] as const;
+
+/** What the CRM adds to each message received. */
+export const MESSAGE_FIELDS: string[] = ["_event_id","_external_id","_external_id_full","_integrated_at","_sender","_contract_id","_contract_version","_method","_source"];
+
+/** The tables of the program that a transaction can write in, with its own fields. */
+export const WRITABLE = {
+  "accounts": {
+    "fields": [
+      "name",
+      "status",
+      "country",
+      "registration_number",
+      "vat_number",
+      "website",
+      "industry",
+      "parent_id",
+      "assigned_user_id"
+    ],
+    "keys": [
+      "name",
+      "registration_number",
+      "vat_number",
+      "website"
+    ],
+    "one": {
+      "de": "Firma",
+      "en": "Account",
+      "es": "Cuenta",
+      "fr": "Compte",
+      "it": "Azienda"
+    },
+    "parent": null
+  },
+  "accounts.addresses": {
+    "fields": [
+      "kind",
+      "line1",
+      "line2",
+      "postal_code",
+      "city",
+      "country",
+      "is_primary",
+      "latitude",
+      "longitude"
+    ],
+    "keys": [
+      "kind",
+      "line1",
+      "postal_code",
+      "city",
+      "country"
+    ],
+    "one": {
+      "de": "Adresse",
+      "en": "Address",
+      "es": "Dirección",
+      "fr": "Adresse",
+      "it": "Indirizzo"
+    },
+    "parent": "accounts"
+  },
+  "contacts": {
+    "fields": [
+      "first_name",
+      "last_name",
+      "assigned_user_id"
+    ],
+    "keys": [
+      "first_name",
+      "last_name"
+    ],
+    "one": {
+      "de": "Kontakt",
+      "en": "Contact",
+      "es": "Contacto",
+      "fr": "Contact",
+      "it": "Contatto"
+    },
+    "parent": null
+  },
+  "contacts.emails": {
+    "fields": [
+      "kind",
+      "value"
+    ],
+    "keys": [
+      "kind",
+      "value"
+    ],
+    "one": {
+      "de": "E-Mail",
+      "en": "Email",
+      "es": "Correo electrónico",
+      "fr": "E-mail",
+      "it": "E-mail"
+    },
+    "parent": "contacts"
+  },
+  "contacts.links": {
+    "fields": [
+      "account_id",
+      "job_title"
+    ],
+    "keys": [
+      "account_id"
+    ],
+    "one": {
+      "de": "Verknüpfung mit einer Firma",
+      "en": "Link to an account",
+      "es": "Vínculo con una cuenta",
+      "fr": "Lien avec un compte",
+      "it": "Legame con un'azienda"
+    },
+    "parent": "contacts"
+  },
+  "contacts.phones": {
+    "fields": [
+      "kind",
+      "value"
+    ],
+    "keys": [
+      "kind",
+      "value"
+    ],
+    "one": {
+      "de": "Telefon",
+      "en": "Phone",
+      "es": "Teléfono",
+      "fr": "Téléphone",
+      "it": "Telefono"
+    },
+    "parent": "contacts"
+  }
+};
 
 export const TABLES = {
   "accounts": {
@@ -115,12 +260,40 @@ export const TABLES = {
         "fr": "Pays",
         "it": "Paese"
       },
+      "is_position_outdated": {
+        "de": "Position zu prüfen",
+        "en": "Position to review",
+        "es": "Posición por revisar",
+        "fr": "Position à revoir",
+        "it": "Posizione da rivedere"
+      },
+      "is_primary": {
+        "de": "Hauptadresse",
+        "en": "Main address",
+        "es": "Dirección principal",
+        "fr": "Adresse principale",
+        "it": "Indirizzo principale"
+      },
+      "is_verified": {
+        "de": "Geprüfte Adresse",
+        "en": "Verified address",
+        "es": "Dirección verificada",
+        "fr": "Adresse vérifiée",
+        "it": "Indirizzo verificato"
+      },
       "kind": {
         "de": "Art",
         "en": "Type",
         "es": "Tipo",
         "fr": "Type",
         "it": "Tipo"
+      },
+      "latitude": {
+        "de": "Breitengrad",
+        "en": "Latitude",
+        "es": "Latitud",
+        "fr": "Latitude",
+        "it": "Latitudine"
       },
       "line1": {
         "de": "Straße",
@@ -135,6 +308,13 @@ export const TABLES = {
         "es": "Complemento",
         "fr": "Complément",
         "it": "Complemento"
+      },
+      "longitude": {
+        "de": "Längengrad",
+        "en": "Longitude",
+        "es": "Longitud",
+        "fr": "Longitude",
+        "it": "Longitudine"
       },
       "postal_code": {
         "de": "Postleitzahl",

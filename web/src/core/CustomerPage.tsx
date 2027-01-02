@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { request } from "../api/client.ts";
 import type { CustomerContent } from "../api/types/CustomerContent.ts";
@@ -92,7 +92,8 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
   const [typed, setTyped] = useState(saved);
   const { tenants, space, unlimited, server, copying, copySpace, copyServers } = typed;
   const changed = JSON.stringify(typed) !== JSON.stringify(saved);
-  const { dialog, release, leave } = useUnsavedChanges(changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const { dialog, release, leave } = useUnsavedChanges(changed, toSave);
   const save = useAction({
     mutationFn: (body: ResourcesInput) =>
       request<CustomerContent>("PUT", `/auth/customers/${customer.id}/resources`, { body }),
@@ -161,6 +162,7 @@ function ResourcesForm({ content: { customer, servers } }: { content: CustomerCo
   ].some(problem);
   return (
     <form
+      ref={toSave}
       className="card stack"
       onSubmit={(event) => {
         event.preventDefault();

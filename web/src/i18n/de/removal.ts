@@ -15,10 +15,6 @@ const removal: Texts["removal"] = {
   on: "Am",
   by: "Von",
   kept: "Aufbewahrte Daten",
-  restore: "Wiederherstellen",
-  erase: "Endgültig löschen",
-  openFirst:
-    "Beginnen Sie zum Wiederherstellen zuerst, die Einstellungen dieser Umgebung zu ändern.",
   elsewhere:
     "Ein Modul wird in einer Testumgebung wiederhergestellt und dann in die Produktion übernommen.",
   withModule: "Das Modul ist archiviert: Stellen Sie es zuerst wieder her.",
@@ -43,6 +39,7 @@ const removal: Texts["removal"] = {
   contains: (held) => `Die Produktion enthält ${held}. Was soll geschehen?`,
   archiveHelp: "Es verschwindet von den Bildschirmen. Die Daten bleiben und können zurückkommen.",
   eraseHelp: "Die Daten werden gelöscht. Kurz davor wird eine Sicherung erstellt.",
+  neverErased: "Einige Einträge haben dort Angaben: Sie bleiben erhalten. Sie können sie nur archivieren.",
   alreadyArchived:
     "Es ist bereits archiviert. Um es zu behalten, stellen Sie es in der Testumgebung wieder her oder verwerfen Sie diese Änderung.",
   comesBack: (held) =>

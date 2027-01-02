@@ -12,7 +12,9 @@ use crate::lists::{LISTS, OWN_FIELDS, VALUES, ValueEvents};
 use crate::modules::MODULES;
 use crate::norms::NORMS;
 use crate::own::OBJECTS as OWN_OBJECTS;
-use crate::{linked, reference};
+use crate::personal::{self, PERSONAL};
+use crate::searchable::{self, SEARCHABLE};
+use crate::{alike, business, duplicates, linked, reference, retention};
 
 crm_kernel::declare_events! { EVENTS:
     SCHEMA_CREATED = "schema.created", CREATED;
@@ -44,8 +46,22 @@ pub static VALUE_EVENTS: ValueEvents = [
     EventType::declared("list_value.deleted", DELETED, &[]),
 ];
 
-pub static OBJECTS: [ObjectType; 9] = [
-    MODULE, OBJECT, LINKED, REFERENCE, SCHEMA, LIST, VALUE, NORM, LAYOUT,
+pub static OBJECTS: [ObjectType; 15] = [
+    MODULE,
+    OBJECT,
+    LINKED,
+    DUPLICATE_RULE,
+    REFERENCE,
+    BUSINESS_EVENT,
+    SCHEMA,
+    LIST,
+    VALUE,
+    NORM,
+    PERSONAL_FIELD,
+    SEARCHABLE_FIELD,
+    LAYOUT,
+    crate::masked::OBJECT,
+    crate::approvals::OBJECT,
 ];
 
 crm_kernel::declare_events! { MODULE_EVENTS:
@@ -108,7 +124,7 @@ crm_kernel::declare_events! { OBJECT_EVENTS:
 }
 
 /// One that the tenant made in a module.
-const OBJECT: ObjectType = ObjectType {
+pub const OBJECT: ObjectType = ObjectType {
     name: "object",
     names: Names::new("Objet", "Object", "Objeto", "Objekt", "Oggetto"),
     table: OWN_OBJECTS,
@@ -133,11 +149,72 @@ const OBJECT: ObjectType = ObjectType {
             key: "plurals",
             names: Names::new("Au pluriel", "Plural", "En plural", "Plural", "Al plurale"),
         },
+        Column {
+            key: retention::YEARS_KEY,
+            names: retention::KEEP_YEARS,
+        },
+        Column {
+            key: retention::FROM_KEY,
+            names: retention::FROM,
+        },
     ],
     archivable: true,
     parts: &[],
     properties: None,
     events: OBJECT_EVENTS,
+};
+
+crm_kernel::declare_events! { BUSINESS_EVENT_EVENTS:
+    BUSINESS_EVENT_CREATED = "business_event.created", CREATED;
+    BUSINESS_EVENT_UPDATED = "business_event.updated", RENAMED;
+    BUSINESS_EVENT_DELETED = "business_event.deleted", DELETED;
+}
+
+/// The setting of one that the tenant made. One that is sent is an `event`.
+pub const BUSINESS_EVENT_NAME: &str = "business_event";
+
+const BUSINESS_EVENT: ObjectType = ObjectType {
+    name: BUSINESS_EVENT_NAME,
+    names: Names::new(
+        "Évènement fonctionnel",
+        "Business event",
+        "Evento funcional",
+        "Fachliches Ereignis",
+        "Evento funzionale",
+    ),
+    table: business::EVENTS,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[("module", structure::MODULE)],
+    fields: &[
+        Column {
+            key: "module",
+            names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "roles",
+            names: Names::new(
+                "Qui peut le déclencher",
+                "Who can send it",
+                "Quién puede activarlo",
+                "Wer es auslösen kann",
+                "Chi può attivarlo",
+            ),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: BUSINESS_EVENT_EVENTS,
 };
 
 crm_kernel::declare_events! { LINKED_EVENTS:
@@ -164,6 +241,24 @@ const LINKED: ObjectType = ObjectType {
     links: &[("module", structure::MODULE)],
     fields: &[
         Column {
+            key: "kind",
+            names: Names::new("Standard", "Standard", "Estándar", "Standard", "Standard"),
+        },
+        Column {
+            key: "guard",
+            names: Names::new("Guard", "Guard", "Guard", "Guard", "Guard"),
+        },
+        Column {
+            key: "host",
+            names: Names::new(
+                "Table spécialisée",
+                "Specialized table",
+                "Tabla especializada",
+                "Spezialisierte Tabelle",
+                "Tabella specializzata",
+            ),
+        },
+        Column {
             key: "module",
             names: Names::new("Module", "Module", "Módulo", "Modul", "Modulo"),
         },
@@ -184,6 +279,59 @@ const LINKED: ObjectType = ObjectType {
     parts: &[],
     properties: None,
     events: LINKED_EVENTS,
+};
+
+crm_kernel::declare_events! { DUPLICATE_RULE_EVENTS:
+    RULE_CREATED = "duplicate_rule.created", CREATED;
+    RULE_UPDATED = "duplicate_rule.updated", UPDATED;
+    RULE_DELETED = "duplicate_rule.deleted", DELETED;
+}
+
+/// What makes a record the duplicate of another one.
+const DUPLICATE_RULE: ObjectType = ObjectType {
+    name: duplicates::RULE,
+    names: Names::new(
+        "Règle de dédoublonnage",
+        "Duplicate rule",
+        "Regla de duplicados",
+        "Dublettenregel",
+        "Regola sui duplicati",
+    ),
+    table: duplicates::RULES,
+    list: None,
+    id: "id",
+    title: &["labels"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "target",
+            names: Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Clé", "Key", "Clave", "Schlüssel", "Chiave"),
+        },
+        Column {
+            key: "labels",
+            names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
+        },
+        Column {
+            key: "fields",
+            names: duplicates::FIELDS_TOGETHER,
+        },
+        Column {
+            key: "loose",
+            names: duplicates::LOOSE,
+        },
+        Column {
+            key: "alike",
+            names: alike::ALIKE,
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: DUPLICATE_RULE_EVENTS,
 };
 
 /// A record that a module of the tenant brings with it.
@@ -322,6 +470,50 @@ const NORM: ObjectType = ObjectType {
     events: NORM_EVENTS,
 };
 
+crm_kernel::declare_events! { PERSONAL_EVENTS:
+    PERSONAL_MARKED = "personal_field.marked", Names::new("Marqué comme donnée personnelle", "Marked as personal data", "Marcado como dato personal", "Als personenbezogen gekennzeichnet", "Contrassegnato come dato personale");
+    PERSONAL_UNMARKED = "personal_field.unmarked", Names::new("N'est plus une donnée personnelle", "No longer personal data", "Ya no es un dato personal", "Nicht mehr personenbezogen", "Non è più un dato personale");
+}
+
+/// A field supplied by the CRM that the tenant says to be personal.
+const PERSONAL_FIELD: ObjectType = ObjectType {
+    name: "personal_field",
+    names: personal::NAMES,
+    table: PERSONAL,
+    list: None,
+    id: "id",
+    title: &["key"],
+    links: &[],
+    fields: &[
+        Column {
+            key: "table_name",
+            names: Names::new("Table", "Table", "Tabla", "Tabelle", "Tabella"),
+        },
+        Column {
+            key: "key",
+            names: Names::new("Champ", "Field", "Campo", "Feld", "Campo"),
+        },
+    ],
+    archivable: false,
+    parts: &[],
+    properties: None,
+    events: PERSONAL_EVENTS,
+};
+
+crm_kernel::declare_events! { SEARCHABLE_EVENTS:
+    SEARCHABLE_MARKED = "searchable_field.marked", Names::new("Ajouté à la recherche globale", "Added to the global search", "Añadido a la búsqueda global", "Zur globalen Suche hinzugefügt", "Aggiunto alla ricerca globale");
+    SEARCHABLE_UNMARKED = "searchable_field.unmarked", Names::new("Retiré de la recherche globale", "Removed from the global search", "Quitado de la búsqueda global", "Aus der globalen Suche entfernt", "Tolto dalla ricerca globale");
+}
+
+/// A field supplied by the CRM that the tenant has the search look in.
+const SEARCHABLE_FIELD: ObjectType = ObjectType {
+    name: "searchable_field",
+    names: searchable::NAMES,
+    table: SEARCHABLE,
+    events: SEARCHABLE_EVENTS,
+    ..PERSONAL_FIELD
+};
+
 const LIST: ObjectType = ObjectType {
     name: "list",
     names: Names::new(
@@ -447,6 +639,66 @@ const SCHEMA: ObjectType = ObjectType {
                 names: Names::new("Type", "Type", "Tipo", "Art", "Tipo"),
             },
             Column {
+                key: "format",
+                names: Names::new("Format", "Format", "Formato", "Format", "Formato"),
+            },
+            Column {
+                key: "personal",
+                names: personal::NAMES,
+            },
+            Column {
+                key: "searchable",
+                names: searchable::NAMES,
+            },
+            Column {
+                key: "masked",
+                names: crate::masked::MASKED,
+            },
+            Column {
+                key: "visible_characters",
+                names: crate::masked::VISIBLE,
+            },
+            Column {
+                key: "seen_by",
+                names: crate::masked::SEEN_BY,
+            },
+            Column {
+                key: "needs_approval",
+                names: crate::approvals::NEEDED,
+            },
+            Column {
+                key: "approvers",
+                names: crate::approvals::APPROVERS,
+            },
+            Column {
+                key: "among_team",
+                names: crate::named::AMONG,
+            },
+            Column {
+                key: "opens_record",
+                names: crate::named::OPENS,
+            },
+            Column {
+                key: "tells_history",
+                names: crate::sources::TELLS,
+            },
+            Column {
+                key: "only_one",
+                names: crate::one::ONLY,
+            },
+            Column {
+                key: "always_one",
+                names: crate::one::ALWAYS,
+            },
+            Column {
+                key: "accepts",
+                names: crate::held::ACCEPTED,
+            },
+            Column {
+                key: "max_size",
+                names: crate::held::LARGEST,
+            },
+            Column {
                 key: "multiple",
                 names: Names::new(
                     "Plusieurs valeurs",
@@ -487,6 +739,26 @@ const SCHEMA: ObjectType = ObjectType {
             Column {
                 key: "maximum",
                 names: Names::new("Maximum", "Maximum", "Máximo", "Maximum", "Massimo"),
+            },
+            Column {
+                key: "guard",
+                names: Names::new(
+                    "Contrainte",
+                    "Constraint",
+                    "Restricción",
+                    "Bedingung",
+                    "Vincolo",
+                ),
+            },
+            Column {
+                key: "search_guard",
+                names: Names::new(
+                    "Filtre de recherche",
+                    "Search filter",
+                    "Filtro de búsqueda",
+                    "Suchfilter",
+                    "Filtro di ricerca",
+                ),
             },
             Column {
                 key: "nested_schema_id",

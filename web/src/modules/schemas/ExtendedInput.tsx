@@ -1,14 +1,27 @@
+import { createContext, useContext, useState } from "react";
 import type { Field } from "../../api/types/Field.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { Button, Labeled, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
+import { DiagramPreview } from "./diagrams/Diagram.tsx";
 import { expected } from "./expected.ts";
-import { LinkInput } from "./LinkInput.tsx";
-import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, withdrawnIn } from "./values.ts";
+import { FilesInput } from "./files/FilesInput.tsx";
+import { CalculatedField, NumberField } from "./formula/Live.tsx";
+import { isCalculated } from "./formula/pieces.ts";
+import { LinkInput, LinksInput } from "./LinkInput.tsx";
+import { MaskedRow } from "./Masked.tsx";
+import { isMask, MaskedInput } from "./MaskedInput.tsx";
+import { PeopleInput, peopleHelp } from "./People.tsx";
+import { leadsToPeople } from "./people.ts";
+import { usePendingIn } from "./Pending.tsx";
+import { type Draft, type DraftObject, draftOne, listOf, nestedFields, valueText, type Values, withdrawnIn } from "./values.ts";
 import { keyOptions } from "./valueTree.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
+
+/** What the row being changed has now. What one row always has is not taken away from it. */
+export const SavedRow = createContext<Values>({});
 
 interface Common {
   schemas: ExtendedSchema[];
@@ -49,13 +62,29 @@ interface PropertyProps extends Common {
   help?: string;
 }
 
-function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
+function Property({ field: whole, draft, onChange, path, ...common }: PropertyProps) {
+  const pending = usePendingIn(useContext(MaskedRow))(whole);
+  // Its value is on its way: it can stay empty until then.
+  const field = pending ? { ...whole, required: false } : whole;
   const problem = problemOf(common.error, path);
+  if (isCalculated(field)) return <CalculatedField {...{ field, draft }} schemas={common.schemas} />;
+  if (field.numbering) return <NumberField {...{ field, draft }} />;
+  if (field.type === "file") {
+    const { schemas } = common;
+    return (
+      <FilesInput
+        {...{ field, draft, onChange, schemas }}
+        problem={chosenIn({ draft, path, error: common.error }).problem ?? null}
+        help={pending && t.schemas.approvals.alreadyAsked}
+      />
+    );
+  }
   if (!field.multiple) {
     if (field.type !== "object") {
       return (
         <Simple
           {...common}
+          {...(pending && { help: t.schemas.approvals.alreadyAsked })}
           field={field}
           label={named(field.labels)}
           draft={draft}
@@ -75,6 +104,12 @@ function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
 
   if (field.type === "list") {
     return <Several {...common} field={field} draft={draft} onChange={onChange} path={path} />;
+  }
+  if (field.type === "link" && leadsToPeople(field)) {
+    return <People {...common} field={field} draft={draft} onChange={onChange} path={path} />;
+  }
+  if (field.type === "link") {
+    return <Records {...common} field={field} draft={draft} onChange={onChange} path={path} />;
   }
   const items = Array.isArray(draft) ? draft : [];
   const replace = (index: number, item: Draft) =>
@@ -120,11 +155,38 @@ function Property({ field, draft, onChange, path, ...common }: PropertyProps) {
   );
 }
 
-/** Several values of a list: those chosen, then the others to add. */
-function Several({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+/** The values chosen, and what is wrong with one of them or with all. */
+function chosenIn({ draft, path, error }: Pick<PropertyProps, "draft" | "path" | "error">) {
   const chosen = Array.isArray(draft) ? draft.filter((item) => typeof item === "string") : [];
   const problems = [path, ...chosen.map((_, index) => `${path}[${index}]`)];
-  const problem = problems.map((path) => problemOf(error, path)).find(Boolean);
+  return { chosen, problem: problems.map((path) => problemOf(error, path)).find(Boolean) };
+}
+
+/** Several members or teams. */
+function People({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+  const { chosen, problem } = chosenIn({ draft, path, error });
+  const help = peopleHelp(field, schemas);
+  return (
+    <Group field={field} problem={problem ?? null}>
+      <PeopleInput {...{ field, label: named(field.labels), chosen, onChange, schemas }} />
+      {help && <span className="muted">{help}</span>}
+    </Group>
+  );
+}
+
+/** Several records. */
+function Records({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+  const { chosen, problem } = chosenIn({ draft, path, error });
+  return (
+    <Group field={field} problem={problem ?? null}>
+      <LinksInput {...{ field, label: named(field.labels), chosen, onChange, schemas }} />
+    </Group>
+  );
+}
+
+/** Several values of a list: those chosen, then the others to add. */
+function Several({ field, draft, onChange, path, schemas, error }: PropertyProps) {
+  const { chosen, problem } = chosenIn({ draft, path, error });
   const all = listOf(field, schemas)?.values ?? [];
   const left = keyOptions(all).filter(({ value }) => !chosen.includes(value));
   const name = named(field.labels);
@@ -204,26 +266,36 @@ function Structure({ field, draft, onChange, path, schemas, error }: PropertyPro
 
 function Simple({ field, label, draft, onChange, path, help, schemas, error }: PropertyProps & { label: string }) {
   const value = typeof draft === "string" ? draft : "";
+  const saved = useContext(SavedRow);
+  // Once it was a mask, what is typed in its place goes there too.
+  const [mask, setMask] = useState(isMask(field, value) ? value : null);
+  if (isMask(field, value) && value !== mask) setMask(value);
   if (field.type === "link") {
     const problem = problemOf(error, path);
     return <LinkInput {...{ field, label, value, onChange, schemas }} error={problem} />;
   }
   const labeled = {
     label,
-    help: [help, expected(field, schemas)].filter(Boolean).join(" ") || undefined,
+    help: [help, field.format === "mermaid" && t.schemas.diagramExample, expected(field, schemas)].filter(Boolean).join(" ") || undefined,
     optional: !field.required && !field.multiple,
     error: problemOf(error, path),
   };
   const common = { ...labeled, value, onChange, required: field.required && !field.multiple };
+  if (mask !== null) return <MaskedInput {...{ field, mask, value, onChange, labeled }} />;
   switch (field.type) {
     case "number":
       return <TextInput {...common} inputMode="decimal" />;
     case "date":
       return <TextInput {...common} type="date" max="9999-12-31" />;
     case "boolean":
+      if (field.always_one && saved[field.key] === true) {
+        const yes = [{ value: "true", label: t.common.yes }];
+        return <Select {...common} help={t.records.alwaysOne} options={yes} />;
+      }
       return (
         <Select
           {...common}
+          {...(field.only_one && { help: [labeled.help, t.records.onlyOne].filter(Boolean).join(" ") })}
           options={[
             { value: "", label: t.common.notFilled },
             { value: "true", label: t.common.yes },
@@ -247,16 +319,22 @@ function Simple({ field, label, draft, onChange, path, help, schemas, error }: P
       );
     }
     default:
+      // One that was typed on several lines keeps them.
+      if (field.format === "single_line" && !value.includes("\n")) return <TextInput {...common} />;
       return (
         <Labeled {...labeled}>
           {(attributes) => (
-            <textarea
-              {...attributes}
-              rows={value.includes("\n") || value.length > 80 ? 4 : 1}
-              required={common.required}
-              value={value}
-              onChange={(event) => onChange(event.target.value)}
-            />
+            <>
+              <textarea
+                {...attributes}
+                rows={field.format === "mermaid" ? 10 : 5}
+                {...(field.format === "mermaid" && { className: "diagram-code", spellCheck: false })}
+                required={common.required}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+              />
+              {field.format === "mermaid" && <DiagramPreview text={value} name={label} />}
+            </>
           )}
         </Labeled>
       );

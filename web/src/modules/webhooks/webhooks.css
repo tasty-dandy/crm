@@ -1,0 +1,210 @@
+/* Where the contract is: two choices side by side. */
+.webhook-source fieldset {
+  flex-flow: row wrap;
+  gap: 4px 24px;
+}
+.webhook-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.webhook-address > .field {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+/* In front of the input, below its label. */
+.webhook-address > .button {
+  margin-top: 29px;
+}
+
+.webhook-given {
+  display: block;
+  font-size: 14px;
+}
+.webhook-changes {
+  display: grid;
+  gap: 8px;
+}
+.webhook-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+
+.webhook-methods {
+  display: grid;
+  gap: 8px;
+}
+.webhook-methods li {
+  display: flex;
+  align-items: center;
+  padding-left: 12px;
+  border-radius: 12px;
+}
+.webhook-methods li:hover {
+  background: var(--page);
+}
+.webhook-methods li.shown {
+  background: var(--blue-soft);
+}
+.webhook-methods li > input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.webhook-methods li > button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.webhook-methods .shown > button {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.webhook-words {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.webhook-structure :is(th, td) {
+  padding: 10px 8px;
+}
+.webhook-structure :is(th, td):first-child {
+  padding-left: 0;
+}
+.webhook-structure :is(th, td):last-child {
+  padding-right: 0;
+  text-align: right;
+}
+.webhook-structure .webhook-model th {
+  font-weight: 600;
+}
+.webhook-structure .webhook-model :is(.muted, .webhook-whole) {
+  font-size: 15px;
+  font-weight: 400;
+}
+.webhook-structure code {
+  overflow-wrap: anywhere;
+}
+.webhook-structure tbody + tbody tr:first-child > * {
+  border-top: 1px solid var(--line);
+}
+.webhook-whole {
+  color: #7d3a06;
+}
+.webhook-personal {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 16px;
+  color: var(--muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+.webhook-personal.marked {
+  background: #ffebcf;
+  color: #7d3a06;
+  font-weight: 600;
+}
+.webhook-personal input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+}
+
+@media (max-width: 800px) {
+  /* Each property becomes a block: its name, then the rest on a line. */
+  .webhook-structure,
+  .webhook-structure tbody {
+    display: block;
+  }
+  .webhook-structure tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .webhook-structure tbody tr > :is(th, td) {
+    padding: 0;
+    border: 0;
+  }
+  .webhook-structure tbody + tbody tr:first-child > * {
+    border: 0;
+  }
+  .webhook-structure tbody tr > th {
+    flex: 1 1 100%;
+  }
+  .webhook-structure tbody tr > td:last-child {
+    margin-left: auto;
+  }
+  .webhook-structure td:empty {
+    display: none;
+  }
+  .webhook-personal {
+    height: 40px;
+    border-radius: 20px;
+  }
+}
+
+/* What goes together, side by side when there is room. */
+.webhook-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 16px;
+}
+.webhook-pair > .field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+/* What a message is about: the chosen fields, then what they give. */
+.webhook-identifier {
+  padding-block: 20px;
+  border-top: 1px solid var(--line);
+}
+.webhook-expression {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.webhook-tried {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 16px;
+}
+.webhook-tried dt {
+  color: var(--muted);
+}
+.webhook-tried dd {
+  overflow-wrap: anywhere;
+}
+.webhook-versions .chip {
+  white-space: nowrap;
+}
+
+/* What can be copied from another service. */
+.webhook-copies ul {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.webhook-copies .checkbox-help {
+  color: inherit;
+}

@@ -1,5 +1,6 @@
 /** What a preset can fill, and its values as people read them. */
 import type { Country } from "../../api/types/Country.ts";
+import type { Field } from "../../api/types/Field.ts";
 import type { Preset } from "../../api/types/Preset.ts";
 import type { PresetFill } from "../../api/types/PresetFill.ts";
 import type { PresetField } from "../../api/types/PresetField.ts";
@@ -13,6 +14,8 @@ import { named, ownName } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { fieldsOf } from "../records/kind.ts";
+import { isGiven } from "../schemas/formula/pieces.ts";
+import { leadsToPeople, TEAM } from "../schemas/people.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, isObject, type Values, valueText } from "../schemas/values.ts";
 import { keyOptions } from "../schemas/valueTree.ts";
@@ -25,12 +28,14 @@ export interface Fillable {
 }
 
 /**
- * The properties that the tenant added there. A group cannot be filled, nor a link: a preset
- * goes to environments where its record is not.
+ * The properties that the tenant added there. A group cannot be filled, nor a file or a link to a
+ * record: a preset goes to environments where it is not.
  */
 export const propertiesIn = (target: string, { schemas }: Fillable) =>
   activeOnly(fieldsOf(target, schemas))
-    .filter(({ type }) => type !== "object" && type !== "link")
+    .filter(({ type }) => type !== "object" && type !== "file")
+    .filter((field) => !isGiven(field))
+    .filter((field) => field.type !== "link" || leadsToPeople(field))
     // Nothing has to be filled.
     .map((field) => ({ ...field, required: false }));
 
@@ -70,6 +75,16 @@ type Fills = Preset["fields"];
 /** What a field holds, as its sources tell it. */
 export type Slot = Pick<PresetSource, "kind" | "list" | "multiple">;
 
+/** `null` for what nothing can be copied to. */
+export function slotOf({ type, target, list, multiple }: Field): Slot | null {
+  if (type === "object" || type === "file") return null;
+  const kind = type === "link" ? (target === TEAM ? "team" : "person") : type;
+  return { kind, list, multiple };
+}
+
+/** One of them can be among several. */
+const takesOne = ({ kind, multiple }: Slot) => multiple && (kind === "person" || kind === "team");
+
 /** Where a field can be copied from. `current` stays, even withdrawn. */
 export const sourcesFor = (object: PresetObject, slot: Slot, current?: string) =>
   object.sources.filter(
@@ -80,7 +95,7 @@ export const sourcesFor = (object: PresetObject, slot: Slot, current?: string) =
         source.kind !== "choice" &&
         source.kind === slot.kind &&
         source.list === slot.list &&
-        source.multiple === slot.multiple),
+        (source.multiple === slot.multiple || takesOne(slot))),
   );
 
 /** « Compte › Groupe › Nom ». */
@@ -100,7 +115,7 @@ export function partsOf(fills: Fills): {
   const sources: Record<string, string> = {};
   for (const [key, fill] of Object.entries(fills)) {
     if (fill?.mode === "copy") sources[key] = fill.source;
-    else if (fill) constants[key] = fill.value;
+    else if (fill?.mode === "constant") constants[key] = fill.value;
   }
   return { constants, sources };
 }
@@ -111,7 +126,9 @@ const fillText = (
   constant: (value: JsonValue) => string,
 ) => {
   const fill = fillOf(raw);
-  if (fill.mode !== "copy") return constant(fill.value);
+  if (fill.mode === "constant") return constant(fill.value);
+  // Only the actions of workflows have the other ones.
+  if (fill.mode !== "copy") return "";
   const source = object?.sources.find(({ key }) => key === fill.source);
   return source ? sourceName(source) : fill.source;
 };

@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { useState } from "react";
 import type { Assigned } from "../api/types/Assigned.ts";
+import type { InvitationRenewal } from "../api/types/InvitationRenewal.ts";
 import type { InvitationInput } from "../api/types/InvitationInput.ts";
+import type { Language } from "../api/types/Language.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberUpdate } from "../api/types/MemberUpdate.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
@@ -11,7 +13,11 @@ import type { Role } from "../api/types/Role.ts";
 import type { Team } from "../api/types/Team.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
+import { named } from "../i18n/names.ts";
+import { AbsenceDialog, absenceText } from "./Absence.tsx";
+import { useCounted } from "./counted.ts";
 import { problemOf } from "../i18n/messages.ts";
+import { languageName } from "../i18n/words.ts";
 import {
   Button,
   Dialog,
@@ -24,11 +30,10 @@ import {
   TextInput,
   usePageTitle,
 } from "../ui/controls.tsx";
-import { list } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { Avatar } from "../ui/tiles.tsx";
+import { languagesOf } from "./languages.ts";
 import { InvitationLink, PendingInvitation } from "./invitations.tsx";
-import { Modules } from "./module.ts";
 import {
   useInvitations,
   useMembers,
@@ -37,7 +42,17 @@ import {
   useRoles,
   useTeams,
 } from "./queries.ts";
+import { usePlace } from "./site.ts";
 import { profileName, roleName, useTenant } from "./tenant.ts";
+
+/** Whether invitations leave by e-mail. Those to a copy never do. */
+function useSends(): boolean {
+  const { production } = useTenant();
+  return usePlace().site.sends_emails && !production;
+}
+
+/** A link that was just made. It has no token when it left by e-mail. */
+type Created = NewInvitation & { email: string };
 
 /** Those who work in the tenant, and what they may do. */
 export function Members() {
@@ -94,9 +109,13 @@ function People({
   const [asked, setAsked] = useState(false);
   const [changing, setChanging] = useState<Member | null>(null);
   const [leaving, setLeaving] = useState<Member | null>(null);
+  const [receiving, setReceiving] = useState<Member | null>(null);
   // Never asked again to the server, which does not know its link.
-  const [created, setCreated] = useState<(NewInvitation & { email: string }) | null>(null);
-  const useful = created && invitations.some(({ id }) => id === created.id);
+  const [created, setCreated] = useState<Created | null>(null);
+  const link =
+    created?.token && invitations.some(({ id }) => id === created.id)
+      ? { email: created.email, token: created.token }
+      : null;
   const active = members.filter((member) => member.active);
   const removed = members.filter((member) => !member.active);
   const profileNamed = (id: string) => {
@@ -114,7 +133,7 @@ function People({
           <li key={member.id} className="card row apart opens">
             <Identity
               member={member}
-              details={[member.email, profileNamed(member.profile_id)].filter(Boolean).join(" · ")}
+              details={[member.email, profileNamed(member.profile_id), absenceText(member)].filter(Boolean).join(" · ")}
               onOpen={member.id === user.id ? undefined : () => setChanging(member)}
             />
             {member.id === user.id ? (
@@ -129,11 +148,12 @@ function People({
             key={invitation.id}
             invitation={invitation}
             profile={profileNamed(invitation.profile_id)}
+            onRenewed={setCreated}
           />
         ))}
       </ul>
-      {useful ? (
-        <InvitationLink key={created.id} {...created} onClose={() => setCreated(null)} />
+      {link ? (
+        <InvitationLink key={link.token} {...link} onClose={() => setCreated(null)} />
       ) : asked ? (
         <Invite
           profiles={profiles}
@@ -171,8 +191,13 @@ function People({
             setChanging(null);
             setLeaving(changing);
           }}
+          onAbsence={() => {
+            setChanging(null);
+            setReceiving(changing);
+          }}
         />
       )}
+      {receiving && <AbsenceDialog member={receiving} onClose={() => setReceiving(null)} />}
       {leaving && (
         <Removal
           member={leaving}
@@ -209,16 +234,40 @@ function Identity({
 function Invited({
   invitation,
   profile,
+  onRenewed,
 }: {
   invitation: Pending;
   profile: string | undefined;
+  onRenewed: (created: Created) => void;
 }) {
   const { api } = useTenant();
+  const refresh = useRefresh();
   const cancel = useAction({
     mutationFn: () => api<void>("DELETE", `/users/invitations/${invitation.id}`),
-    onSettled: useRefresh(),
+    onSettled: refresh,
   });
-  return <PendingInvitation invitation={invitation} profile={profile} cancel={cancel} />;
+  const renew = useAction({
+    mutationFn: async (byEmail: boolean) => {
+      const body: InvitationRenewal = { by_email: byEmail };
+      const made = await api<NewInvitation>(
+        "POST",
+        `/users/invitations/${invitation.id}/renew`,
+        body,
+      );
+      return { ...made, email: invitation.email };
+    },
+    onSettled: refresh,
+    onDone: onRenewed,
+  });
+  return (
+    <PendingInvitation
+      invitation={invitation}
+      profile={profile}
+      cancel={cancel}
+      renew={renew}
+      sends={useSends()}
+    />
+  );
 }
 
 function Removed({ member }: { member: Member }) {
@@ -286,12 +335,15 @@ function Invite({
 }: {
   profiles: MemberProfile[];
   roles: Role[];
-  onCreated: (invitation: NewInvitation & { email: string }) => void;
+  onCreated: (invitation: Created) => void;
   onCancel: () => void;
 }) {
   const texts = t.members;
-  const { api } = useTenant();
+  const { api, tenant } = useTenant();
   const refresh = useRefresh();
+  const sends = useSends();
+  const languages = languagesOf(tenant);
+  const [language, setLanguage] = useState<Language>(languages[0]);
   const [email, setEmail] = useState("");
   const [profile, setProfile] = useState(
     profiles.find(({ builtin }) => builtin === "default")?.id ?? "",
@@ -314,12 +366,12 @@ function Invite({
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!invite.isPending) invite.mutate({ email, profile_id: profile });
+          if (!invite.isPending) invite.mutate({ email, profile_id: profile, language });
         }}
       >
         <TextInput
           label={t.core.email}
-          help={texts.emailHelp}
+          help={sends ? texts.sentHelp : texts.emailHelp}
           type="email"
           autoComplete="off"
           required
@@ -333,10 +385,18 @@ function Invite({
           value={profile}
           onChange={setProfile}
         />
+        {sends && languages.length > 1 && (
+          <Select
+            label={texts.emailLanguage}
+            value={language}
+            onChange={(chosen) => setLanguage(chosen as Language)}
+            options={languages.map((one) => ({ value: one, label: languageName(one) }))}
+          />
+        )}
         {!problem && <ErrorNote error={invite.error} />}
         <div className="row">
           <Button type="submit" primary busy={invite.isPending}>
-            {texts.createLink}
+            {sends ? texts.send : texts.createLink}
           </Button>
           <Button onClick={onCancel}>{t.common.cancel}</Button>
         </div>
@@ -351,12 +411,14 @@ function Change({
   roles,
   onClose,
   onRemoval,
+  onAbsence,
 }: {
   member: Member;
   profiles: MemberProfile[];
   roles: Role[];
   onClose: () => void;
   onRemoval: () => void;
+  onAbsence: () => void;
 }) {
   const { api } = useTenant();
   const refresh = useRefresh();
@@ -387,11 +449,17 @@ function Change({
             {t.common.save}
           </Button>
         </div>
+        {member.set_absence && (
+          <Button onClick={onAbsence}>{named(member.set_absence.names)}…</Button>
+        )}
         <Button onClick={onRemoval}>{t.members.askRemoval}</Button>
       </div>
     </Dialog>
   );
 }
+
+/** In place of a field, for the person in charge. */
+const OWNER = "";
 
 function Removal({
   member,
@@ -405,40 +473,79 @@ function Removal({
   const texts = t.members;
   const { api, tenant, user } = useTenant();
   const refresh = useRefresh();
-  const modules = useContext(Modules);
-  const [successor, setSuccessor] = useState(user.id);
+  const counted = useCounted();
+  /** By the id of the field. Whoever does it, until someone else is chosen. */
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const successorOf = (field: string) => chosen[field] ?? user.id;
   const assigned = useQuery({
     queryKey: [tenant.id, "assigned", member.id],
     queryFn: () => api<Assigned[]>("GET", `/users/${member.id}/assigned`),
     // Counted again each time: others work meanwhile.
     gcTime: 0,
   });
+  const places = new Map<string, Assigned[]>();
+  for (const one of assigned.data ?? []) {
+    const key = one.field?.id ?? OWNER;
+    places.set(key, [...(places.get(key) ?? []), one]);
+  }
   const remove = useAction({
     mutationFn: () => {
-      const query = successor && `?successor=${successor}`;
+      const fields = [...places.keys()].filter((field) => field !== OWNER && successorOf(field));
+      const given = new URLSearchParams({
+        ...(successorOf(OWNER) && { successor: successorOf(OWNER) }),
+        ...(fields.length > 0 && {
+          fields: fields.map((field) => `${field}:${successorOf(field)}`).join(","),
+        }),
+      });
+      const query = given.size > 0 ? `?${given}` : "";
       return api<void>("DELETE", `/users/${member.id}${query}`);
     },
     onSettled: refresh,
     onDone: onClose,
   });
-  const records = assigned.data?.flatMap(({ object, count }) => {
-    const counted = modules.find((module) => module.successor?.[object])?.successor?.[object];
-    return counted ? [counted(count)] : [];
-  });
   return (
     <Dialog title={texts.removeTitle(member.name)} onClose={onClose}>
       <p>{texts.removeHelp(member.name, tenant.name)}</p>
-      {records && records.length > 0 && (
-        <Select
-          label={texts.successor(list(records))}
-          help={texts.nobodyHelp}
-          value={successor}
-          onChange={setSuccessor}
-          options={[
-            ...others.map(({ id, name }) => ({ value: id, label: name })),
-            { value: "", label: texts.nobody },
-          ]}
-        />
+      {places.size > 0 && (
+        <div className="inner-table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{texts.handover.role}</th>
+                <th scope="col">{texts.handover.on}</th>
+                <th scope="col">{texts.handover.takesOver}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...places].map(([key, records]) => {
+                const field = records[0]!.field;
+                const role = field
+                  ? texts.handover.field(named(field.labels))
+                  : texts.handover.owner;
+                return (
+                  <tr key={key}>
+                    <th scope="row">{role}</th>
+                    <td>{counted(records)}</td>
+                    <td>
+                      <select
+                        aria-label={texts.handover.takesOver + t.common.colon + role}
+                        value={successorOf(key)}
+                        onChange={({ target }) => setChosen({ ...chosen, [key]: target.value })}
+                      >
+                        {others.map(({ id, name }) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                        <option value="">{field ? texts.handover.nobody : texts.nobody}</option>
+                      </select>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       <ErrorNote error={remove.error ?? assigned.error} />
       <div className="row">

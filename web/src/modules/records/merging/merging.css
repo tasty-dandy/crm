@@ -1,0 +1,27 @@
+.merging {
+  table-layout: fixed;
+}
+.merging td {
+  overflow-wrap: anywhere;
+}
+.merging-several {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+.merging-same {
+  margin: 12px 0 0;
+}
+.merging-same > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 0;
+}
+.merging-same dt {
+  color: var(--muted);
+}
+.merging-same dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

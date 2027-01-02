@@ -8,12 +8,9 @@ import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { t } from "../../../i18n/index.ts";
 import { ownName } from "../../../i18n/names.ts";
 import type { ExtendedSchema } from "../schema.ts";
-import { ItsWidgets } from "../../widgets/build/ItsWidgets.tsx";
-import { ItsServices } from "../../services/ItsServices.tsx";
-import { ItsForms } from "../../widgets/forms/ItsForms.tsx";
-import { ItsPages } from "../../widgets/pages/ItsPages.tsx";
 import { LinkButton } from "../../../ui/controls.tsx";
-import { ItsObjects, Layout, Side } from "./Layout.tsx";
+import { Layout } from "./Layout.tsx";
+import { ModuleSide } from "./ModuleSide.tsx";
 import { objectsOf } from "./model.ts";
 import type { Arrival } from "./scope.ts";
 import { ModuleGrid, NeedsGrid, NewModuleGrid } from "./ModuleGrid.tsx";
@@ -37,7 +34,7 @@ export function ModulePage(props: Props & { schemas: ExtendedSchema[]; lists: Va
       {what ? (
         <NewObjectGrid module={module} />
       ) : typing ? (
-        <NeedsGrid {...props} module={module} typing={typing} />
+        <NeedsGrid module={module} typing={typing} />
       ) : (
         <ModuleGrid {...props} module={module} />
       )}
@@ -49,7 +46,7 @@ export function NewModulePage(props: Props) {
   if (useParams()["*"]) return <UnknownPage />;
   return (
     <InModule {...props} module={null}>
-      <NewModuleGrid {...props} />
+      <NewModuleGrid />
     </InModule>
   );
 }
@@ -77,22 +74,12 @@ function InModule({
   return (
     <Layout
       side={
-        <Side structure={structure} modules={modules} module={module}>
-          <ItsObjects
-            structure={structure}
-            modules={modules}
-            module={module}
-            current={making ? NEW_OBJECT : null}
-          />
-          {module !== null && (
-            <>
-              <ItsWidgets structure={structure} module={module} />
-              <ItsForms module={module} />
-              <ItsServices module={module} />
-              <ItsPages module={module} />
-            </>
-          )}
-        </Side>
+        <ModuleSide
+          structure={structure}
+          modules={modules}
+          module={module}
+          current={{ object: making ? NEW_OBJECT : null }}
+        />
       }
       path={pathname}
       grid={(onShown) => <Shown onShown={onShown}>{children}</Shown>}

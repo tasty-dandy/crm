@@ -1,5 +1,6 @@
 /** Those who work in a company, and the invitations. */
 import type { Texts } from "../index.ts";
+import { plural } from "../words.ts";
 
 const members: Texts["members"] = {
   title: "Miembros",
@@ -16,10 +17,17 @@ const members: Texts["members"] = {
   removeTitle: (name) => `¿Retirar el acceso a ${name}?`,
   removeHelp: (name, tenant) =>
     `${name} ya no podrá entrar en ${tenant}. Su nombre sigue en el historial, y usted podrá devolverle el acceso.`,
-  /** « 2 comptes et 1 contact ». */
-  successor: (records) => `¿Quién se encarga de ${records}?`,
+  /** What someone who leaves has, and who takes it over. */
+  handover: {
+    role: "La persona es",
+    owner: "Responsable",
+    field: (field) => `En «${field}»`,
+    on: "En",
+    takesOver: "Quién se encarga",
+    records: (count) => plural(count, "ficha", "fichas"),
+    nobody: "Nadie",
+  },
   nobody: "Sin responsable",
-  nobodyHelp: "También puede dejarlos sin responsable.",
 
   /** Those of the customer accounts too. */
   you: "Usted",
@@ -34,5 +42,33 @@ const members: Texts["members"] = {
   linkHelp: "Sirve una sola vez, durante 7 días. No volverá a mostrarse después de esta página: si lo pierde, anule la invitación y empiece de nuevo.",
   copy: "Copiar el enlace",
   copied: "Enlace copiado.",
+
+  /** When the CRM sends it. */
+  sent: (until) => `Invitación enviada, válida hasta el ${until}`,
+  sending: "Enviando…",
+  notSent: "El correo no ha salido.",
+  retrying: "El CRM lo vuelve a intentar solo durante una hora.",
+  resend: "Reenviar",
+  resendLabel: (email) => `Reenviar la invitación a ${email}`,
+  byHand: "Entregar un enlace yo mismo",
+  byHandLabel: (email) => `Entregar yo mismo un enlace a ${email}`,
+  renewHelp: "Reenviar crea un nuevo enlace. El anterior deja de servir.",
+  sentHelp: "El CRM le envía el enlace de invitación, válido 7 días.",
+  send: "Enviar la invitación",
+  emailLanguage: "Idioma del correo",
+
+  /** Until when someone receives no new record. */
+  absence: {
+    myProfile: "Mi perfil",
+    title: "Fichas nuevas",
+    day: "Hasta el",
+    mine: "Mis fichas siguen siendo mías. No recibo ninguna nueva hasta este día incluido.",
+    theirs: "Sus fichas siguen siendo suyas. No se le da ninguna nueva hasta este día incluido.",
+    receives: "Recibe fichas nuevas",
+    receivers: "Quién recibe fichas nuevas",
+    managers: "Quien gestiona los miembros puede cambiarlo por otra persona. Cada uno lo cambia también en «Mi perfil».",
+    until: (day) => `Ausencia hasta el ${day}`,
+    named: (name, absence) => `${name} (${absence.toLowerCase()})`,
+  },
 };
 export default members;

@@ -1,40 +1,39 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
 import type { ModuleInput } from "../../../api/types/ModuleInput.ts";
 import type { ModuleUpdate } from "../../../api/types/ModuleUpdate.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
-import type { TenantAccess } from "../../../api/types/TenantAccess.ts";
 import type { ValueList } from "../../../api/types/ValueList.ts";
 import type { ExtendedSchema } from "../schema.ts";
-import { useOpenBatch } from "../../../core/Batch.tsx";
-import { languagesOf } from "../../../core/languages.ts";
+import { SettingsLockText } from "../../../core/SettingsLock.tsx";
 import { useTenant } from "../../../core/tenant.ts";
 import { culture, t } from "../../../i18n/index.ts";
 import { named, ownName } from "../../../i18n/names.ts";
-import { languageName } from "../../../i18n/words.ts";
-import type { Group, Property, Value } from "../../../property-grid/index.ts";
-import { Button, ErrorNote, useUnsavedChanges } from "../../../ui/controls.tsx";
+import type { Group, Value } from "../../../property-grid/index.ts";
+import { Button, SaveButton, useUnsavedChanges, SavingButton } from "../../../ui/controls.tsx";
+import { useTyped } from "../../../ui/typing.ts";
 import { moduleKeyFor } from "../keys.ts";
 import { useSchemaChange } from "../queries.ts";
+import { Asked } from "./Asked.tsx";
 import { useArrivals } from "./FieldGrid.tsx";
 import {
   errorsOf,
   Grid,
   LABELS,
-  nameProperties,
   nameValues,
-  newNameProperties,
   OtherError,
   renamed,
-  translations,
 } from "./Grid.tsx";
-import { EnvironmentsButton, READ_ONLY } from "./ListGrid.tsx";
+import { EnvironmentsButton } from "./ListGrid.tsx";
 import { objectsOf } from "./model.ts";
 import { keyOf, namesToSend } from "./naming.ts";
-import { neededBy, wayBetween } from "./needs.ts";
+import { neededBy } from "./needs.ts";
+import { groupOf, groupsIn, propertyOf } from "./parameters.ts";
 import { pathTo, pathToModule } from "./place.ts";
+import { useModuleActions } from "./queries.ts";
 import { RemoveButton } from "./Removal.tsx";
 import { SeeArchived } from "./SeeArchived.tsx";
 import type { Arrival } from "./scope.ts";
@@ -52,11 +51,16 @@ interface Props {
   modules: OwnModule[];
 }
 
+/** Why something cannot be changed, and what to do about it. */
+export interface Lock {
+  why: ReactNode;
+  action: ReactNode;
+}
+
 /** Why modules cannot be changed here, if they cannot, and what to do about it. */
 export function useModuleLock(
   elsewhere = t.modules.elsewhere,
-  notOpen = t.modules.notOpen,
-): { why: ReactNode; action: ReactNode } | null {
+): Lock | null {
   const { tenant, production, can } = useTenant();
   if (!can("schemas.create_modules")) {
     return {
@@ -68,86 +72,42 @@ export function useModuleLock(
       action: null,
     };
   }
-  if (!production) {
-    // Only administrators have this page.
-    return { why: elsewhere, action: tenant.is_admin && <EnvironmentsButton /> };
-  }
-  return tenant.settings_locked ? { why: notOpen, action: <OpenBatch /> } : null;
+  return !production || tenant.settings_locked
+    ? whereToChange(Boolean(production), tenant.is_admin, elsewhere)
+    : null;
 }
 
-function OpenBatch() {
-  const open = useOpenBatch();
-  return (
-    <>
-      <ErrorNote error={open.error} />
-      <Button primary busy={open.isPending} onClick={() => open.mutate()}>
-        {t.environments.changeSettings}
-      </Button>
-    </>
-  );
+/** The same for the page of a record: a production that keeps no version changes its own. */
+export function useScreenLock(): Lock | null {
+  const { tenant, production } = useTenant();
+  return tenant.settings_locked
+    ? whereToChange(Boolean(production), tenant.is_admin, t.arrange.elsewhere)
+    : null;
 }
 
-const descriptionProperties = (tenant: TenantAccess, readOnly: boolean): Property[] =>
-  languagesOf(tenant).map((language, index) => ({
-    key: DESCRIPTIONS + language,
-    label: index === 0 ? t.modules.description : t.modules.descriptionIn(languageName(language)),
-    group: index === 0 ? "general" : "translations",
-    type: "text",
-    multiline: true,
-    readOnly,
-  }));
+const whereToChange = (copy: boolean, isAdmin: boolean, elsewhere: string): Lock =>
+  copy
+    ? // Something is in the way.
+      { why: <SettingsLockText />, action: null }
+    : // Only administrators have this page.
+      { why: elsewhere, action: isAdmin && <EnvironmentsButton /> };
 
-interface Needable {
+/** A module to open. */
+interface Opened {
   key: string;
   name: string;
-  /** Its objects. */
-  detail: string;
   to: string;
-  /** Why it cannot be needed, if it cannot. */
-  refused: string | undefined;
 }
 
-/** What a module can need: the blocks of the CRM, then the other modules. */
-function needable({ structure, modules }: Props, module?: OwnModule): Needable[] {
-  const blocks = structure.blocks.flatMap(({ key, names }): Needable[] => {
-    const objects = objectsOf(structure).filter(({ block }) => block === key);
-    if (objects.length === 0) return [];
-    const detail = objects.map((table) => ownName(table.names)).join(", ");
-    return [
-      { key, name: ownName(names), detail, to: pathTo(objects[0]!.object), refused: undefined },
-    ];
+/** Those that can be needed: the blocks of the CRM, then the modules of the tenant. */
+function openable({ structure, modules }: Props): Opened[] {
+  const blocks = structure.blocks.flatMap(({ key, names }): Opened[] => {
+    const first = objectsOf(structure).find(({ block }) => block === key);
+    return first ? [{ key, name: ownName(names), to: pathTo(first.object) }] : [];
   });
-  const others = modules
-    .filter(({ key }) => key !== module?.key)
-    .map(({ key, labels }): Needable => {
-      const way = module && wayBetween(modules, key, module.key);
-      return {
-        key,
-        name: named(labels),
-        detail:
-          objectsOf(structure)
-            .filter(({ block }) => block === key)
-            .map((table) => ownName(table.names))
-            .join(", ") || t.modules.noObjectYet,
-        to: pathToModule(key),
-        refused: way
-          ? t.reasons.module_circle({ path: way.map((one) => one.labels) })
-          : undefined,
-      };
-    });
-  return [...blocks, ...others.toSorted((a, b) => a.name.localeCompare(b.name, culture))];
+  const own = modules.map(({ key, labels }) => ({ key, name: named(labels), to: pathToModule(key) }));
+  return [...blocks, ...own.toSorted((a, b) => a.name.localeCompare(b.name, culture))];
 }
-
-const needProperties = (all: Needable[], needs: string[]): Property[] =>
-  all.map(({ key, name, detail, refused }) => ({
-    key: NEEDS + key,
-    label: name,
-    group: "needs",
-    type: "check",
-    detail,
-    // One that is ticked can always be unticked.
-    ...(refused && !needs.includes(key) && { disabled: true, help: refused }),
-  }));
 
 const valuesOf = ({ labels, descriptions, needs }: Draft): Record<string, Value> => ({
   ...nameValues(labels),
@@ -165,11 +125,8 @@ function changed(draft: Draft, property: string, value: Value): Draft {
   return { ...draft, needs: value ? [...others, needed] : others };
 }
 
-const GENERAL = (): Group => ({ key: "general", label: t.objects.general });
-const NEEDED = (): Group => ({ key: "needs", label: t.modules.needs, help: t.modules.needsHelp });
-
 /** Modules to open. */
-function useRows(): (key: string, label: string, items: Omit<Needable, "refused">[]) => Group {
+function useRows(): (key: string, label: string, items: Opened[]) => Group {
   const { path } = useTenant();
   const navigate = useNavigate();
   return (key, label, items) => ({
@@ -200,42 +157,47 @@ const itsUses = (uses: Use[], open: (to: string) => void): Group => ({
   },
 });
 
+interface NeedsProps {
+  module: OwnModule;
+  typing: NonNullable<Arrival["typing"]>;
+}
+
 /**
  * What a module needs, and nothing else, for a field that misses an object: goes back to it,
  * with what was typed there.
  */
-export function NeedsGrid({
-  structure,
-  modules,
-  module,
-  typing,
-}: Props & { module: OwnModule; typing: NonNullable<Arrival["typing"]> }) {
-  const { api } = useTenant();
+export const NeedsGrid = (props: NeedsProps) => (
+  <Asked path={`modules/${props.module.key}`}>{(form) => <Needs {...props} form={form} />}</Asked>
+);
+
+function Needs({ module, typing, form }: NeedsProps & { form: ActionForm }) {
+  const { perform } = useTenant();
   const lock = useModuleLock();
   const { labels, descriptions } = module;
   const [needs, setNeeds] = useState<string[] | null>(null);
   const draft = { labels, descriptions, needs: needs ?? module.needs };
-  const leaving = useUnsavedChanges(needs !== null || typing.changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(needs !== null || typing.changed, toSave);
   const goTo = useArrivals(leaving.leave);
   const back = (arrival: Arrival) => {
     leaving.release();
     goTo(pathTo(typing.object, typing.place), arrival);
   };
   const save = useSchemaChange(
-    (input: ModuleUpdate) => api("PUT", `/schemas/modules/${module.key}`, input),
+    (input: ModuleUpdate) => perform(form.action, "PUT", `/schemas/modules/${module.key}`, input),
     () => back({ notice: t.links.modulesSaved, typing: { ...typing, changed: true } }),
   );
-  const properties = lock
-    ? []
-    : needProperties(needable({ structure, modules }, module), module.needs);
+  const ofNeeds = ({ group }: { group: string }) => group === "needs";
+  const properties = lock ? [] : form.parameters.filter(ofNeeds).map((one) => propertyOf(one));
   return (
     <>
       <Grid
+        form={toSave}
         subject={`${module.key} needs${lock ? " locked" : ""}`}
         kind={named(labels)}
         title={t.links.chooseModules}
         lock={lock?.why}
-        groups={lock ? [] : [NEEDED()]}
+        groups={lock ? [] : groupsIn(form, "needs")}
         properties={properties}
         values={valuesOf(draft)}
         onChange={(key, value) => setNeeds(changed(draft, key, value).needs)}
@@ -248,9 +210,7 @@ export function NeedsGrid({
             ) : (
               <>
                 <OtherError error={save.error} properties={properties} />
-                <Button type="submit" primary busy={save.isPending}>
-                  {t.links.saveAndReturn}
-                </Button>
+                <SavingButton busy={save.isPending}>{t.links.saveAndReturn}</SavingButton>
               </>
             )}
             <Button onClick={() => back(typing.changed ? { typing } : {})}>
@@ -264,43 +224,57 @@ export function NeedsGrid({
   );
 }
 
+interface ModuleProps extends Props {
+  module: OwnModule;
+  schemas: ExtendedSchema[];
+  lists: ValueList[];
+}
+
 /** A module that the tenant made: its key never changes. */
-export function ModuleGrid({
+export const ModuleGrid = (props: ModuleProps) => (
+  <Asked path={`modules/${props.module.key}`}>{(form) => <Known {...props} form={form} />}</Asked>
+);
+
+function Known({
   structure,
   modules,
   module,
   schemas,
   lists,
-}: Props & { module: OwnModule; schemas: ExtendedSchema[]; lists: ValueList[] }) {
-  const { tenant, production, path, api } = useTenant();
+  form,
+}: ModuleProps & { form: ActionForm }) {
+  const { tenant, production, path, perform } = useTenant();
   const navigate = useNavigate();
   const { state } = useLocation();
   const lock = useModuleLock();
+  const deletion = useModuleActions(module.key).data?.whole.find(({ key }) => key === "delete");
   const locked = lock !== null;
   const rows = useRows();
-  const [typed, setTyped] = useState<Draft | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const leaving = useUnsavedChanges(typed !== null);
+  const toSave = useRef<HTMLFormElement>(null);
   const { labels, descriptions, needs } = module;
-  const draft = typed ?? { labels, descriptions, needs };
+  const { typed, draft, setTyped, sends, keeps } = useTyped<Draft>({ labels, descriptions, needs });
+  const leaving = useUnsavedChanges(typed !== null, toSave);
   const save = useSchemaChange(
-    (input: ModuleUpdate) => api("PUT", `/schemas/modules/${module.key}`, input),
+    (input: ModuleUpdate) => {
+      sends(input);
+      return perform(form.action, "PUT", `/schemas/modules/${module.key}`, input);
+    },
     () => {
-      setTyped(null);
-      setDone(t.objects.saved);
+      setDone(keeps() ? t.objects.saved : null);
     },
   );
-  const all = needable({ structure, modules }, module);
-  const properties: Property[] = [
-    ...nameProperties(tenant, locked),
-    { ...READ_ONLY, key: "key", label: t.objects.key },
-    ...descriptionProperties(tenant, locked),
-    ...(locked ? [] : needProperties(all, needs)),
-  ];
+  const all = openable({ structure, modules });
+  // What it needs is then a list of modules to open.
+  const properties = form.parameters
+    .filter(({ group }) => !(locked && group === "needs"))
+    .map((one) => propertyOf(one, locked));
+  const group = (key: string) => groupsIn(form, key);
   const usedBy = neededBy(modules, module.key).map((one) => one.key);
   return (
     <>
       <Grid
+        form={toSave}
         // The button that starts the changes goes with the lock.
         subject={locked ? `${module.key} locked` : module.key}
         // A copy is one of the same company.
@@ -309,15 +283,15 @@ export function ModuleGrid({
         lock={lock?.why}
         done={done}
         groups={[
-          GENERAL(),
-          locked
-            ? rows("needs", t.modules.needs, all.filter(({ key }) => needs.includes(key)))
-            : NEEDED(),
+          ...group("general"),
+          ...(locked
+            ? [rows("needs", t.modules.needs, all.filter(({ key }) => needs.includes(key)))]
+            : group("needs")),
           ...(needs.length > 0
             ? [itsUses(usesOf(structure, schemas, lists, module), (to) => void navigate(path(to)))]
             : []),
           rows("neededBy", t.modules.neededBy, all.filter(({ key }) => usedBy.includes(key))),
-          ...translations(tenant),
+          ...group("translations"),
         ]}
         properties={properties}
         values={{ ...valuesOf(draft), key: module.key }}
@@ -333,10 +307,9 @@ export function ModuleGrid({
           ) : (
             <>
               <OtherError error={save.error} properties={properties} />
-              <Button type="submit" primary busy={save.isPending} idle={!typed}>
-                {t.common.save}
-              </Button>
+              <SaveButton changed={typed !== null} busy={save.isPending} />
               <RemoveButton
+                action={deletion}
                 what={{ kind: "module", module: module.key, object: null, key: module.key }}
                 name={named(module.labels)}
                 to="objets"
@@ -350,8 +323,12 @@ export function ModuleGrid({
   );
 }
 
-export function NewModuleGrid({ structure, modules }: Props) {
-  const { tenant, production, path, api } = useTenant();
+export const NewModuleGrid = () => (
+  <Asked path="new-module">{(form) => <New form={form} />}</Asked>
+);
+
+function New({ form }: { form: ActionForm }) {
+  const { tenant, production, path, perform } = useTenant();
   const navigate = useNavigate();
   const lock = useModuleLock();
   const [draft, setDraft] = useState<Draft>({
@@ -360,7 +337,8 @@ export function NewModuleGrid({ structure, modules }: Props) {
     needs: [],
   });
   const [touched, setTouched] = useState(false);
-  const leaving = useUnsavedChanges(touched);
+  const toSave = useRef<HTMLFormElement>(null);
+  const leaving = useUnsavedChanges(touched, toSave);
   const goTo = useArrivals(leaving.leave);
   // One that is taken is refused: the key shown is always the one it gets.
   const key = keyOf(draft.labels, [], moduleKeyFor);
@@ -368,21 +346,14 @@ export function NewModuleGrid({ structure, modules }: Props) {
   const add = useSchemaChange(
     async ({ labels, ...rest }: Draft) => {
       const input: ModuleInput = { key, labels: namesToSend(tenant, labels, LABELS), ...rest };
-      return api<OwnModule>("POST", "/schemas/modules", input);
+      return perform<OwnModule>(form.action, "POST", "/schemas/modules", input);
     },
     (module) => {
       leaving.release();
       goTo(pathToModule(module.key), { notice: t.modules.created });
     },
   );
-  const properties: Property[] = lock
-    ? []
-    : [
-        ...newNameProperties(tenant, false),
-        { ...READ_ONLY, key: "key", label: t.objects.key, help: t.objects.keyHelp },
-        ...descriptionProperties(tenant, false),
-        ...needProperties(needable({ structure, modules }), draft.needs),
-      ];
+  const properties = lock ? [] : form.parameters.map((one) => propertyOf(one));
   const errors = errorsOf(add.error, properties);
   // It was about another key.
   if (asked !== key) delete errors["key"];
@@ -394,13 +365,15 @@ export function NewModuleGrid({ structure, modules }: Props) {
   return (
     <>
       <Grid
+        form={toSave}
         subject={lock ? "new locked" : "new"}
+        making
         kind={
           production ? t.modules.testEnvironment(tenant.name) : t.modules.oneOf(tenant.name)
         }
         title={t.modules.add}
         lock={lock?.why}
-        groups={lock ? [] : [GENERAL(), NEEDED(), ...translations(tenant)]}
+        groups={lock ? [] : form.groups.map(groupOf)}
         properties={properties}
         values={{ ...valuesOf(draft), key }}
         onChange={(property, value) => {

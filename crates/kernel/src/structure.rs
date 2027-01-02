@@ -4,12 +4,15 @@
 //! Modules only tell what [`ObjectType`] does not: names, columns and links
 //! come from there.
 
+use std::sync::Arc;
+
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::culture::Names;
+use crate::culture::{Labels, Names};
 use crate::events::{Catalogue, Column, Links, ListKey, ObjectType, Part, link_of};
-use crate::{OwnObject, OwnPart, Permission, RegistryError};
+use crate::records::RecordType;
+use crate::{OWN_PREFIX, OwnObject, OwnPart, Permission, RegistryError};
 
 /// A module as people know it. Several modules of the program can make one.
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -38,6 +41,8 @@ pub struct ObjectTable {
     pub object: &'static str,
     /// Several of them, as shown to people.
     pub names: Names,
+    /// The button that adds one: « Nouveau compte ». Any record has a usual one.
+    pub adds: Option<Names>,
     /// Needed to see them.
     pub read: Permission,
     pub fields: &'static [Shown],
@@ -68,9 +73,37 @@ pub struct PartTable {
 pub enum PartLook {
     /// A table of its own, with the name of several of its rows.
     Table(Names),
+    /// The same with one row at most for each record: what only some of them have.
+    Specialization(Names),
+    /// The same for the rows of another part of the object: what only some of them have.
+    /// `host` is the full name of their table, and `column` the one that leads to them.
+    RowSpecialization {
+        host: &'static str,
+        column: &'static str,
+        names: Names,
+    },
     /// A link: the column `to` leads to another object, and there can be any
     /// number on each side.
     Relation { to: &'static str, names: Names },
+}
+
+impl PartLook {
+    pub const fn names(self) -> Names {
+        match self {
+            Self::Table(names)
+            | Self::Specialization(names)
+            | Self::RowSpecialization { names, .. }
+            | Self::Relation { names, .. } => names,
+        }
+    }
+
+    /// The table whose rows have it, when it is not for the records.
+    pub const fn host(self) -> Option<&'static str> {
+        match self {
+            Self::RowSpecialization { host, .. } => Some(host),
+            _ => None,
+        }
+    }
 }
 
 /// A column of a table, and what it holds.
@@ -79,6 +112,15 @@ pub struct Shown {
     pub key: &'static str,
     pub kind: FieldKind,
     required: bool,
+    /// Whether someone who adds a record is asked for it. The others are filled in later,
+    /// on its page.
+    asked: bool,
+    /// What it has then, until the person says something else.
+    usual: Option<&'static str>,
+    /// It tells who someone is. Tenants can say it of others, and never take this away.
+    personal: bool,
+    /// It comes with what a service found: no preset gives it, and nobody is asked for it.
+    found: bool,
     /// For a [`FieldKind::Choice`]: what the column can have.
     pub choices: &'static [Choice],
 }
@@ -90,12 +132,69 @@ pub struct Choice {
     pub names: Names,
 }
 
+/// What a value is among: those of the program, or some that the settings of the tenant make,
+/// such as the steps of a workflow.
+#[derive(Clone, Debug)]
+pub enum Choices {
+    Program(&'static [Choice]),
+    Tenant(Arc<[(String, Labels)]>),
+}
+
+impl Choices {
+    pub const NONE: Self = Self::Program(&[]);
+
+    /// The key and the name of each one, in order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, Labels)> {
+        let (program, tenant) = match self {
+            Self::Program(choices) => (*choices, &[][..]),
+            Self::Tenant(choices) => (&[][..], &**choices),
+        };
+        let program = program.iter().map(|one| (one.key, one.names.into()));
+        program.chain(
+            tenant
+                .iter()
+                .map(|(key, labels)| (key.as_str(), labels.clone())),
+        )
+    }
+
+    /// What the one with this key is called.
+    pub fn name(&self, key: &str) -> Option<Labels> {
+        self.iter()
+            .find(|(one, _)| *one == key)
+            .map(|(_, labels)| labels)
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.iter().map(|(key, _)| key)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys().next().is_none()
+    }
+}
+
+impl From<&'static [Choice]> for Choices {
+    fn from(choices: &'static [Choice]) -> Self {
+        Self::Program(choices)
+    }
+}
+
+impl<const N: usize> From<&'static [Choice; N]> for Choices {
+    fn from(choices: &'static [Choice; N]) -> Self {
+        Self::Program(choices)
+    }
+}
+
 impl Shown {
     pub const fn new(key: &'static str, kind: FieldKind) -> Self {
         Self {
             key,
             kind,
             required: false,
+            asked: false,
+            usual: None,
+            personal: false,
+            found: false,
             choices: &[],
         }
     }
@@ -120,6 +219,46 @@ impl Shown {
         self.required = true;
         self
     }
+
+    pub const fn is_required(&self) -> bool {
+        self.required
+    }
+
+    pub const fn asked(mut self) -> Self {
+        self.asked = true;
+        self
+    }
+
+    pub const fn is_asked(&self) -> bool {
+        self.asked
+    }
+
+    pub const fn personal(mut self) -> Self {
+        self.personal = true;
+        self
+    }
+
+    pub const fn is_personal(&self) -> bool {
+        self.personal
+    }
+
+    pub const fn found(mut self) -> Self {
+        self.found = true;
+        self
+    }
+
+    pub const fn is_found(&self) -> bool {
+        self.found
+    }
+
+    pub const fn usually(mut self, value: &'static str) -> Self {
+        self.usual = Some(value);
+        self
+    }
+
+    pub const fn usual(&self) -> Option<&'static str> {
+        self.usual
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -142,16 +281,16 @@ pub enum FieldKind {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "Structure")]
-pub(crate) struct View {
-    blocks: Vec<Block>,
-    tables: Vec<TableView>,
-    links: Vec<LinkView>,
+pub struct View {
+    pub blocks: Vec<Block>,
+    pub tables: Vec<TableView>,
+    pub links: Vec<LinkView>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
-enum TableKind {
+pub enum TableKind {
     /// The standard of what exists on its own.
     Object,
     /// The standard of what is always inside a record.
@@ -164,59 +303,61 @@ enum TableKind {
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "StructureTable")]
-struct TableView {
+pub struct TableView {
     /// Never changes: the key of a list, or the full name of a table.
-    key: &'static str,
-    kind: TableKind,
+    pub key: &'static str,
+    pub kind: TableKind,
     /// Key of its block.
-    block: &'static str,
+    pub block: &'static str,
     /// Type of object that it holds, or that its rows belong to.
-    object: &'static str,
-    names: Names,
+    pub object: &'static str,
+    pub names: Names,
     /// One of its rows.
-    one: Names,
+    pub one: Names,
     /// Permission needed to see its rows.
-    read: &'static str,
+    pub read: &'static str,
     /// Its name in the schemas, when tenants add fields to it.
-    target: Option<&'static str>,
-    values: Option<Values>,
-    fields: Vec<FieldView>,
+    pub target: Option<&'static str>,
+    pub values: Option<Values>,
+    pub fields: Vec<FieldView>,
 }
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "NativeField")]
-struct FieldView {
-    key: &'static str,
-    names: Names,
-    kind: FieldKind,
-    required: bool,
+pub struct FieldView {
+    pub key: &'static str,
+    pub names: Names,
+    pub kind: FieldKind,
+    pub required: bool,
     /// One of what it leads to.
-    target: Option<Names>,
+    pub target: Option<Names>,
 }
 
-#[derive(Clone, Copy, Serialize, TS)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
-enum LinkKind {
+pub enum LinkKind {
     /// Each row has one at most of the other table.
     Column,
     /// Each row belongs to one of the other table.
     Part,
+    /// The same, and there is one at most.
+    Specialization,
     /// Any number on both sides. The table with the same key has what it holds.
     Relation,
 }
 
 #[derive(Clone, Serialize, TS)]
 #[ts(export, rename = "StructureLink")]
-struct LinkView {
-    key: String,
-    kind: LinkKind,
+pub struct LinkView {
+    pub key: String,
+    pub kind: LinkKind,
     /// Keys of the tables.
-    from: &'static str,
-    to: &'static str,
+    pub from: &'static str,
+    pub to: &'static str,
     /// Column of the first one. None for a relation.
-    field: Option<&'static str>,
-    required: bool,
+    pub field: Option<&'static str>,
+    pub required: bool,
 }
 
 fn key_of(object: &ObjectType) -> &'static str {
@@ -279,6 +420,53 @@ const DATES: [Column; 2] = [
         ),
     },
 ];
+
+/// A field that the CRM supplies, as [`View`] shows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Supplied {
+    /// Full name of its table.
+    pub table: &'static str,
+    pub key: &'static str,
+    /// The code says that it tells who someone is.
+    pub personal: bool,
+}
+
+/// All those of a type of record and of the tables linked to it, as they are shown.
+pub fn supplied(record: &RecordType) -> Vec<Supplied> {
+    let of = |table, shown: &'static [Shown]| {
+        let each = move |one: &Shown| Supplied {
+            table,
+            key: one.key,
+            personal: one.personal,
+        };
+        shown.iter().map(each)
+    };
+    let plain = |table, key| Supplied {
+        table,
+        key,
+        personal: false,
+    };
+    let (object, table) = (record.object, record.table);
+    let mut all: Vec<_> = of(object.table, table.fields).collect();
+    if object.name.starts_with(OWN_PREFIX) {
+        all.extend(DATES.map(|date| plain(object.table, date.key)));
+    }
+    for described in table.parts {
+        let mut parts = object.parts.iter();
+        if let Some(part) = parts.find(|part| part.field == described.field) {
+            if matches!(
+                described.look,
+                PartLook::Table(_)
+                    | PartLook::Specialization(_)
+                    | PartLook::RowSpecialization { .. }
+            ) {
+                all.push(plain(part.table, part.owner));
+            }
+            all.extend(of(part.table, described.fields));
+        }
+    }
+    all
+}
 
 impl View {
     /// With the objects that a tenant made, which its own modules arrange, and
@@ -384,8 +572,16 @@ impl View {
             fields: Vec::new(),
             ..one.clone()
         };
-        let names = match described.look {
-            PartLook::Table(names) => names,
+        let (names, link, field, to) = match described.look {
+            PartLook::Table(names) => (names, LinkKind::Part, part.owner, one.key),
+            PartLook::Specialization(names) => {
+                (names, LinkKind::Specialization, part.owner, one.key)
+            }
+            PartLook::RowSpecialization {
+                host,
+                column,
+                names,
+            } => (names, LinkKind::Specialization, column, host),
             PartLook::Relation { to: column, names } => {
                 let other = link_of(part.links, column).and_then(|name| catalogue.object(name));
                 let fields = self.fields(
@@ -413,19 +609,22 @@ impl View {
             }
         };
         self.links.push(LinkView {
-            key: format!("{}.{}", part.table, part.owner),
-            kind: LinkKind::Part,
+            key: format!("{}.{field}", part.table),
+            kind: link,
             from: part.table,
-            to: one.key,
-            field: Some(part.owner),
+            to,
+            field: Some(field),
             required: true,
         });
+        // A row of the host, which comes before what only some of its rows have.
+        let about = self.tables.iter().find(|table| table.key == to);
+        let about = about.map_or(one.one, |table| table.one);
         let mut fields = vec![FieldView {
-            key: part.owner,
-            names: one.one,
+            key: field,
+            names: about,
             kind: FieldKind::Object,
             required: true,
-            target: Some(one.one),
+            target: Some(about),
         }];
         let own = self.fields(
             part.table,

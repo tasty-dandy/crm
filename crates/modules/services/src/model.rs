@@ -2,27 +2,34 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use axum::http::HeaderName;
-use crm_kernel::culture::{Labels, Language};
-use crm_kernel::services::{Caller, ServiceAccess, ServiceFailure, Url};
+use crm_kernel::actions::Action;
+use crm_kernel::culture::{Labels, Language, Names};
+use crm_kernel::services::{ServiceAccess, ServiceFailure};
 use crm_kernel::uses::Usage;
-use crm_kernel::{Code, Error, OWN_PREFIX, Reason as Common, Result, Sends, text};
-use percent_encoding::percent_decode_str;
+use crm_kernel::{Code, Error, OWN_PREFIX, Reason as Common, Result, Sends};
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
-use serde_json::Map;
+use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::Reason;
+use crate::native::RECORD;
+use crate::way::Way;
 
-const MAX_KEY: usize = 40;
-const MAX_ADDRESS: usize = 1000;
+pub(crate) const MAX_KEY: usize = 40;
 const MAX_INPUTS: usize = 10;
-const MAX_SENT: usize = 30;
-const MAX_OUTPUTS: usize = 20;
-const MAX_DEPTH: usize = 10;
+
+/// How a service is made. The only one for now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceType")]
+pub enum ServiceType {
+    /// Calls a method of an outside contract.
+    OpenApi,
+}
 
 /// What it does there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -31,193 +38,76 @@ const MAX_DEPTH: usize = 10;
 pub enum Effect {
     /// Only asks: a copy really calls it.
     Reads,
-    /// Sends or changes something: a copy gives the example, unless someone says
-    /// otherwise there.
+    /// Sends or changes something: a copy has the answer that the contract announces,
+    /// unless someone says otherwise there.
     Changes,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "UPPERCASE")]
-#[ts(export, rename = "ServiceMethod")]
-pub enum Method {
-    Get,
-    Post,
-    Put,
-    Patch,
-    Delete,
-}
-
-impl Method {
-    pub fn told(self) -> axum::http::Method {
-        match self {
-            Self::Get => axum::http::Method::GET,
-            Self::Post => axum::http::Method::POST,
-            Self::Put => axum::http::Method::PUT,
-            Self::Patch => axum::http::Method::PATCH,
-            Self::Delete => axum::http::Method::DELETE,
-        }
-    }
-
-    fn has_body(self) -> bool {
-        matches!(self, Self::Post | Self::Put | Self::Patch)
-    }
-}
-
-/// How the body is written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// What an outside service can be given: its scripts have it as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
-#[ts(export, rename = "ServiceBody")]
-pub enum Body {
-    Json,
-    Form,
+#[ts(export, rename = "ServiceInputType")]
+pub enum InputType {
+    #[default]
+    Text,
+    Number,
+    Boolean,
+    /// `YYYY-MM-DD`
+    Date,
 }
 
-/// Something that whoever uses the service gives: a text.
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Something that whoever uses the service gives. What it does not say is left out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ServiceInputPart")]
 pub struct Input {
     pub key: String,
     pub labels: Labels,
+    /// A text by default.
+    #[serde(rename = "type", default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<InputType>")]
+    pub input_type: InputType,
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<bool>")]
+    pub required: bool,
+    /// Key of the norm that a text respects.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional)]
+    pub norm: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, rename = "SentPlace")]
-pub enum Place {
-    /// A parameter of the address: `?q=`.
-    Query,
-    /// Takes the place of `{name}` in the address.
-    Path,
-    Header,
-    Body,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, rename = "SentValue")]
-pub enum Value {
-    /// Key of what is given.
-    Input(String),
-    /// Always the same.
-    Text(String),
-}
-
-/// A value that the request has, with the name that the site knows it by.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, rename = "ServiceSent")]
-pub struct Sent {
-    pub place: Place,
-    pub name: String,
-    pub value: Value,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export, rename = "KeyPlace")]
-pub enum KeyPlace {
-    /// `Authorization: Bearer`.
-    Bearer,
-    Header,
-    Query,
-}
-
-/// Where the key goes. The key itself is not a setting.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, rename = "ServiceKeyPlace")]
-pub struct Access {
-    pub place: KeyPlace,
-    /// Of the header or of the parameter. Empty for the first one.
-    #[serde(default)]
-    pub name: String,
-}
-
-/// Something of the answer that is kept.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-#[ts(export, rename = "ServiceOutput")]
-pub struct Output {
-    pub key: String,
-    pub labels: Labels,
-    /// The names that lead there from each result. A number is a place in a list.
-    pub path: Vec<String>,
-    /// What a copy gives instead of calling, for a service that changes something.
-    #[serde(default)]
-    pub example: String,
-}
-
+/// Its scripts are in JSLT. The first two have the record and what is given, at the top;
+/// the last one has the answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "ServiceDefinition")]
 pub struct Definition {
+    #[serde(rename = "type")]
+    pub service_type: ServiceType,
     pub effect: Effect,
-    /// Gives several results, or a single one.
-    pub several: bool,
+    /// Full name of a contract: `m_messaging:sms`.
+    pub contract: String,
+    /// Key of a method there: `POST /messages`.
+    pub method: String,
+    /// Type of the record that it works on, if it needs one.
+    pub object: Option<String>,
     pub inputs: Vec<Input>,
-    pub method: Method,
-    /// `https://api.example.com/cities/{code}`, without parameters.
-    pub address: String,
-    pub body: Body,
-    pub sent: Vec<Sent>,
-    pub access: Option<Access>,
-    /// The names that lead to the results in the answer. Empty if it is them.
-    pub rows: Vec<String>,
-    pub outputs: Vec<Output>,
-}
-
-/// Headers that a service cannot have: the CRM writes them, or they would change
-/// where the request goes or how long it is.
-const RESERVED: [&str; 12] = [
-    "accept-encoding",
-    "authorization",
-    "connection",
-    "content-length",
-    "content-type",
-    "cookie",
-    "expect",
-    "host",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-];
-
-fn check_header(name: &str, of_key: bool) -> Result<()> {
-    let reserved = |header: &HeaderName| {
-        let known = header.as_str();
-        !(of_key && known == "authorization")
-            && (RESERVED.contains(&known) || known.starts_with("proxy-"))
-    };
-    match HeaderName::from_bytes(name.as_bytes()) {
-        Ok(header) if !reserved(&header) => Ok(()),
-        _ => Err(Error::invalid(Reason::HeaderRefused {
-            name: name.to_owned(),
-        })),
-    }
-}
-
-/// The parts of the path of an address, as whoever wrote it did.
-pub fn segments(url: &Url) -> Vec<String> {
-    let segments = url.path_segments().into_iter().flatten();
-    let written = |one| percent_decode_str(one).decode_utf8_lossy().into_owned();
-    segments.map(written).collect()
-}
-
-/// The names between braces in the path of an address.
-pub fn placeholders(url: &Url) -> Vec<String> {
-    let segments = segments(url);
-    let names = segments.iter().flat_map(|one| {
-        let parts = one.split('{').skip(1);
-        parts.filter_map(|part| Some(part.split_once('}')?.0.to_owned()))
-    });
-    names.collect()
-}
-
-/// The site of an address: `https://api.example.com`.
-pub fn site(url: &Url) -> String {
-    url.origin().ascii_serialization()
+    /// Gives what goes in the address and the headers, by name. Empty if nothing does.
+    pub parameters: String,
+    /// Gives the JSON that is sent. Empty if nothing is.
+    pub body: String,
+    /// Gives what is kept: an object, or a list for several results. Empty to keep nothing.
+    pub keep: String,
+    /// Types of the other records that its scripts read. The CRM works them out.
+    #[serde(default)]
+    pub reads: Vec<String>,
+    /// Names of what is kept, as far as they can be told. Worked out too.
+    #[serde(default)]
+    pub gives: Vec<String>,
 }
 
 fn check_key(field: String, key: &str) -> Result<()> {
@@ -233,222 +123,99 @@ fn check_key(field: String, key: &str) -> Result<()> {
     Err(refused.on(field))
 }
 
-fn check_count(field: &str, count: usize, max: usize) -> Result<()> {
-    if count > max {
-        return Err(Error::invalid(Reason::TooManyParts { max }).on(field));
-    }
-    Ok(())
-}
-
-fn check_path(field: &str, path: &[String]) -> Result<()> {
-    check_count(field, path.len(), MAX_DEPTH)?;
-    for name in path {
-        // As the site writes it, spaces included.
-        text::required(field, name.clone())?;
-    }
-    Ok(())
-}
-
 impl Definition {
-    pub fn input(&self, key: &str) -> Option<&Input> {
-        self.inputs.iter().find(|input| input.key == key)
-    }
-
-    pub fn output(&self, key: &str) -> Option<&Output> {
-        self.outputs.iter().find(|output| output.key == key)
-    }
-
     /// Whether it can fill what someone creates: they type one text, and nothing
     /// changes elsewhere while they do.
     pub fn suits_a_table(&self) -> bool {
-        self.effect == Effect::Reads && self.inputs.len() == 1
+        self.effect == Effect::Reads
+            && self.object.is_none()
+            && matches!(&self.inputs[..], [one] if one.input_type == InputType::Text)
     }
 
-    pub fn url(&self) -> Result<Url> {
-        let refused = |reason| Error::invalid(reason).on("definition.address");
-        let url = Url::parse(&self.address).map_err(|_| refused(Reason::AddressUnreadable))?;
-        if url.host_str().is_none_or(str::is_empty) || url.cannot_be_a_base() {
-            return Err(refused(Reason::AddressUnreadable));
-        }
-        let full = !url.username().is_empty()
-            || url.password().is_some()
-            || url.query().is_some()
-            || url.fragment().is_some();
-        if full {
-            return Err(refused(Reason::AddressTooFull));
-        }
-        Ok(url)
+    /// Keys of the norms that its texts respect.
+    pub fn norms(&self) -> Vec<String> {
+        let norms = self.inputs.iter().filter_map(|input| input.norm.clone());
+        norms.collect()
     }
 
-    /// The same, refused if it is no address that the CRM calls. Its name is looked
-    /// up: to call without any transaction open.
-    pub async fn check_address(&self, caller: &Caller) -> Result<Url> {
-        let url = self.url()?;
-        let refused = |reason| Err(Error::invalid(reason).on("definition.address"));
-        if !caller.allows(&url) {
-            return refused(match url.scheme() {
-                "https" => Reason::AddressNotPublic,
-                _ => Reason::AddressNotSecure,
-            });
-        }
-        if !caller.is_public(&url).await {
-            return refused(Reason::AddressNotPublic);
-        }
-        Ok(url)
+    /// Everything that it relies on and that has a module, by full name.
+    pub fn relies_on(&self) -> impl Iterator<Item = &str> {
+        let others = self.object.iter().chain(&self.reads);
+        others.chain([&self.contract]).map(String::as_str)
     }
 
-    /// Cleaned up, without asking for what someone writing it may not know yet.
-    pub fn drafted(mut self, language: Language) -> Result<Self> {
-        self.address = self.address.trim().to_owned();
-        if self.address.is_empty() {
-            return Err(Error::invalid(Common::Required).on("definition.address"));
+    /// Cleaned up. What its contract and its scripts say of it is checked elsewhere.
+    pub fn checked(mut self, language: Language) -> Result<Self> {
+        for (field, value) in [
+            ("definition.contract", &self.contract),
+            ("definition.method", &self.method),
+        ] {
+            if value.is_empty() {
+                return Err(Error::invalid(Common::Required).on(field));
+            }
         }
-        if self.address.len() > MAX_ADDRESS {
-            let error = Error::invalid(Common::TooLong { max: MAX_ADDRESS });
-            return Err(error.on("definition.address"));
+        if self.inputs.len() > MAX_INPUTS {
+            let error = Error::invalid(Reason::TooManyParts { max: MAX_INPUTS });
+            return Err(error.on("definition.inputs"));
         }
-        check_count("definition.inputs", self.inputs.len(), MAX_INPUTS)?;
-        check_count("definition.sent", self.sent.len(), MAX_SENT)?;
-        check_count("definition.outputs", self.outputs.len(), MAX_OUTPUTS)?;
-        check_path("definition.rows", &self.rows)?;
-        let (mut inputs, mut outputs) = (HashSet::new(), HashSet::new());
-        let keys = (self.inputs.iter().enumerate())
-            .map(|(i, input)| (format!("definition.inputs[{i}]"), &input.key))
-            .map(|(field, key)| (field, key, inputs.insert(key.clone())));
-        let kept = (self.outputs.iter().enumerate())
-            .map(|(i, output)| (format!("definition.outputs[{i}]"), &output.key))
-            .map(|(field, key)| (field, key, outputs.insert(key.clone())));
-        for (field, key, new) in keys.chain(kept) {
-            check_key(format!("{field}.key"), key)?;
-            if !new {
-                let error = Error::invalid(Reason::PartKeyTwice { key: key.clone() });
+        let mut keys = HashSet::new();
+        for (i, input) in self.inputs.iter_mut().enumerate() {
+            let field = format!("definition.inputs[{i}]");
+            check_key(format!("{field}.key"), &input.key)?;
+            // The record has this one.
+            if input.key == RECORD || !keys.insert(input.key.clone()) {
+                let key = input.key.clone();
+                let error = Error::invalid(Reason::PartKeyTwice { key });
                 return Err(error.on(format!("{field}.key")));
             }
-        }
-        for (i, input) in self.inputs.iter_mut().enumerate() {
             let labels = std::mem::take(&mut input.labels);
-            let field = format!("definition.inputs[{i}]");
             let labels = labels.validated("labels", language);
             input.labels = labels.map_err(|error| error.within(&field))?;
-        }
-        for (i, output) in self.outputs.iter_mut().enumerate() {
-            let field = format!("definition.outputs[{i}]");
-            let labels = std::mem::take(&mut output.labels);
-            let labels = labels.validated("labels", language);
-            output.labels = labels.map_err(|error| error.within(&field))?;
-            let example = std::mem::take(&mut output.example);
-            let example = text::optional(&format!("{field}.example"), Some(example))?;
-            output.example = example.unwrap_or_default();
-            if output.path.is_empty() {
-                return Err(Error::invalid(Common::Required).on(format!("{field}.path")));
+            if input.norm.is_some() && input.input_type != InputType::Text {
+                let error = Error::invalid(crm_schemas::Reason::RuleMismatch);
+                return Err(error.on(format!("{field}.norm")));
             }
-            check_path(&format!("{field}.path"), &output.path)?;
         }
-        self.check_sent()?;
+        for script in [&mut self.parameters, &mut self.body, &mut self.keep] {
+            if script.trim().is_empty() {
+                script.clear();
+            }
+        }
         Ok(self)
     }
 
-    fn check_sent(&self) -> Result<()> {
-        let names = placeholders(&self.url()?);
-        let mut seen = HashSet::new();
-        for (i, sent) in self.sent.iter().enumerate() {
-            let at = |error: Error, part: &str| error.on(format!("definition.sent[{i}].{part}"));
-            let name = &sent.name;
-            text::required(&format!("definition.sent[{i}].name"), name.clone())?;
-            match sent.place {
-                Place::Path if !names.contains(name) => {
-                    let name = name.clone();
-                    return Err(at(
-                        Error::invalid(Reason::PlaceholderUnknown { name }),
-                        "name",
-                    ));
-                }
-                Place::Header => check_header(name, false).map_err(|error| at(error, "name"))?,
-                Place::Body if !self.method.has_body() => {
-                    return Err(at(Error::invalid(Reason::BodyRefused), "place"));
-                }
-                _ => {}
-            }
-            // The names of headers have no case.
-            let same = match sent.place {
-                Place::Header => name.to_ascii_lowercase(),
-                _ => name.clone(),
-            };
-            if !seen.insert((sent.place, same)) {
-                let name = name.clone();
-                return Err(at(Error::invalid(Reason::SentTwice { name }), "name"));
-            }
-            match &sent.value {
-                Value::Input(key) if self.input(key).is_none() => {
-                    let key = key.clone();
-                    return Err(at(Error::invalid(Reason::UnknownInput { key }), "value"));
-                }
-                Value::Input(_) => {}
-                Value::Text(text) => {
-                    text::required(&format!("definition.sent[{i}].value"), text.clone())?;
-                }
-            }
-        }
-        for name in names {
-            if !seen.contains(&(Place::Path, name.clone())) {
-                let error = Error::invalid(Reason::PlaceholderEmpty { name });
-                return Err(error.on("definition.address"));
-            }
-        }
-        let Some(access) = &self.access else {
-            return Ok(());
+    /// SHA-256 of all that tells where a request goes and what it has, its contract
+    /// included, and of what is kept of the answer. What is asked of a value sends
+    /// nothing more.
+    fn fingerprint(&self, way: Option<&Way>) -> Result<String> {
+        let asked = |input: &Input| Input {
+            required: false,
+            norm: None,
+            ..input.clone()
         };
-        let taken = match access.place {
-            KeyPlace::Bearer => return Ok(()),
-            KeyPlace::Header => {
-                check_header(&access.name, true)
-                    .map_err(|error| error.on("definition.access.name"))?;
-                (Place::Header, access.name.to_ascii_lowercase())
-            }
-            KeyPlace::Query => {
-                text::required("definition.access.name", access.name.clone())?;
-                (Place::Query, access.name.clone())
-            }
-        };
-        if seen.contains(&taken) {
-            let name = access.name.clone();
-            return Err(Error::invalid(Reason::SentTwice { name }).on("definition.access.name"));
-        }
-        Ok(())
-    }
-
-    /// The same, for one that others will use.
-    pub fn complete(self, language: Language) -> Result<Self> {
-        let checked = self.drafted(language)?;
-        if checked.outputs.is_empty() && checked.effect == Effect::Reads {
-            return Err(Error::invalid(Common::Required).on("definition.outputs"));
-        }
-        Ok(checked)
-    }
-
-    /// SHA-256 of all that tells where a request goes and what it has: what is kept
-    /// of the answer stays in the CRM.
-    fn fingerprint(&self) -> Result<String> {
+        let inputs: Vec<_> = self.inputs.iter().map(asked).collect();
         let said = serde_json::to_vec(&(
+            self.service_type,
             self.effect,
-            &self.inputs,
-            self.method,
-            &self.address,
-            self.body,
-            &self.sent,
-            &self.access,
+            &self.object,
+            &inputs,
+            way,
+            &self.parameters,
+            &self.body,
+            &self.keep,
         ))?;
         Ok(hex::encode(Sha256::digest(said)))
     }
 
-    /// What someone types that leaves the CRM.
-    fn told(&self) -> Vec<Labels> {
-        let sent = |input: &&Input| {
-            let mut all = self.sent.iter();
-            all.any(|sent| sent.value == Value::Input(input.key.clone()))
-        };
-        let inputs = self.inputs.iter().filter(sent);
-        inputs.map(|input| input.labels.clone()).collect()
+    fn scripts(&self) -> BTreeMap<String, String> {
+        let all = [
+            ("parameters", &self.parameters),
+            ("body", &self.body),
+            ("keep", &self.keep),
+        ];
+        let all = all.into_iter().filter(|(_, script)| !script.is_empty());
+        all.map(|(name, script)| (name.to_owned(), script.clone()))
+            .collect()
     }
 }
 
@@ -476,49 +243,77 @@ impl Service {
         name_of(&self.module, &self.key)
     }
 
-    /// What an administrator accepts. `asks`: the production needs its key now.
-    pub fn code(&self, module: Labels, asks: bool) -> Result<Code> {
+    /// What an administrator accepts. `way`: what its contract says now. `asks`: the
+    /// production needs its key now.
+    pub fn code(&self, way: Option<&Way>, module: Labels, asks: bool) -> Result<Code> {
         let definition = &self.definition.0;
+        let inputs = definition.inputs.iter();
         Ok(Code {
             id: self.id,
             labels: self.labels.clone(),
             module,
-            fingerprint: definition.fingerprint()?,
+            fingerprint: definition.fingerprint(way)?,
             rights: Vec::new(),
             files: BTreeMap::new(),
             sends: Some(Sends {
-                site: site(&definition.url()?),
-                what: definition.told(),
+                site: way.map(Way::origin).unwrap_or_default(),
+                what: inputs.map(|input| input.labels.clone()).collect(),
                 changes: definition.effect == Effect::Changes,
-                needs_key: asks && definition.access.is_some(),
+                needs_key: asks && way.is_some_and(Way::needs_key),
+                scripts: definition.scripts(),
             }),
         })
     }
 }
 
-/// Some values that a service gives, by the keys of its outputs.
-pub type Found = BTreeMap<String, String>;
+/// Some values that a service gives, by the names that its last script gives them.
+/// In its order: the first ones tell the most.
+pub type Found = IndexMap<String, String>;
+
+/// Why a service gives nothing, for who sets it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
+#[ts(export, rename = "ServiceTrouble")]
+pub struct Trouble {
+    pub failure: ServiceFailure,
+    /// The words of the engine about a script, in French.
+    pub detail: Option<String>,
+}
+
+impl From<ServiceFailure> for Trouble {
+    fn from(failure: ServiceFailure) -> Self {
+        Self {
+            failure,
+            detail: None,
+        }
+    }
+}
+
+/// What goes to a site, without the key.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+#[ts(export, rename = "ServiceRequest")]
+pub struct Leaving {
+    pub verb: String,
+    pub url: String,
+    pub headers: BTreeMap<String, String>,
+    #[ts(type = "unknown")]
+    pub body: Option<Value>,
+}
 
 /// What comes of trying a service.
 #[derive(Debug, Default, Serialize, TS)]
 #[ts(export)]
 pub struct ServiceTrial {
-    pub failure: Option<ServiceFailure>,
-    /// Nothing was called: this is the example.
+    /// Why nothing leaves, or nothing came back.
+    pub trouble: Option<Trouble>,
+    /// What leaves, or would. `null` if nobody gave what it takes.
+    pub request: Option<Leaving>,
+    /// Nothing was called: the answer is the one that the contract announces.
     pub example: bool,
+    #[ts(type = "unknown")]
+    pub answer: Option<Value>,
+    /// Why nothing is kept of this answer.
+    pub unread: Option<Trouble>,
     pub results: Vec<Found>,
-    /// What leads to the results in the answer, and what the first one has: to choose
-    /// from.
-    pub rows: Vec<String>,
-    pub received: Vec<Received>,
-}
-
-/// A value of the first result.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
-#[ts(export, rename = "ServiceReceived")]
-pub struct Received {
-    pub path: Vec<String>,
-    pub sample: String,
 }
 
 /// Which field of a table receives what the service gives.
@@ -560,6 +355,8 @@ pub struct FillView {
     /// Names of the service, and of what it is given.
     pub labels: Labels,
     pub input: Labels,
+    /// The only countries that it knows, or none if it does not say.
+    pub countries: Vec<String>,
 }
 
 /// A result of a service, as values of a new row.
@@ -568,9 +365,9 @@ pub struct FillView {
 pub struct Proposal {
     pub title: String,
     #[ts(type = "Record<string, unknown>")]
-    pub fields: Map<String, serde_json::Value>,
+    pub fields: Map<String, Value>,
     #[ts(type = "Record<string, unknown>")]
-    pub extended: Map<String, serde_json::Value>,
+    pub extended: Map<String, Value>,
 }
 
 /// With what this environment has for it.
@@ -581,17 +378,97 @@ pub struct ServiceView {
     pub service: Service,
     /// What it is now, to give back when it is saved.
     pub version: String,
-    /// Where its key goes: `https://api.example.com`.
-    pub site: String,
+    /// Where it goes: `https://api.example.com`. `null` if its contract does not have its
+    /// method any more.
+    pub site: Option<String>,
     pub access: ServiceAccess,
-    /// This environment has a key for this site, or it needs none.
+    /// It works with a key.
+    pub takes_key: bool,
+    /// This environment has a key for this site, or can do without.
     pub has_key: bool,
     /// In a production: nobody accepted what it sends now.
     pub stopped: bool,
     pub used_by: Vec<Usage>,
+    pub actions: Vec<Action<ServiceAction>>,
 }
 
-#[derive(Debug, Deserialize, TS)]
+/// A service of the CRM that can fill a table, as whoever chooses one sees it.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct NativeFiller {
+    pub name: String,
+    pub labels: Labels,
+    /// What it is for.
+    pub category: Labels,
+    /// Keys of what it gives.
+    pub gives: Vec<String>,
+}
+
+/// Those that exist, and what can be done without any of them.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Services {
+    pub services: Vec<Service>,
+    /// Those of the CRM that can fill a table.
+    pub native: Vec<NativeFiller>,
+    pub add: Action<ServiceAction>,
+    pub try_out: Action<ServiceAction>,
+}
+
+/// What can be done with the services: the buttons of the screens, and what a program is
+/// given. Not their keys: only people have them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "ServiceAction")]
+pub enum ServiceAction {
+    Add,
+    Change,
+    Delete,
+    /// Shows what leaves, and calls.
+    Try,
+    /// Whether a copy really calls it.
+    SetLive,
+}
+
+impl ServiceAction {
+    /// `off`: what would refuse it now.
+    pub fn told(self, off: Option<&Error>) -> Action<Self> {
+        let names = match self {
+            Self::Add => Names::new(
+                "Ajouter le service",
+                "Add the service",
+                "Añadir el servicio",
+                "Dienst hinzufügen",
+                "Aggiungere il servizio",
+            ),
+            Self::Change => Names::new(
+                "Modifier le service",
+                "Change the service",
+                "Modificar el servicio",
+                "Dienst ändern",
+                "Modificare il servizio",
+            ),
+            Self::Delete => Names::new(
+                "Supprimer le service",
+                "Delete the service",
+                "Eliminar el servicio",
+                "Dienst löschen",
+                "Eliminare il servizio",
+            ),
+            Self::Try => Names::new("Essayer", "Try", "Probar", "Ausprobieren", "Provare"),
+            Self::SetLive => Names::new(
+                "Appeler vraiment le site",
+                "Really call the site",
+                "Llamar de verdad al sitio",
+                "Website wirklich aufrufen",
+                "Chiamare davvero il sito",
+            ),
+        };
+        Action::new(self, names, off)
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ServiceInput {
@@ -606,11 +483,31 @@ pub struct ServiceInput {
     pub confirmed: bool,
 }
 
+/// What a service is tried with.
+#[derive(Debug, Default, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ServiceTry {
+    /// As whatever calls it would give them: `record` for the record. `null`: only what is
+    /// kept of the answer is looked at.
+    #[ts(type = "Record<string, unknown> | null")]
+    pub inputs: Option<Map<String, Value>>,
+    /// Calls the site. Otherwise, only shows what would leave.
+    pub call: bool,
+    /// What the site answered before, if nobody calls it now. Otherwise, what its contract
+    /// announces.
+    #[serde(default)]
+    #[ts(optional, type = "unknown")]
+    pub answer: Option<Value>,
+}
+
 /// A service that nobody saved yet, with something to try it with.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ServiceDraft {
+    /// Key of its module.
+    pub module: String,
     /// The one that is being changed: its key is used, for the same site.
     #[ts(optional)]
     pub service: Option<Uuid>,
@@ -618,9 +515,42 @@ pub struct ServiceDraft {
     /// Typed, and not saved yet.
     #[ts(optional)]
     pub access_key: Option<String>,
-    pub inputs: BTreeMap<String, String>,
+    pub asked: ServiceTry,
 }
 
 pub fn check_service_key(key: &str) -> Result<()> {
     check_key("key".to_owned(), key)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// A production only calls what was accepted.
+    #[test]
+    fn all_that_leaves_is_accepted() {
+        let of = |change: &dyn Fn(&mut Definition)| {
+            let mut definition: Definition = serde_json::from_value(json!({
+                "type": "open_api", "effect": "changes", "contract": "m_sms:sms",
+                "method": "POST /messages", "object": "account",
+                "inputs": [{ "key": "text", "labels": { "fr": "Texte" } }],
+                "parameters": "", "body": "{ \"to\": $.phone }", "keep": "",
+            }))
+            .unwrap();
+            change(&mut definition);
+            definition.fingerprint(None).unwrap()
+        };
+        let accepted = of(&|_| ());
+        assert_eq!(accepted, of(&|one| one.inputs[0].required = true));
+        assert_eq!(accepted, of(&|one| one.gives = vec!["a".to_owned()]));
+        assert_ne!(accepted, of(&|one| one.body.push(' ')));
+        assert_ne!(accepted, of(&|one| one.keep.push('1')));
+        assert_ne!(accepted, of(&|one| one.object = None));
+        assert_ne!(
+            accepted,
+            of(&|one| one.inputs[0].input_type = InputType::Number)
+        );
+    }
 }

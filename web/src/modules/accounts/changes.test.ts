@@ -2,11 +2,11 @@ import { expect, test } from "vitest";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { Field } from "../../api/types/Field.ts";
-import { authorOf, differences, originOf } from "../records/changes.ts";
+import { authorOf, differences, originOf, toldOnce } from "../records/changes.ts";
 import { draftOf, inputOf, isTouched, merge } from "../records/form.ts";
 import { labelOf, type Words } from "../records/kind.ts";
 import { describe, ownWords } from "./changes.ts";
-import { type AccountField, ACCOUNTS, offFormat } from "./kind.ts";
+import { type AccountField, ACCOUNTS, cityOf, offFormat } from "./kind.ts";
 
 const account: AccountDetail = {
   id: "1",
@@ -25,6 +25,7 @@ const account: AccountDetail = {
   archived_at: null,
   addresses: [],
   off_format: [],
+  specializations: [],
   extended: { size: 10 },
 };
 const size: Field = {
@@ -36,7 +37,7 @@ const size: Field = {
   multiple: false,
   required: false,
   list: null,
-  nested_schema_id: null, target: null, norm: null, minimum: null, maximum: null,
+  nested_schema_id: null, target: null, format: null, masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, numbering: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
   column_name: "x_size",
@@ -51,8 +52,13 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     occurred_at: "",
     actor: "token:Site web",
     actor_name: null,
+    connection: null,
     origin: null,
     origin_name: null,
+    brought: null, of: null,
+    merged_with: null,
+    labels: null,
+    sent: null,
     kind,
     changes: changes.map((change) => ({
       table_name: "accounts.accounts",
@@ -116,6 +122,14 @@ test("events are told in plain words", () => {
     verb: "a modifié la fiche",
     details: ["Statut : Prospect → Client", "Effectif : 10 → 12"],
   });
+  const merged = { ...event("account.merged", [status]), merged_with: "b" };
+  expect(describe(merged, words, names)).toMatchObject({
+    details: ["Statut : Prospect → Client"],
+    records: [{ target: "accounts", id: "b", object: "L'autre fiche" }],
+  });
+  // What changed is told once.
+  const other = { ...event("account.updated", []), operation_id: "before" };
+  expect(toldOnce([merged, event("account.updated", []), other])).toEqual([merged, other]);
   const gone = {
     table_name: "accounts.addresses",
     before: { kind: "billing", city: "Nantes" },
@@ -125,6 +139,8 @@ test("events are told in plain words", () => {
   ]);
   const created = event("account.created", []);
   expect([authorOf(created), originOf(created)]).toEqual(["Site web", null]);
+  const byKey = { ...created, actor: "user:1", actor_name: "Zoé", connection: "Site web" };
+  expect(authorOf(byKey)).toBe("Zoé, via Site web");
   const reaction = { ...created, actor: "system:sales.next", origin: "user:1", origin_name: "Zoé" };
   expect([authorOf(reaction), originOf(reaction)]).toEqual(["Le système", "Zoé"]);
 });
@@ -144,6 +160,81 @@ test("the properties of an address are told with it", () => {
     "type billing, Brest",
     "Horaires : 8 h → 7 h",
   ]);
+});
+
+test("both addresses are told when one takes what the other had", () => {
+  const billing = { ...size, id: "b", key: "billing", labels: { fr: "Facturation" }, type: "boolean" as const, column_name: "x_billing" };
+  const schema = { id: "s", target: "accounts.addresses", name: "", fields: [billing], lists: [], norms: [], created_at: "", archived_at: null };
+  const own = { ...words, schemas: [schema] };
+  const row = (row_id: string, city: string, was: object | null, is: object | null) => ({
+    table_name: "accounts.addresses",
+    row_id,
+    before: was && { kind: "other", city, ...was },
+    after: is && { kind: "other", city, ...is },
+  });
+  const told = (kind: string, ...changes: ReturnType<typeof row>[]) =>
+    describe(event(`account.address_${kind}`, changes as never), own, names).details;
+  const [yes, no] = [{ x_billing: true }, { x_billing: false }];
+  expect(told("updated", row("l", "Lyon", yes, no), row("n", "Nantes", no, yes))).toEqual([
+    "type other, Nantes",
+    "Facturation : Non → Oui",
+    "type other, Lyon · Facturation : Oui → Non",
+  ]);
+  expect(told("removed", row("n", "Nantes", yes, null), row("l", "Lyon", no, yes))).toEqual([
+    "type other, Nantes",
+    "type other, Lyon · Facturation : Non → Oui",
+  ]);
+});
+
+test("another main address tells which one it replaces", () => {
+  const row = (row_id: string, before: object | null, after: object | null) => ({
+    table_name: "accounts.addresses",
+    row_id,
+    before: before as never,
+    after: after as never,
+  });
+  const nantes = { kind: "billing", city: "Nantes" };
+  const brest = { kind: "shipping", city: "Brest" };
+  const main = { is_primary: true };
+  const not = { is_primary: false };
+  const told = (kind: string, ...changes: ReturnType<typeof row>[]) =>
+    describe(event(`account.address_${kind}`, changes), words, names).details;
+  const left = row("n", { ...nantes, ...main }, { ...nantes, ...not });
+  expect(told("updated", left, row("b", { ...brest, ...not }, { ...brest, ...main }))).toEqual([
+    "type shipping, Brest",
+    "Adresse principale : Non → Oui",
+    "type billing, Nantes n'est plus l'adresse principale",
+  ]);
+  expect(told("added", left, row("b", null, { ...brest, ...main }))).toEqual([
+    "type shipping, Brest",
+    "Adresse principale : Oui",
+    "type billing, Nantes n'est plus l'adresse principale",
+  ]);
+  expect(told("updated", left)).toEqual(["type billing, Nantes", "Adresse principale : Oui → Non"]);
+  expect(told("removed", row("n", { ...nantes, ...main }, null))).toEqual([
+    "type billing, Nantes",
+    "Adresse principale : Oui",
+  ]);
+  const verified = (is_verified: boolean) => ({ ...nantes, is_verified });
+  expect(told("updated", row("n", verified(false), verified(true)))).toEqual([
+    "type billing, Nantes",
+    "Adresse reconnue.",
+  ]);
+  expect(told("added", row("n", null, verified(true)))).toEqual(["type billing, Nantes"]);
+  // From before there were main addresses.
+  expect(told("updated", row("n", nantes, { ...nantes, ...not }))).toEqual(["type billing, Nantes"]);
+});
+
+test("the city is the one of the main address, if there is one", () => {
+  const address = (city: string, kind: string, is_primary = false) => ({
+    id: city, kind, line1: "", line2: null, postal_code: null, city, country: "FR", is_primary,
+    is_verified: false, latitude: null, longitude: null, is_position_outdated: false,
+  });
+  const [lyon, nantes] = [address("Lyon", "other"), address("Nantes", "billing")];
+  expect(cityOf([])).toBeUndefined();
+  expect(cityOf([lyon])).toBe("Lyon");
+  expect(cityOf([lyon, nantes])).toBe("Nantes");
+  expect(cityOf([lyon, nantes, address("Brest", "shipping", true)])).toBe("Brest");
 });
 
 test("the properties of the time are still told", () => {

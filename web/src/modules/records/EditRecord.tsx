@@ -1,5 +1,5 @@
-import { type ReactNode, useState } from "react";
-import { useParams } from "react-router";
+import { type ReactNode, useRef, useState } from "react";
+import { Navigate, useParams } from "react-router";
 import { isRefused } from "../../api/error.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -18,14 +18,19 @@ import {
 } from "../../ui/controls.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { Live } from "../schemas/formula/Live.tsx";
+import { WithChanges } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { withdrawnIn } from "../schemas/values.ts";
+import { actionOf, useRecordActions } from "./actions.tsx";
 import { authorOf, differences, same } from "./changes.ts";
 import { draftOf, inputOf, isTouched, merge, type RecordDraft } from "./form.ts";
-import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Words } from "./kind.ts";
-import { RecordLockNote, useRecordLock } from "./lock.tsx";
+import { type AnyRecord, apiOf, labelOf, propertiesOf, type RecordKind, type Words, writeOf } from "./kind.ts";
+import { RecordLockNote, usePause } from "./lock.tsx";
 import { useRecord, useSave } from "./queries.ts";
 import { Refusal, useFocusOnRefusal } from "./Refusal.tsx";
+import { targetOf } from "./kind.ts";
+import { OfRecord, useSpecializations } from "./specializations.tsx";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
@@ -61,7 +66,20 @@ export function EditRecord<Key extends string, Detail extends AnyRecord>(
   const { path } = useTenant();
   const record = useRecord<Detail>(kind, id!);
   const schemas = useSchemas();
-  const error = record.error ?? schemas.error;
+  const actions = useRecordActions(kind, id!);
+  const error = record.error ?? schemas.error ?? actions.error;
+  const ready =
+    record.data && schemas.data && actions.data && record.isFetchedAfterMount
+      ? { initial: record.data, schemas: schemas.data }
+      : null;
+  // Only asked when it opens: archived meanwhile, what was typed is still there.
+  const [wasOpen, setOpen] = useState(false);
+  if (ready && !wasOpen) {
+    if (!actionOf(actions.data, "edit")) {
+      return <Navigate to={path(`${kind.path}/${id}`)} replace />;
+    }
+    setOpen(true);
+  }
   return (
     <div className="stack">
       <BackLink to={path(`${kind.path}/${id}`)}>
@@ -72,14 +90,17 @@ export function EditRecord<Key extends string, Detail extends AnyRecord>(
         <h1>{kind.texts.edit}</h1>
       </div>
       {/* Starts from what the server has now, not from what was read before. */}
-      {record.data && record.isFetchedAfterMount && schemas.data ? (
-        <Form key={id} {...props} initial={record.data} schemas={schemas.data} />
+      {ready ? (
+        <WithChanges kind={kind} id={ready.initial.id}>
+          <Form key={id} {...props} {...ready} />
+        </WithChanges>
       ) : error ? (
         <LoadFailure
           error={error}
           retry={() => {
             void record.refetch();
             void schemas.refetch();
+            void actions.refetch();
           }}
         />
       ) : (
@@ -103,7 +124,7 @@ function Form<Key extends string, Detail extends AnyRecord>({
   initial,
   schemas,
 }: Props<Key, Detail> & { initial: Detail; schemas: ExtendedSchema[] }) {
-  const { tenant, api, path } = useTenant();
+  const { tenant, api, path, can } = useTenant();
   const { id } = initial;
   const fields = propertiesOf(kind, schemas);
 
@@ -113,7 +134,8 @@ function Form<Key extends string, Detail extends AnyRecord>({
   const [conflict, setConflict] = useState<Conflict<Detail> | null>(null);
 
   const baseDraft = draftOf(kind, base, fields, schemas);
-  const unsaved = useUnsavedChanges(!same(baseDraft, draft));
+  const form = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(!same(baseDraft, draft), form);
   const save = useSave(
     kind,
     id,
@@ -137,16 +159,32 @@ function Form<Key extends string, Detail extends AnyRecord>({
     },
     onSuccess: setConflict,
   });
-  const form = useFocusOnRefusal(save.error);
-  const locked = useRecordLock(kind);
+  useFocusOnRefusal(save.error, form);
+  const specialized = useSpecializations({
+    target: targetOf(kind),
+    schemas,
+    record: { ...base, ...inputOf(kind, draft, fields, schemas) },
+    drafts: draft.specializations,
+    onChange: (specializations) => setDraft({ ...draft, specializations }),
+    saved: base.specializations,
+  });
+  // Some can only change one of its specializations.
+  const whole = can(writeOf(kind));
+  const nothing = !whole && specialized.active.length === 0;
+  const locked = usePause() || nothing;
   const busy = save.isPending || compare.isPending;
   const clash = isRefused(save.error, "record_changed");
 
   const left = [
-    ...(toChange?.(draft) ?? []),
-    ...fields
+    ...((whole && toChange?.(draft)) || []),
+    ...(whole ? fields : [])
       .filter((field) => withdrawnIn(field, draft.extended[field.key], schemas).length > 0)
       .map(({ labels }) => named(labels)),
+    ...specialized.active.flatMap(({ key, fields }) =>
+      fields
+        .filter((field) => withdrawnIn(field, draft.specializations[key]?.[field.key], schemas).length > 0)
+        .map(({ labels }) => named(labels)),
+    ),
   ];
 
   const set = (key: Key, value: string) => setDraft({ ...draft, [key]: value });
@@ -171,7 +209,10 @@ function Form<Key extends string, Detail extends AnyRecord>({
         event.preventDefault();
         if (busy || locked || conflict) return;
         save.mutate(
-          { version: base.version, input: inputOf(kind, draft, fields, schemas) },
+          {
+            version: base.version,
+            input: () => specialized.sent(inputOf(kind, draft, fields, schemas)),
+          },
           {
             onError: (error) => {
               if (isRefused(error, "record_changed")) compare.mutate();
@@ -201,22 +242,40 @@ function Form<Key extends string, Detail extends AnyRecord>({
       )}
       <section className="card stack">
         <h2>{t.records.information}</h2>
-        {children({ base, draft, set, text, problem })}
+        <OfRecord kind={kind}>{children({ base, draft, set, text, problem })}</OfRecord>
       </section>
       {fields.some((field) => !field.archived_at) && (
         <section className="card stack">
           <h2>{t.records.propertiesOf(tenant.name)}</h2>
-          <ExtendedInput
-            fields={fields}
-            drafts={draft.extended}
-            onChange={(extended) => setDraft({ ...draft, extended })}
-            schemas={schemas}
-            error={save.error}
-            path="extended"
-          />
+          <OfRecord kind={kind}>
+            <Live target={targetOf(kind)} fields={fields} record={{ ...inputOf(kind, draft, fields, schemas), id }}>
+              <ExtendedInput
+                fields={fields}
+                drafts={draft.extended}
+                onChange={(extended) => setDraft({ ...draft, extended })}
+                schemas={schemas}
+                error={save.error}
+                path="extended"
+              />
+            </Live>
+          </OfRecord>
         </section>
       )}
-      {!clash && <Refusal kind={kind} error={save.error} fields={fields} record={draft} />}
+      {specialized.parts.map(({ key, part }) => (
+        <section key={key} className="card stack">
+          {part(save.error)}
+        </section>
+      ))}
+      <ErrorNote error={specialized.error} />
+      {!clash && (
+        <Refusal
+          kind={kind}
+          error={save.error}
+          fields={fields}
+          record={draft}
+          specializations={specialized.all}
+        />
+      )}
       <ErrorNote error={compare.error} />
       {conflict && <p>{t.records.mergeFirst}</p>}
       {left.length > 0 && !locked && (

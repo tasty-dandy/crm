@@ -11,6 +11,30 @@ kind: string, line1: string, line2: string | null, postal_code: string | null, c
  */
 country: string, 
 /**
+ * The one that was the main one no longer is.
+ */
+is_primary: boolean, 
+/**
+ * It is as a service found it. Without it, the address stays as it was, and is no longer
+ * verified once it is written otherwise.
+ */
+is_verified?: boolean, 
+/**
+ * Where it is, with `longitude`. Without them, it stays where it was. To take its place
+ * back, send `is_verified` or `is_position_outdated` too. Once it is written otherwise, it
+ * loses the place that a service found, and that someone gave is outdated.
+ */
+latitude?: number | null, longitude?: number | null, 
+/**
+ * Whether the place is still to be looked at. `false`: someone did.
+ */
+is_position_outdated?: boolean, 
+/**
  * Values of the custom properties, by property key.
  */
-extended: { [key in string]: JsonValue }, };
+extended: { [key in string]: JsonValue }, 
+/**
+ * Values of the specializations of its rows, by key then by property. Those that are not
+ * there stay as they are.
+ */
+specializations: { [key in string]: JsonValue }, };

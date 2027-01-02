@@ -2,8 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::button::Button;
+use chrono::{DateTime, Utc};
 use crm_kernel::culture::Labels;
+use crm_kernel::deeds::{Deed, ScreenAction};
 use crm_kernel::uses::Usage;
+use crm_schemas::ToldAction;
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use ts_rs::TS;
@@ -33,6 +37,8 @@ pub struct WidgetDetail {
     #[serde(flatten)]
     pub widget: Widget,
     pub used_by: Vec<Usage>,
+    /// To set it, then to delete it.
+    pub actions: [ToldAction; 2],
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
@@ -84,8 +90,23 @@ pub struct Definition {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>")]
     pub opens: bool,
+    /// A button above its records makes one more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adds: Option<Adds>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<Steps>,
+    /// What a click does, for a button.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub button: Option<Button>,
+}
+
+/// The button that makes a record of the type of the widget.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WidgetAdds")]
+pub struct Adds {
+    /// Its text: « Nouveau ticket ».
+    pub labels: Labels,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -95,6 +116,17 @@ pub struct Sort {
     pub information: String,
     #[serde(default)]
     pub descending: bool,
+}
+
+impl Sort {
+    /// As an address says it: a « - » puts the last ones first.
+    pub fn read(text: &str) -> Self {
+        let information = text.strip_prefix('-');
+        Self {
+            descending: information.is_some(),
+            information: information.unwrap_or(text).to_owned(),
+        }
+    }
 }
 
 /// What is in a place.
@@ -160,10 +192,10 @@ pub struct Step {
 pub struct Section {
     /// Among everything on the screen.
     pub key: String,
-    /// To find it when arranging the screen. Not shown otherwise.
+    /// Its name, above what is inside. None to show nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub name: Option<String>,
+    pub labels: Option<Labels>,
     pub width: Width,
     pub arrangement: Arrangement,
     /// None of it when there are tabs.
@@ -203,12 +235,65 @@ pub enum Arrangement {
 pub enum Item {
     Section(Section),
     Widget(Placed),
-    /// Supplied by a module.
-    Supplied {
-        key: String,
-        #[serde(default)]
-        size: Size,
-    },
+    Supplied(Block),
+    Link(PageLink),
+    List(RecordList),
+}
+
+/// What a module supplies, as the tenant set it on this screen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "SuppliedBlock")]
+pub struct Block {
+    pub key: String,
+    #[serde(default)]
+    pub size: Size,
+    /// The title that it has by itself otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub labels: Option<Labels>,
+    /// Key of the guard that the record of the screen must meet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub guard: Option<String>,
+    /// Keys of the properties that it shows, in this order, when it shows some. All of
+    /// them otherwise, even those that are added later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub fields: Option<Vec<String>>,
+}
+
+/// All the records of a type, to search, to sort and to create. Only on a page: it
+/// starts from no record.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct RecordList {
+    /// Among everything on the screen.
+    pub key: String,
+    /// Type of the records, that a tenant made.
+    pub object: String,
+    /// Keys of what each line tells after the name of the record, in this order: its
+    /// properties, and some of [`crate::check::LISTED`]. All of it otherwise, even what
+    /// is added later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub columns: Option<Vec<String>>,
+}
+
+/// It opens another page, that the tenant made.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct PageLink {
+    /// Among everything on the screen.
+    pub key: String,
+    /// Key of the screen of the page.
+    pub page: String,
+    /// The name of the page otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub labels: Option<Labels>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -263,6 +348,25 @@ pub struct Placed {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub hide_when_empty: bool,
+    /// A button is only shown when a step of a workflow waits for its event, or when a
+    /// workflow would start with it. One that no workflow listens to is always shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub awaited: bool,
+    /// The roles that see it, if it is not for everyone. Never for a button: the right is that
+    /// of its event.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<Uuid>>")]
+    pub roles: Vec<Uuid>,
+    /// Its button that makes one more record does nothing when the record of the screen does
+    /// not meet this guard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub add_guard: Option<String>,
+    /// What this button says then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub add_otherwise: Option<Labels>,
     /// The tab that a click on each step opens, by key of the step.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     #[ts(optional, as = "Option<BTreeMap<String, String>>")]
@@ -271,7 +375,6 @@ pub struct Placed {
 
 /// The sections of a screen, as a tenant arranged them.
 #[derive(Debug, Serialize, TS)]
-#[ts(export, rename = "ScreenLayout")]
 pub struct Layout {
     /// What it is now, to give back when it is saved. None if nobody arranged it.
     pub version: Option<String>,
@@ -282,6 +385,32 @@ pub struct Layout {
     /// Keys of what the modules supply and people do not want there. The rest is
     /// shown at the end when nobody placed it.
     pub removed: Vec<String>,
+}
+
+/// The same for those who arrange it.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "ScreenLayout")]
+pub struct LayoutView {
+    #[serde(flatten)]
+    #[ts(flatten)]
+    pub layout: Layout,
+    /// To arrange it. None for a page of the tenant.
+    #[ts(as = "Option<ScreenAction>")]
+    pub customize: Option<Deed>,
+    /// To have it as it comes again. None if it is.
+    #[ts(as = "Option<ScreenAction>")]
+    pub reset: Option<Deed>,
+    /// The last time that it was arranged. None if nobody did, or if it came with
+    /// what the tenant was made from.
+    pub changed: Option<LastChange>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct LastChange {
+    pub at: DateTime<Utc>,
+    /// Name of the person, when it was one.
+    pub by: Option<String>,
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -366,7 +495,9 @@ impl Item {
         match self {
             Self::Section(section) => &section.key,
             Self::Widget(placed) => &placed.key,
-            Self::Supplied { key, .. } => key,
+            Self::Supplied(block) => &block.key,
+            Self::Link(link) => &link.key,
+            Self::List(list) => &list.key,
         }
     }
 }
@@ -393,5 +524,12 @@ impl From<Whole> for Kept {
             } if removed.is_empty() && aside.is_empty() => Self::Sections(sections),
             whole => Self::Whole(whole),
         }
+    }
+}
+
+impl Definition {
+    /// The event that it sends, as the schemas name it.
+    pub fn event(&self) -> Option<&str> {
+        self.button.as_ref().map(|button| button.event.as_str())
     }
 }

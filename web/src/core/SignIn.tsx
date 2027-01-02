@@ -9,21 +9,23 @@ import type { NewSession } from "../api/types/NewSession.ts";
 import type { SignInPage } from "../api/types/SignInPage.ts";
 import { useAction } from "../api/useAction.ts";
 import { Button, ErrorNote, LoadFailure, PasswordInput, TextInput, usePageTitle } from "../ui/controls.tsx";
+import { opened, useCodeStep } from "./codes.ts";
+import { CodeStep } from "./CodeStep.tsx";
 import { Entrance } from "./Entrance.tsx";
 import { ProviderButtons } from "./oidc.tsx";
 import { useProviderByEmail } from "./ProviderByEmail.tsx";
 import { GeneralLink, Moved } from "./moves.tsx";
 import { profileQuery, signInPageQuery } from "./queries.ts";
+import { usePlace } from "./site.ts";
 import { t } from "../i18n/index.ts";
 
 /** Remembers the session and who opened it. */
 export function useOpenSession() {
   const queryClient = useQueryClient();
   return (session: NewSession) => {
-    const { token, expires_at: _, ...profile } = session;
     queryClient.clear();
-    queryClient.setQueryData(profileQuery.queryKey, profile);
-    openSession(token);
+    queryClient.setQueryData(profileQuery.queryKey, opened(session));
+    openSession(session.token);
   };
 }
 
@@ -53,7 +55,11 @@ export function TenantSignIn({ slug }: { slug: string }) {
   return (
     <Entrance title={page.data.name} intro={t.core.signInIntro}>
       <div className="stack tight">
-        <PasswordSignIn page={page.data} />
+        {page.data.only_provider ? (
+          <ImposedProvider page={page.data} />
+        ) : (
+          <PasswordSignIn page={page.data} />
+        )}
         {page.data.production && (
           <p>
             {t.environments.signInCopy}{" "}
@@ -62,10 +68,36 @@ export function TenantSignIn({ slug }: { slug: string }) {
             </GeneralLink>
           </p>
         )}
-        <ProviderButtons page={page.data} verb={t.core.continueWith} />
-        <LostPassword />
+        {!page.data.only_provider && (
+          <>
+            <ProviderButtons page={page.data} verb={t.core.continueWith} />
+            <LostPassword slug={slug} />
+          </>
+        )}
       </div>
     </Entrance>
+  );
+}
+
+/** Its administrators still have their password and their code, for when it is down. */
+function ImposedProvider({ page }: { page: SignInPage }) {
+  const [down, setDown] = useState(false);
+  const provider = page.providers.find(({ id }) => id === page.only_provider)?.name ?? "";
+  return (
+    <>
+      <ProviderButtons page={page} verb={t.core.continueWith} />
+      {down ? (
+        <>
+          <p className="banner info">{t.entrance.rescueHelp}</p>
+          <PasswordSignIn redirects={false} />
+          <LostPassword slug={page.slug} />
+        </>
+      ) : (
+        <button type="button" className="link" onClick={() => setDown(true)}>
+          {t.entrance.notWorking(provider)}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -86,27 +118,57 @@ export function AnySignIn() {
   );
 }
 
-function LostPassword() {
-  return <p className="muted">{t.core.lostPassword}</p>;
+/** `slug` is that of the company whose page this is, if any. */
+function LostPassword({ slug }: { slug?: string }) {
+  if (!usePlace().site.sends_emails) return <p className="muted">{t.core.lostPassword}</p>;
+  return (
+    <p>
+      <Link to="/mot-de-passe" state={slug ? { slug } : null}>
+        {t.core.forgottenPassword}
+      </Link>
+    </p>
+  );
 }
 
 /** `page` is that of the tenant whose address this is, if any. */
-function PasswordSignIn({ page = null }: { page?: SignInPage | null }) {
+function PasswordSignIn({
+  page = null,
+  redirects = true,
+}: {
+  page?: SignInPage | null;
+  /** Sends to their provider those whose e-mail address tells it. */
+  redirects?: boolean;
+}) {
   const open = useOpenSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const provider = useProviderByEmail(page, password);
+  const step = useCodeStep();
   const login = useAction({
     mutationFn: (body: Login) => request<NewSession>("POST", "/auth/login", { body }),
     onSuccess: open,
+    onError: step.onError,
   });
+  if (step.asked) {
+    return (
+      <CodeStep
+        error={login.error}
+        busy={login.isPending}
+        onCode={(code) => login.mutate({ email, password, code })}
+        onBack={() => {
+          step.leave();
+          login.reset();
+        }}
+      />
+    );
+  }
   const refused = isRefused(login.error, "wrong_credentials");
   return (
     <form
       className="stack tight"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!login.isPending) login.mutate({ email, password });
+        if (!login.isPending) login.mutate({ email, password, code: null });
       }}
     >
       {refused ? (
@@ -124,7 +186,7 @@ function PasswordSignIn({ page = null }: { page?: SignInPage | null }) {
         value={email}
         onChange={setEmail}
         onBlur={(event) => {
-          if (event.target.checkValidity()) provider.look(email);
+          if (redirects && event.target.checkValidity()) provider.look(email);
         }}
       />
       {provider.note}

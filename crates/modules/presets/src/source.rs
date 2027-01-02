@@ -9,8 +9,9 @@
 use std::collections::HashMap;
 
 use crm_kernel::culture::{Labels, Names};
-use crm_kernel::records::{RecordType, Way};
-use crm_kernel::{Context, Result, TenantTx, auth};
+use crm_kernel::masks::Masks;
+use crm_kernel::records::{EXTENDED, RecordType, Way};
+use crm_kernel::{Context, Named, Result, TenantTx, auth};
 use crm_schemas::{Field, FieldType, Table};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -37,6 +38,7 @@ const PERSON: Names = Names::new(
     "Persona connessa",
 );
 const EMAIL: Names = Names::new("E-mail", "Email", "Correo electrónico", "E-Mail", "E-mail");
+const ME: Names = Names::new("Moi", "Me", "Yo", "Ich", "Io");
 const TEAM: Names = Names::new("Équipe", "Team", "Equipo", "Team", "Team");
 
 /// The custom properties of the tenant, by target.
@@ -52,8 +54,8 @@ pub struct Slot {
 }
 
 impl Slot {
-    /// `None` for a group: no single value to copy. Nor for a link: the record
-    /// that it leads to is not in every environment that the preset goes to.
+    /// `None` for a group: no single value to copy. Nor for a file, or a link to a record: it
+    /// is not in every environment that the preset goes to.
     pub fn of_property(field: &Field) -> Option<Self> {
         let kind = match field.field_type {
             FieldType::Text => Kind::Text,
@@ -61,7 +63,11 @@ impl Slot {
             FieldType::Boolean => Kind::Boolean,
             FieldType::Date => Kind::Date,
             FieldType::List => Kind::List,
-            FieldType::Link | FieldType::Object => return None,
+            FieldType::Link => match field.names()? {
+                Named::Member => Kind::Person,
+                Named::Team => Kind::Team,
+            },
+            FieldType::File | FieldType::Object => return None,
         };
         Some(Self {
             kind,
@@ -85,7 +91,14 @@ impl Slot {
     /// Whether it can have what the other holds. The choices of the program only
     /// mean something where they are.
     pub fn takes(&self, other: &Self) -> bool {
-        self == other && self.kind != Kind::Choice
+        match self.kind {
+            Kind::Choice => false,
+            // One can be among several.
+            Kind::Person | Kind::Team => {
+                self.kind == other.kind && (self.multiple || !other.multiple)
+            }
+            _ => self == other,
+        }
     }
 }
 
@@ -96,6 +109,9 @@ enum At {
     PersonName,
     PersonEmail,
     PersonTeam,
+    /// Themselves, and their team, for the fields that name people.
+    Person,
+    PersonTeamId,
     /// In the parent, or in the record that this column of the parent leads to.
     Record {
         via: Option<&'static str>,
@@ -164,6 +180,8 @@ pub fn all(
         fixed("user.name", PERSON, NAME, Kind::Text, At::PersonName),
         fixed("user.email", PERSON, EMAIL, Kind::Text, At::PersonEmail),
         fixed("user.team", PERSON, TEAM, Kind::Text, At::PersonTeam),
+        fixed("user.id", PERSON, ME, Kind::Person, At::Person),
+        fixed("user.team_id", PERSON, TEAM, Kind::Team, At::PersonTeamId),
     ];
     // A record that belongs to none has no parent.
     if target.table.name == target.table.object {
@@ -227,9 +245,94 @@ pub fn all(
     found
 }
 
-struct Row {
-    columns: Value,
-    extended: Map<String, Value>,
+/// What a record has now.
+pub struct Row {
+    /// All those of its table, even the ones that are told to nobody.
+    pub columns: Value,
+    /// By the keys of its properties. The masked ones are only told in part.
+    pub extended: Map<String, Value>,
+    /// What these have in full. Out of sight: nothing that goes through here tells it.
+    masked: HashMap<String, (Field, Value)>,
+}
+
+impl Row {
+    /// Of its own field, or of a property.
+    fn get(&self, key: &str, custom: bool) -> Option<&Value> {
+        let value = match custom {
+            true => self.extended.get(key),
+            false => self.columns.get(key),
+        };
+        value.filter(|value| !value.is_null())
+    }
+
+    /// The same, to be written elsewhere: a mask is not a value.
+    pub fn copied(&self, key: &str) -> Option<&Value> {
+        self.value(key).filter(|_| self.whole(key).is_none())
+    }
+
+    /// The whole value of a masked property, `extended.iban`, with its field. Only for what
+    /// leaves the CRM, once the history says so: see [`crm_schemas::note_shown`].
+    pub fn whole(&self, key: &str) -> Option<&(Field, Value)> {
+        let key = key.strip_prefix(EXTENDED)?.strip_prefix('.')?;
+        self.masked.get(key)
+    }
+
+    /// All of them.
+    pub fn all_whole(&self) -> impl Iterator<Item = &(Field, Value)> {
+        self.masked.values()
+    }
+
+    /// `city`, or `extended.region` for a property.
+    pub fn value(&self, key: &str) -> Option<&Value> {
+        match key
+            .strip_prefix(EXTENDED)
+            .and_then(|key| key.strip_prefix('.'))
+        {
+            Some(key) => self.get(key, true),
+            None => self.get(key, false),
+        }
+    }
+}
+
+/// Reads a record. `None` if it is not there, or if whoever asks does not see it.
+pub async fn row(
+    tx: &mut TenantTx,
+    ctx: &Context,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<Option<Row>> {
+    if !ctx.allows(record.table.read) {
+        return Ok(None);
+    }
+    let limit = record.in_charge.and_then(|charge| {
+        let owners = tx.owners_seen(charge.read)?;
+        Some((charge.column, owners))
+    });
+    let (column, owners) = limit.unzip();
+    let column = column.unwrap_or("id");
+    // The names come from the modules.
+    let columns: Option<Value> = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT to_jsonb(r) FROM {} r
+         WHERE id = $1 AND {}",
+        record.object.table,
+        crm_kernel::seen(record.object.table, column, "r", 2)
+    )))
+    .bind(id)
+    .bind(owners)
+    .fetch_optional(tx.conn())
+    .await?;
+    let Some(mut columns) = columns else {
+        return Ok(None);
+    };
+    let (extended, masked) = crm_schemas::values_with_masked(tx, record, id).await?;
+    if let Some(columns) = columns.as_object_mut() {
+        Masks::of(tx).await?.hide(record.object.table, columns);
+    }
+    Ok(Some(Row {
+        columns,
+        extended,
+        masked,
+    }))
 }
 
 /// What the sources have now, for a new row of this parent. One that the person
@@ -270,6 +373,11 @@ impl<'a> Reader<'a> {
             At::PersonName => return Ok(person.map(|person| text(&person.name))),
             At::PersonEmail => return Ok(person.map(|person| text(&person.email))),
             At::PersonTeam => return Ok(person.and_then(|person| person.team.as_ref()).map(text)),
+            At::Person => return Ok(person.map(|person| person.id.to_string().into())),
+            At::PersonTeamId => {
+                let team = person.and_then(|person| person.team_id);
+                return Ok(team.map(|team| team.to_string().into()));
+            }
             At::Record { via, table, custom } => (via, table, custom),
         };
         if !self.rows.contains_key(&None) {
@@ -284,11 +392,11 @@ impl<'a> Reader<'a> {
             let row = self.read(tx, table, next).await?;
             self.rows.insert(via, row);
         }
-        let value = self.rows[&via].as_ref().and_then(|row| match custom {
-            true => row.extended.get(&source.field),
-            false => row.columns.get(&source.field),
-        });
-        Ok(value.filter(|value| !value.is_null()).cloned())
+        let row = self.rows[&via].as_ref();
+        let value = row.and_then(|row| row.get(&source.field, custom));
+        // A mask is not a value.
+        let is_masked = custom && row.is_some_and(|row| row.masked.contains_key(&source.field));
+        Ok(value.filter(|_| !is_masked).cloned())
     }
 
     async fn read(
@@ -299,38 +407,9 @@ impl<'a> Reader<'a> {
     ) -> Result<Option<Row>> {
         let records = tx.records().await?;
         let record = records.iter().find(|r| r.object.table == table.name);
-        let record = record.filter(|record| self.ctx.allows(record.table.read));
-        let (Some(id), Some(record)) = (id, record) else {
-            return Ok(None);
-        };
-        let limit = record.in_charge.and_then(|charge| {
-            let owners = tx.owners_seen(charge.read)?;
-            Some((charge.column, owners))
-        });
-        let (column, owners) = limit.unzip();
-        let column = column.unwrap_or("id");
-        // The names come from the modules.
-        let columns: Option<Value> = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT to_jsonb(r) FROM {} r
-             WHERE id = $1 AND ($2::uuid[] IS NULL OR \"{column}\" = ANY ($2))",
-            table.name
-        )))
-        .bind(id)
-        .bind(owners)
-        .fetch_optional(tx.conn())
-        .await?;
-        Ok(match columns {
-            Some(columns) => Some(Row {
-                columns,
-                extended: extended(tx, table, id).await?,
-            }),
-            None => None,
-        })
+        match id.zip(record) {
+            Some((id, record)) => row(tx, self.ctx, record, id).await,
+            None => Ok(None),
+        }
     }
-}
-
-async fn extended(tx: &mut TenantTx, table: &Table, id: Uuid) -> Result<Map<String, Value>> {
-    let definition = table.definition(tx).await?;
-    let mut all = table.read_all(tx, &[id], definition.as_ref()).await?;
-    Ok(all.remove(&id).unwrap_or_default())
 }

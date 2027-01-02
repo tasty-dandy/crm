@@ -7,8 +7,8 @@ interface Item {
   labels: Labels;
 }
 
-/** Not the id of anything. */
-export const FIRST = "first";
+/** Not the id of anything, nor the key of a field. The server says the same. */
+export const FIRST = "-first";
 
 /** What comes before it among its siblings. At the end when it is not there yet. */
 export function placeAmong(siblings: Item[], id?: string): string {

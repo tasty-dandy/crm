@@ -2,6 +2,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useLayoutEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { ModuleArchive } from "../../../api/types/ModuleArchive.ts";
 import type { ModuleRestoration } from "../../../api/types/ModuleRestoration.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
@@ -26,7 +28,9 @@ import { ownObjectName } from "../keys.ts";
 import { useArchives } from "../queries.ts";
 import { addressOf, archiveAt, pathToArchive } from "./archives.ts";
 import { Grid } from "./Grid.tsx";
-import { ItsObjects, Layout, Side } from "./Layout.tsx";
+import { Layout } from "./Layout.tsx";
+import { ModuleSide } from "./ModuleSide.tsx";
+import { diagramTexts } from "./model.ts";
 import { READ_ONLY } from "./ListGrid.tsx";
 import { useModuleLock } from "./ModuleGrid.tsx";
 import { pathTo, pathToModule } from "./place.ts";
@@ -57,21 +61,13 @@ export function ArchivePage({ structure, modules }: Props) {
   return (
     <Layout
       side={
-        <Side
+        <ModuleSide
           structure={structure}
           modules={modules}
           module={whole ? null : archive.module}
           archived={whole ? archive : undefined}
-        >
-          {!whole && (
-            <ItsObjects
-              structure={structure}
-              modules={modules}
-              module={archive.module}
-              current={pathToArchive(archive)}
-            />
-          )}
-        </Side>
+          current={{ object: pathToArchive(archive) }}
+        />
       }
       path={rest}
       grid={(onShown) => (
@@ -137,18 +133,7 @@ function Inside({ archive }: { archive: ModuleArchive }) {
             {...drawn}
             selected={null}
             onSelect={nothing}
-            texts={{
-              title: t.objects.diagramOf(named(labels)),
-              tableHelp: t.objects.tableHelp,
-              linkHelp: t.objects.linkHelp,
-              link: t.objects.link,
-              zoomIn: t.objects.zoomIn,
-              zoomOut: t.objects.zoomOut,
-              zoom: t.objects.zoom,
-              fit: t.objects.fit,
-              focus: t.objects.focus,
-              tidy: t.objects.tidy,
-            }}
+            texts={diagramTexts(t.objects.diagramOf(named(labels)))}
             locale={culture}
           />
         )}
@@ -174,10 +159,11 @@ function ArchiveGrid({
   const texts = t.removal;
   const { production, path } = useTenant();
   const navigate = useNavigate();
-  const lock = useModuleLock(texts.elsewhere, texts.openFirst);
+  const lock = useModuleLock(texts.elsewhere);
   const [restoring, setRestoring] = useState(false);
   useLayoutEffect(onShown, [onShown]);
-  const { kind, module, key, labels, archived_at, by, held, needs } = archive;
+  const { kind, specialization, module, key, labels, archived_at, by, held, needs, actions } = archive;
+  const back = actions.find((one) => one.key === "bring_back");
   const name = named(labels);
   // Alone, it only comes back in a module that is there.
   const home = modules.find((one) => one.key === module);
@@ -235,7 +221,7 @@ function ArchiveGrid({
     <>
       <Grid
         subject={`archived ${pathToArchive(archive)}${lock ? " locked" : ""}`}
-        kind={{ module: t.objects.module, object: t.objects.object, table: t.objects.part }[kind]}
+        kind={{ module: t.objects.module, object: t.objects.object, table: specialization ? t.linked.specialization : t.objects.part }[kind]}
         title={name}
         about={production ? texts.notice : texts.noticeHere}
         lock={why}
@@ -253,22 +239,22 @@ function ArchiveGrid({
             lock.action
           ) : (
             <>
-              {(kind === "module" || home) && (
+              {back && !back.off && (
                 <Button primary onClick={() => setRestoring(true)}>
-                  {texts.restore}
+                  {ownName(back.names)}
                 </Button>
               )}
               <RemoveButton
+                action={actions.find((one) => one.key === "erase")}
                 what={archive}
                 name={name}
-                label={texts.erase}
                 to={home ? pathToModule(module) : "objets"}
               />
             </>
           )
         }
       />
-      {restoring && <Restoration archive={archive} onClose={() => setRestoring(false)} />}
+      {restoring && back && <Restoration action={back} archive={archive} onClose={() => setRestoring(false)} />}
     </>
   );
 }
@@ -277,9 +263,17 @@ function ArchiveGrid({
 const backTo = ({ kind, module, key }: ModuleArchive) =>
   kind === "object" ? pathTo(ownObjectName({ module, key })) : pathToModule(module);
 
-function Restoration({ archive, onClose }: { archive: ModuleArchive; onClose: () => void }) {
+function Restoration({
+  action,
+  archive,
+  onClose,
+}: {
+  action: Action<ModuleAction>;
+  archive: ModuleArchive;
+  onClose: () => void;
+}) {
   const texts = t.removal;
-  const { tenant, api, path } = useTenant();
+  const { tenant, api, path, perform } = useTenant();
   const navigate = useNavigate();
   const address = addressOf(archive);
   const { data, error } = useQuery({
@@ -290,7 +284,7 @@ function Restoration({ archive, onClose }: { archive: ModuleArchive; onClose: ()
   });
   const arrival: Arrival = { notice: texts.restored[archive.kind] };
   const restore = useWholeChange(
-    () => api("POST", `${address}/restore`),
+    async () => perform(action, "POST", `${address}/restore`),
     () => void navigate(path(backTo(archive)), { replace: true, state: arrival }),
   );
   const name = named(archive.labels);
@@ -319,7 +313,7 @@ function Restoration({ archive, onClose }: { archive: ModuleArchive; onClose: ()
       <ErrorNote error={restore.error} />
       <div className="row">
         <Button primary idle={!data} busy={restore.isPending} onClick={() => restore.mutate()}>
-          {others.length > 0 ? texts.restoreAll(others.length + 1) : texts.restore}
+          {others.length > 0 ? texts.restoreAll(others.length + 1) : ownName(action.names)}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>

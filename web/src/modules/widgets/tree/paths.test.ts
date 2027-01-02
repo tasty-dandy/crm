@@ -1,7 +1,8 @@
 import { beforeAll, expect, test } from "vitest";
 import type { WidgetObject } from "../../../api/types/WidgetObject.ts";
 import { load } from "../../../i18n/index.ts";
-import { childrenOf, keyOf, matchIn, nodesOf, reached, rootOf, search, told } from "./paths.ts";
+import { childrenOf, keyOf, nodesOf, reached, rootOf, search, told } from "./paths.ts";
+import { matchIn } from "../../../ui/matching.ts";
 
 beforeAll(() => load("fr-FR", "fr-FR"));
 
@@ -18,6 +19,7 @@ const object = (name: string, one: string, relations: WidgetObject["relations"])
   names: { fr: `${one}s` },
   information: [],
   relations,
+  told_apart: false,
 });
 const objects: WidgetObject[] = [
   object("account", "Compte", [

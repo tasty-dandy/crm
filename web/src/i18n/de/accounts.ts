@@ -12,6 +12,12 @@ const accounts: Texts["accounts"] = {
     unknown: "Firma nicht gefunden",
     unknownHelp: "Prüfen Sie die Adresse oder suchen Sie die Firma in der Liste.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "Einer Firma",
+    seenBy: "Die Rollen, die Firmen sehen dürfen.",
+    createFirst: "Legen Sie eine Firma an, um die Seite mit echten Daten zu sehen.",
+  },
   list: {
     search: "Namen suchen",
     create: "Neue Firma",
@@ -25,11 +31,9 @@ const accounts: Texts["accounts"] = {
     noMatchHelp: "Versuchen Sie einen anderen Namen oder weniger Filter.",
     count: (count) => plural(count, "Firma", "Firmen"),
   },
-  account: "Firma",
   allStatuses: "Alle Status",
   allIndustries: "Alle Branchen",
   noIndustry: "Ohne Branche",
-  lastChange: "Letzte Änderung",
 
   create: "Firma anlegen",
   toCreate: "Um eine Firma anzulegen",
@@ -37,16 +41,12 @@ const accounts: Texts["accounts"] = {
   restLater: "Der Rest wird später im Eintrag ergänzt.",
 
   progress: "Fortschritt",
-  makeCustomer: "Zum Kunden machen",
-  makeCustomerAgain: "Wieder zum Kunden machen",
   bravo: "Glückwunsch!",
   nowCustomer: (name) => `${name} ist jetzt Ihr Kunde.`,
   customerAgain: (name) => `${name} ist wieder Ihr Kunde.`,
   seeParent: "Übergeordnete Firma ansehen",
   hiddenParent: "Eine Firma, die Sie nicht sehen",
 
-  addAddress: "Adresse hinzufügen",
-  editAddress: "Adresse bearbeiten",
   removeThisAddress: (line) => `Adresse ${line} entfernen`,
   noAddress: "Keine Adresse",
   usedFor: "Verwendet für",
@@ -57,9 +57,28 @@ const accounts: Texts["accounts"] = {
   country: "Land",
   countryAtFirst: (tenant) => `Zunächst das Land von ${tenant}.`,
   withoutCountry: "Ohne Land wird nichts geprüft.",
+  /** Beside an address. */
+  isPrimary: "Hauptadresse",
+  primaryHelp: "Ihr Ort steht oben im Eintrag.",
+  replacesPrimary: (which: string) => `Sie ersetzt „${which}“.`,
+  /** After an address, in the history. */
+  notPrimary: (which: string) => `${which} ist nicht mehr die Hauptadresse`,
+  /** What a service says of an address. */
+  checking: {
+    check: "Adresse prüfen",
+    verified: "Adresse erkannt.",
+    unknown: "Adresse nicht erkannt. Prüfen Sie sie oder speichern Sie sie unverändert.",
+    noNumber: "Die Straße gibt es, aber nicht diese Nummer. Prüfen Sie sie oder speichern Sie die Adresse unverändert.",
+    numberUnknown: "unbekannte Nummer",
+    choose: "Wählen Sie die richtige Adresse in der Liste oder speichern Sie Ihre unverändert.",
+    saveAnyway: "Sie können die Adresse unverändert speichern.",
+    source: (name: string) => `Quelle: ${name}`,
+    unverified: "Nicht geprüft",
+    checkIt: "Prüfen",
+    checkThis: (line: string) => `Adresse ${line} prüfen`,
+  },
   saveAddress: "Adresse speichern",
   removingAddress: "Diese Adresse entfernen?",
-  removeAddress: "Adresse entfernen",
   addressAdded: "hat eine Adresse hinzugefügt",
   addressUpdated: "hat eine Adresse bearbeitet",
   addressRemoved: "hat eine Adresse entfernt",

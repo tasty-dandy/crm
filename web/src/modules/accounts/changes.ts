@@ -1,11 +1,12 @@
-import type { Address } from "../../api/types/Address.ts";
 import type { Event } from "../../api/types/Event.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { Status } from "../../api/types/Status.ts";
-import { addedChanges, changedFields, describeCommon, type Line, rowOf } from "../records/changes.ts";
+import { aboutOne, addedChanges, changedFields, arrow, describeCommon, type Line, otherChanges } from "../records/changes.ts";
 import type { Words } from "../records/kind.ts";
+import type { Values } from "../schemas/values.ts";
 import { type AccountField, ACCOUNTS, ADDRESSES } from "./kind.ts";
 import { t } from "../../i18n/index.ts";
+import { columnNames } from "../../i18n/names.ts";
 
 /** Names of what is only known by its id. */
 export interface Names {
@@ -26,13 +27,39 @@ export function ownWords({ member, industry, country }: Omit<Names, "addressType
   };
 }
 
+/** Whether an address becomes the main one, or no longer is. Told too if it comes or goes as such. */
+function primaryChange({ before, after }: { before?: Values; after?: Values }): string[] {
+  // Those from before this field do not have it.
+  const [was, is] = [Boolean(before?.is_primary), Boolean(after?.is_primary)];
+  if (before && after ? was === is : !was && !is) return [];
+  const { yes, no } = t.common;
+  const text = before && after ? arrow(was ? yes : no, is ? yes : no) : yes;
+  return [columnNames(ADDRESSES, ["is_primary"]).is_primary + t.common.colon + text];
+}
+
+/** Whether a service now knows an address: one that is new or withdrawn says nothing of it. */
+const verifiedChange = ({ before, after }: { before?: Values; after?: Values }): string[] =>
+  before && !before.is_verified && after?.is_verified ? [t.accounts.checking.verified] : [];
+
+/** Whether an address is somewhere else on the map. */
+function placeChange({ before, after }: { before?: Values; after?: Values }): string[] {
+  const at = (values?: Values) => `${values?.latitude ?? ""},${values?.longitude ?? ""}`;
+  if (!before || !after || at(before) === at(after)) return [];
+  const { given, removed } = t.territories.position;
+  return [after.latitude == null ? removed : given];
+}
+
 /** An event of the history of an account, in plain words. */
 export function describe(event: Event, words: Words<AccountField>, names: Names): Line {
   const address = (verb: string): Line => {
-    const { before, after } = rowOf<Address>(event, ADDRESSES);
-    const row = after ?? before;
-    const details = row ? [`${names.addressType(row.kind)}, ${row.city}`] : [];
-    details.push(...addedChanges(event, ADDRESSES, words));
+    const { about, others, event: own } = aboutOne(event, ADDRESSES, words, ["is_primary"]);
+    const told = ({ kind, city }: Values) => `${names.addressType(String(kind))}, ${String(city)}`;
+    const details = about ? [told((about.after ?? about.before)!), ...primaryChange(about), ...verifiedChange(about), ...placeChange(about)] : [];
+    details.push(...addedChanges(own, ADDRESSES, words));
+    // The main address so far, when another one takes its place.
+    const replaced = others.find(({ before, after }) => before?.is_primary && after && !after.is_primary);
+    if (replaced) details.push(t.accounts.notPrimary(told(replaced.after!)));
+    details.push(...otherChanges(others, ADDRESSES, words, told));
     return { icon: "pin", color: "pink", verb, details };
   };
   switch (event.kind) {

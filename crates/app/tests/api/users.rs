@@ -341,7 +341,7 @@ async fn records_have_a_member_in_charge(pool: PgPool) {
     let assigned = format!("{bob_path}/assigned");
     assert_eq!(
         admin.get(&assigned).await.1,
-        json!([{ "object": "account", "count": 1 }, { "object": "contact", "count": 2 }])
+        json!([{ "object": "account", "count": 1, "field": null }, { "object": "contact", "count": 2, "field": null }])
     );
     let leave = |successor: &Value| format!("{bob_path}?successor={}", successor.as_str().unwrap());
     for refused in [&eve, &bob] {
@@ -444,16 +444,13 @@ async fn a_role_is_deleted_for_another_one(pool: PgPool) {
     let app = app(&db);
     let (tenant_id, admin) = tenant(&db, &app, "Tenant", "ada@example.com").await;
     let grants = admin.ok("GET", "/permissions", Value::Null).await;
-    let archive = json!({ "name": "accounts.archive", "needs": "accounts.read", "scoped": false });
+    let archive = json!({ "name": "accounts.archive", "needs": "accounts.read", "scoped": false, "part": null });
     assert!(grants.as_array().unwrap().contains(&archive));
-    let read = json!({ "name": "accounts.read", "needs": null, "scoped": true });
+    let read = json!({ "name": "accounts.read", "needs": null, "scoped": true, "part": null });
     assert!(grants.as_array().unwrap().contains(&read));
-    assert!(
-        grants
-            .as_array()
-            .unwrap()
-            .contains(&json!({ "name": "schemas.write", "needs": null, "scoped": false }))
-    );
+    assert!(grants.as_array().unwrap().contains(
+        &json!({ "name": "schemas.write", "needs": null, "scoped": false, "part": null })
+    ));
 
     // What needs to see the records comes with it.
     let role = json!({ "name": "Sales", "permissions": ["accounts.write"] });
@@ -773,7 +770,7 @@ async fn each_tenant_has_its_own_address(pool: PgPool) {
     let page = guest.ok("GET", "/auth/tenants/Norelia", Value::Null).await;
     assert_eq!(
         page,
-        json!({ "id": norelia.id, "name": "Norélia SAS", "slug": "norelia", "providers": [], "by_email": false, "production": null })
+        json!({ "id": norelia.id, "name": "Norélia SAS", "slug": "norelia", "providers": [], "by_email": false, "only_provider": null, "production": null })
     );
 
     auth::set_slug(&db, norelia.id, "norelia-france")

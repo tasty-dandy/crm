@@ -1,21 +1,36 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import type { ItemView } from "../../api/types/ItemView.ts";
+import type { LinkView } from "../../api/types/LinkView.ts";
 import type { SectionView } from "../../api/types/SectionView.ts";
 import type { TabView } from "../../api/types/TabView.ts";
+import type { WidgetAddsView } from "../../api/types/WidgetAddsView.ts";
 import type { WidgetData } from "../../api/types/WidgetData.ts";
 import type { WidgetView } from "../../api/types/WidgetView.ts";
+import { BlockContext } from "../../core/block.ts";
+import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { Button, LoadFailure, Loading } from "../../ui/controls.tsx";
-import { COMPONENTS } from "./components.tsx";
+import { Button, LinkButton, LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Icon } from "../../ui/Icon.tsx";
+import { ButtonLook, WidgetButton } from "../buttons/WidgetButton.tsx";
+import { Exporter } from "../records/Exporter.tsx";
+import { addressFrom } from "../records/linked.ts";
+import { usePause } from "../records/lock.tsx";
+import { type Linked, pageAt } from "./address.ts";
+import { ColumnsButton, Still, Title, useArranging } from "./Arranging.tsx";
+import { COMPONENTS, useLookOf } from "./components.tsx";
 import { FormDrawing } from "./forms/FormDrawing.tsx";
+import { ListOnPage } from "./ListOnPage.tsx";
+import { PageLinkText } from "./PageLinkText.tsx";
 import { type Shown, useScreenPage, useWidgetData } from "./queries.ts";
 import { openTab, TAB, withTab } from "./tabs.ts";
 import "./widgets.css";
 
 interface Props extends Shown {
+  /** Name of a page that the tenant made. */
+  name?: string;
   /** The record is shown as it was at some time. */
   past?: boolean;
   /** What the modules supply for this screen, by key. */
@@ -26,6 +41,7 @@ interface Props extends Shown {
 
 /** What each part of a screen needs to know of the whole. */
 interface Whole extends Shown {
+  name: string;
   supplied: Props["supplied"];
   asked: string[];
   /** Address of the screen with one more tab open. */
@@ -34,7 +50,7 @@ interface Whole extends Shown {
 }
 
 /** A screen as the tenant arranged it. */
-export function Screen({ screen, record, past = false, supplied, empty }: Props) {
+export function Screen({ screen, record, name = "", past = false, supplied, empty }: Props) {
   const page = useScreenPage({ screen, record }, past);
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -57,7 +73,10 @@ export function Screen({ screen, record, past = false, supplied, empty }: Props)
   // Whoever comes from elsewhere on the screen gets to the tab.
   const open = (tab: string) => void navigate(opened(tab), { state: { [TAB]: tab } });
   return (
-    <Sections sections={sections} whole={{ screen, record, supplied, asked, opened, open }} />
+    <Sections
+      sections={sections}
+      whole={{ screen, record, name, supplied, asked, opened, open }}
+    />
   );
 }
 
@@ -74,9 +93,17 @@ function Sections({ sections, whole }: { sections: SectionView[]; whole: Whole }
 }
 
 function Section({ section, whole }: { section: SectionView; whole: Whole }) {
-  const { arrangement, content, tabs, width } = section;
+  const { arrangement, content, labels, tabs, width } = section;
+  const id = useId();
+  const name = labels && named(labels);
+  const Part = name ? "section" : "div";
   return (
-    <div className={`arranged width-${width}`}>
+    <Part className={`arranged width-${width}`} aria-labelledby={name ? id : undefined}>
+      {name && (
+        <h2 id={id} className="section-name">
+          {name}
+        </h2>
+      )}
       {arrangement === "tabs" ? (
         <Tabs tabs={tabs} whole={whole} />
       ) : (
@@ -86,22 +113,52 @@ function Section({ section, whole }: { section: SectionView; whole: Whole }) {
           ))}
         </div>
       )}
-    </div>
+    </Part>
   );
 }
 
 function Item({ item, whole }: { item: ItemView; whole: Whole }) {
   if (item.type === "section") return <Section section={item} whole={whole} />;
+  if (item.type === "link") {
+    return (
+      <div className="size-small">
+        <ToPage link={item} />
+      </div>
+    );
+  }
+  // As wide as it can be.
+  if (item.type === "list") {
+    return (
+      <div>
+        <ListOnPage list={item} page={whole.name} />
+      </div>
+    );
+  }
   // Of a module that this page does not know yet.
   if (item.type === "supplied" && !whole.supplied[item.key]) return null;
   return (
     <div className={`size-${item.size}`}>
       {item.type === "supplied" ? (
-        whole.supplied[item.key]
+        <BlockContext value={item}>{whole.supplied[item.key]}</BlockContext>
       ) : (
         <Widget widget={item} whole={whole} />
       )}
     </div>
+  );
+}
+
+/** The page that it opens leads back here. */
+function ToPage({ link: { labels, module, page } }: { link: LinkView }) {
+  const { path } = useTenant();
+  const { pathname, search } = useLocation();
+  return (
+    <Link
+      className="card page-link"
+      to={path(pageAt(module, page))}
+      state={{ from: pathname + search } satisfies Linked}
+    >
+      <PageLinkText name={named(labels)} />
+    </Link>
   );
 }
 
@@ -139,22 +196,75 @@ function Tab({ tab, current, to }: { tab: TabView; current: boolean; to: string 
 
 /** Reads what it shows by itself: whatever happens to it, the others are there. */
 function Widget({ widget, whole }: { widget: WidgetView; whole: Whole }) {
-  return <WidgetCard widget={widget} data={useWidgetData(whole, widget.key)} open={whole.open} />;
+  const data = useWidgetData(whole, widget.key);
+  return <WidgetCard widget={widget} data={data} open={whole.open} shown={whole} />;
 }
+
+/** Makes one more of the records of a widget, linked to the one of the screen. */
+function Add({
+  adds: { labels, field, met, otherwise },
+  object,
+  shown,
+}: {
+  adds: WidgetAddsView;
+  object: string;
+  shown: Shown | null;
+}) {
+  const { path } = useTenant();
+  const { pathname, search } = useLocation();
+  const locked = usePause();
+  const list = useLookOf(object)?.list;
+  if (!list) return null;
+  if (!met) return <ButtonLook name={named(labels)} met={false} otherwise={otherwise ? named(otherwise) : ""} />;
+  const back = pathname.slice(path("").length) + search;
+  const link = field && shown?.record ? { field, record: shown.record } : null;
+  return (
+    <LinkButton writes to={path(addressFrom(`${list}/nouveau`, { back, link }))} locked={locked}>
+      <Icon name="plus" />
+      {named(labels)}
+    </LinkButton>
+  );
+}
+
+/** Those that show records in lines. */
+const EXPORTED = ["list", "table"];
 
 /** A widget with what it shows, once this is read. */
 export function WidgetCard({
   widget,
   data,
   open,
+  shown = null,
 }: {
   widget: WidgetView;
   data: UseQueryResult<WidgetData>;
   open: (tab: string) => void;
+  /** Where it is. `null` when it is only tried. */
+  shown?: Shown | null;
 }) {
+  const arranging = useArranging();
+  if (data.data?.type === "button") {
+    const { button } = data.data;
+    const name = named(widget.labels);
+    if (shown && !button) return <span className="widget-none" />;
+    if (shown && button) {
+      return <WidgetButton name={name} widget={widget.key} view={button} shown={shown} />;
+    }
+    return (
+      <div className="widget-button">
+        <ButtonLook
+          name={name}
+          met={button?.met ?? false}
+          otherwise={button?.otherwise ? named(button.otherwise) : ""}
+        />
+      </div>
+    );
+  }
   // One that a company wrote draws itself, apart from the page.
   const Drawing = widget.form ? FormDrawing : COMPONENTS[widget.component];
   const steps = data.data?.type === "steps" ? data.data.steps : [];
+  // While it is being arranged or tried, nobody works with it.
+  const exported = shown !== null && !arranging && EXPORTED.includes(widget.component);
   const done = steps.filter(({ state }) => state === "done").length;
   return (
     <section
@@ -162,13 +272,35 @@ export function WidgetCard({
       aria-busy={data.isPending || undefined}
     >
       <div className="row apart">
-        <h2>{named(widget.labels)}</h2>
+        <Title>{named(widget.labels)}</Title>
         {steps.length > 0 && (
           <span className="muted">{t.widgets.stepsDone(done, steps.length)}</span>
         )}
+        {(widget.adds || arranging?.columns || exported) && (
+          <span className="row">
+            {exported && (
+              <Exporter
+                address={`/views/screens/${shown.screen}/widgets/${widget.key}/export${shown.record ? `?${new URLSearchParams({ record: shown.record })}` : ""}`}
+                name={named(widget.labels)}
+              />
+            )}
+            {widget.adds && (
+              <Still>
+                <Add adds={widget.adds} object={widget.object} shown={shown} />
+              </Still>
+            )}
+            <ColumnsButton />
+          </span>
+        )}
       </div>
       {data.data && Drawing ? (
-        <Drawing widget={widget} data={data.data} open={open} />
+        arranging?.columns ? (
+          <Drawing widget={widget} data={data.data} open={open} />
+        ) : (
+          <Still>
+            <Drawing widget={widget} data={data.data} open={open} />
+          </Still>
+        )
       ) : data.error || !Drawing ? (
         <div role="alert" className="stack tight">
           <p>{t.widgets.notShown}</p>

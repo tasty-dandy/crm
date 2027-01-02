@@ -121,7 +121,8 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await expect(claire.getByRole("link", { name: "Administrer le CRM" })).toHaveCount(0);
   await claire.getByLabel("Nom de l'entreprise").fill("Norélia");
   await claire.getByRole("button", { name: "Créer l'entreprise" }).click();
-  await expect(claire.getByRole("heading", { name: "Réglages" })).toBeVisible();
+  // Its database is made meanwhile.
+  await expect(claire.getByRole("heading", { name: "Réglages" })).toBeVisible({ timeout: 20_000 });
   await expect(claire).toHaveURL(`http://${ADDRESS}/norelia/reglages`);
   await page.reload();
   await expect(page.getByRole("listitem").filter({ hasText: "Norélia" })).toBeVisible();
@@ -134,7 +135,7 @@ test("giving resources to a customer account", async ({ page, browser }) => {
   await expect(norelia).toContainText("1 entreprise sur 1");
   await claire.getByRole("link", { name: "Norélia, changer d'entreprise" }).click();
   await expect(claire.getByText("1 sur 1")).toBeVisible();
-  await expect(claire.getByText(/a atteint sa limite : 1 entreprise\./)).toBeVisible();
+  await expect(claire.getByText(/a atteint sa limite\s: 1 entreprise\./)).toBeVisible();
   await expect(claire.getByRole("button", { name: "Créer une entreprise" })).toHaveCount(0);
   await claire.context().close();
 });

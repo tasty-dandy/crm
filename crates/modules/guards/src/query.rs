@@ -9,8 +9,10 @@
 use std::cell::{Cell, RefCell};
 
 use crm_kernel::Context;
+use crm_kernel::masks::HIDDEN;
+use crm_kernel::measures;
 use crm_kernel::records::Way;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sqlx::types::Json;
 use uuid::Uuid;
 
@@ -44,6 +46,8 @@ pub enum Subject<'a> {
     /// `extended` for the properties, and its linked rows by name.
     /// It has an `id` if it exists already: what is not typed is as it was saved.
     Draft(&'a Value),
+    /// What an event of the tenant says, by key of field.
+    Sent(&'a Map<String, Value>),
 }
 
 /// A place where the values of a record are read.
@@ -138,9 +142,33 @@ impl<'a> Query<'a> {
         }))
     }
 
+    /// How the SQL names what [`Query::input`] gives.
+    pub fn parameter(&self) -> &str {
+        &self.input
+    }
+
     /// The whole condition, for the rows called `row`.
     pub fn row(&self, guard: &Guard, row: &str) -> Sql {
         self.all(guard, Source::Row(row))
+    }
+
+    /// The same for what a list is asked about its records: each information has this value.
+    pub fn with(&self, object: &str, values: Vec<(String, Value)>, row: &str) -> Sql {
+        let conditions = values.into_iter().map(|(field, value)| Condition::Field {
+            field,
+            is: Comparison::Is,
+            value: Some(value),
+            other: None,
+            case_sensitive: false,
+            accent_sensitive: false,
+        });
+        let conditions: Vec<_> = conditions.collect();
+        self.group(
+            self.about(object),
+            Matching::All,
+            &conditions,
+            Source::Row(row),
+        )
     }
 
     pub fn draft(&self, guard: &Guard, draft: &Value) -> Sql {
@@ -158,7 +186,7 @@ impl<'a> Query<'a> {
     fn about<'b>(&'b self, object: &'b str) -> About<'b> {
         About {
             object,
-            information: self.catalogue.all_of(object),
+            information: self.catalogue.known_of(object),
         }
     }
 
@@ -270,6 +298,19 @@ impl<'a> Query<'a> {
                     (from, Source::Row("r"))
                 }
             },
+            Via::Owner { table, column } => match source {
+                // Both are being typed.
+                Source::Draft(draft) if draft[link.key].is_object() => {
+                    let record = format!("{} #> '{{draft,{}}}'", self.input, link.key);
+                    let from = format!("FROM (SELECT {record}) r (v) WHERE true");
+                    (from, Source::Item("r.v"))
+                }
+                _ => {
+                    let id = self.column(source, column);
+                    let from = format!("FROM {table} r WHERE r.id = {id}");
+                    (from, Source::Row("r"))
+                }
+            },
         };
         let inside = About {
             object: about.object,
@@ -281,8 +322,13 @@ impl<'a> Query<'a> {
             return Ok(None);
         }
         let met = if matching_only { &met } else { "true" };
+        let allowed = match link.via {
+            Via::Records { read, .. } => self.catalogue.allowed(read),
+            Via::Rows { .. } | Via::Owner { .. } => None,
+        };
+        let allowed = allowed.map_or_else(String::new, |allowed| format!(" AND {allowed}"));
         Ok(Some(Related {
-            from: format!("{from} AND {met}"),
+            from: format!("{from} AND {met}{allowed}"),
             // Two rows can link the same records.
             distinct: matches!(link.via, Via::Records { .. }),
         }))
@@ -314,7 +360,7 @@ impl<'a> Query<'a> {
     fn sees(&self, link: &Link) -> bool {
         match link.via {
             Via::Records { read, .. } => self.ctx.allows(read),
-            Via::Rows { .. } => true,
+            Via::Rows { .. } | Via::Owner { .. } => true,
         }
     }
 
@@ -339,7 +385,7 @@ impl<'a> Query<'a> {
     /// An information of the other record. Nothing if the person may not see it.
     fn of_other(&self, key: &str) -> Result<Operand, Reason> {
         let object = self.other.ok_or(Reason::NoOtherRecord)?;
-        let information = information::find(self.catalogue.all_of(object), key)?;
+        let information = information::find(self.catalogue.known_of(object), key)?;
         let record = self.catalogue.record(object)?;
         if !self.ctx.allows(read(record)) {
             return Ok(Operand::One(format!("NULL::{}", information.kind.sql())));
@@ -361,7 +407,21 @@ impl<'a> Query<'a> {
             false => source,
         };
         match &information.place {
-            Place::Column(column) => Operand::One(self.single(source, column, &path, sql)),
+            Place::Column(column) => {
+                let value = self.single(source, column, &path, sql);
+                Operand::One(match information.masked() {
+                    Some(masked) => self.unmasked(source, &masked.table, column, value),
+                    None => value,
+                })
+            }
+            Place::Measure(sql, _) => {
+                // What is typed changes nothing there. A record being added has no id yet.
+                let id = match source {
+                    Source::Other(_) => format!("({} ->> 'other')::uuid", self.input),
+                    _ => self.column(source, "id"),
+                };
+                Operand::One(measures::of(sql, &id))
+            }
             Place::Rows {
                 table,
                 owner,
@@ -385,6 +445,20 @@ impl<'a> Query<'a> {
                 }
             },
         }
+    }
+
+    /// Whoever types does not see a masked value: when the mask is still there, it is the one
+    /// that is saved.
+    fn unmasked(&self, source: Source, table: &str, column: &str, value: String) -> String {
+        if !matches!(source, Source::Draft(_) | Source::Item(_)) {
+            return value;
+        }
+        let id = self.column(source, "id");
+        format!(
+            "(CASE WHEN {value} LIKE '{HIDDEN}%' THEN
+                 (SELECT s.\"{column}\" FROM {table} s WHERE s.id = {id})
+              ELSE {value} END)"
+        )
     }
 
     /// Several values being typed, in the JSON of this expression.
@@ -476,6 +550,14 @@ impl<'a> Query<'a> {
             }
             Comparison::Me => {
                 let me = format!("({} ->> 'me')::uuid", self.input);
+                let me = match kind {
+                    Kind::Team => format!(
+                        "(SELECT p.team_id FROM kernel.members m
+                          JOIN kernel.profiles p ON p.id = m.profile_id
+                          WHERE m.user_id = {me})"
+                    ),
+                    _ => me,
+                };
                 self.any(ours, &|a| format!("{a} = {me}"))
             }
             Comparison::Empty => format!("NOT {}", self.filled(ours)),

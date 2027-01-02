@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::{BATCH, lines, open};
+use crate::batches::{BATCH, hold, lines, open, release};
 use crate::common::{Client, db};
 use crate::modules::{MODULES, files, refusal, why};
 use crate::objects::{DEALS, close, field, id, ready, schema_of};
@@ -179,6 +179,7 @@ async fn they_are_typed_with_the_module(pool: PgPool) {
     assert_eq!(record["extended"]["tags"], json!(["web"]));
     assert_eq!(record["version"], 2);
     close(&recette).await;
+    hold(&pool, "Recette").await;
     let answer = recette.send("POST", &path(), data("B", 1, &[])).await;
     assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
 
@@ -195,6 +196,7 @@ async fn they_are_typed_with_the_module(pool: PgPool) {
     let nothing = format!("{DEALS}/{}/delivered", id(&typed));
     let body = json!({ "version": 1 });
     assert_eq!(recette.status("POST", &nothing, body).await, 404);
+    release(&pool, "Recette").await;
     open(&recette).await;
     recette
         .ok("PUT", &this, data("Essentiel", 40, &["web"]))

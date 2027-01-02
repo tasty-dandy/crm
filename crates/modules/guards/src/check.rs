@@ -33,52 +33,77 @@ struct Checker<'a> {
     /// Type of the other record.
     other: Option<&'a str>,
     count: usize,
+    /// So far.
+    refused: Vec<Refused>,
 }
 
-/// `object` and `other` are types of record.
+/// `object` is a type of record or an event, and `other` a type of record.
 pub fn check(
     catalogue: &Catalogue,
     object: &str,
     other: Option<&str>,
     definition: &mut Group,
 ) -> Checked<()> {
-    if let Err(reason) = catalogue.record(object) {
-        return refuse("object", reason);
+    let refused = check_all(catalogue, object, other, definition);
+    refused.into_iter().next().map_or(Ok(()), Err)
+}
+
+/// Everything that is refused, in the order of the conditions.
+pub fn check_all(
+    catalogue: &Catalogue,
+    object: &str,
+    other: Option<&str>,
+    definition: &mut Group,
+) -> Vec<Refused> {
+    let alone = |path: &str, reason| {
+        let path = path.to_owned();
+        vec![Refused { path, reason }]
+    };
+    if let Err(reason) = catalogue.knows(object) {
+        return alone("object", reason);
     }
     if let Some(Err(reason)) = other.map(|other| catalogue.record(other)) {
-        return refuse("other", reason);
+        return alone("other", reason);
     }
     let mut checker = Checker {
         catalogue,
         other,
         count: 0,
+        refused: Vec::new(),
     };
-    checker.group(object, &mut definition.conditions, "definition", 1)
+    checker.group(object, &mut definition.conditions, "definition", 1);
+    checker.refused
 }
 
 impl Checker<'_> {
-    fn group(
-        &mut self,
-        object: &str,
-        conditions: &mut [Condition],
-        path: &str,
-        level: usize,
-    ) -> Checked<()> {
+    fn refuse(&mut self, path: impl Into<String>, reason: Reason) {
+        let path = path.into();
+        self.refused.push(Refused { path, reason });
+    }
+
+    fn keep(&mut self, checked: Checked<()>) {
+        self.refused.extend(checked.err());
+    }
+
+    fn group(&mut self, object: &str, conditions: &mut [Condition], path: &str, level: usize) {
         if level > MAX_LEVELS {
-            return refuse(path, Reason::TooManyGroupLevels { max: MAX_LEVELS });
+            return self.refuse(path, Reason::TooManyGroupLevels { max: MAX_LEVELS });
         }
         if conditions.is_empty() {
-            return refuse(path, Reason::NoCondition);
+            return self.refuse(path, Reason::NoCondition);
         }
         for (i, condition) in conditions.iter_mut().enumerate() {
             let path = format!("{path}.conditions[{i}]");
-            self.count(&path)?;
+            if !self.counts(&path) {
+                return;
+            }
             match condition {
                 Condition::Field { .. } => {
-                    self.field(self.catalogue.all_of(object), condition, &path)?;
+                    let checked = self.field(self.catalogue.known_of(object), condition, &path);
+                    self.keep(checked);
                 }
                 Condition::Group { conditions, .. } => {
-                    self.group(object, conditions, &path, level + 1)?;
+                    self.group(object, conditions, &path, level + 1);
                 }
                 Condition::Related {
                     relation,
@@ -89,46 +114,48 @@ impl Checker<'_> {
                 } => {
                     let there = match self.catalogue.link(object, relation) {
                         Ok(link) => &link.information,
-                        Err(reason) => return refuse(format!("{path}.relation"), reason),
+                        Err(reason) => {
+                            self.refuse(format!("{path}.relation"), reason);
+                            continue;
+                        }
                     };
                     let counted = *quantity == Quantity::AtLeast;
                     let suited = least.is_none_or(|least| (1..=MAX_LEAST).contains(&least));
                     if least.is_some() != counted || !suited {
-                        return refuse(format!("{path}.least"), Reason::UnsuitedValue);
+                        self.refuse(format!("{path}.least"), Reason::UnsuitedValue);
                     }
-                    self.related(there, conditions, &path)?;
+                    self.related(there, conditions, &path);
                 }
             }
         }
-        Ok(())
     }
 
     /// Conditions on what a relation leads to: its own information.
-    fn related(
-        &mut self,
-        there: &[Information],
-        conditions: &mut [Condition],
-        path: &str,
-    ) -> Checked<()> {
+    fn related(&mut self, there: &[Information], conditions: &mut [Condition], path: &str) {
         for (i, condition) in conditions.iter_mut().enumerate() {
             let path = format!("{path}.conditions[{i}]");
-            self.count(&path)?;
+            if !self.counts(&path) {
+                return;
+            }
             match condition {
-                Condition::Field { .. } => self.field(there, condition, &path)?,
-                Condition::Group { .. } => return refuse(path, Reason::GroupInRelation),
-                Condition::Related { .. } => return refuse(path, Reason::ChainedRelations),
+                Condition::Field { .. } => {
+                    let checked = self.field(there, condition, &path);
+                    self.keep(checked);
+                }
+                Condition::Group { .. } => self.refuse(path, Reason::GroupInRelation),
+                Condition::Related { .. } => self.refuse(path, Reason::ChainedRelations),
             }
         }
-        Ok(())
     }
 
-    fn count(&mut self, path: &str) -> Checked<()> {
+    /// Whether there are not too many of them so far. It is only refused once.
+    fn counts(&mut self, path: &str) -> bool {
         self.count += 1;
-        if self.count > MAX_CONDITIONS {
+        if self.count == MAX_CONDITIONS + 1 {
             let max = MAX_CONDITIONS;
-            return refuse(path, Reason::TooManyConditions { max });
+            self.refuse(path, Reason::TooManyConditions { max });
         }
-        Ok(())
+        self.count <= MAX_CONDITIONS
     }
 
     fn field(&self, all: &[Information], condition: &mut Condition, path: &str) -> Checked<()> {
@@ -162,7 +189,7 @@ impl Checker<'_> {
             let Some(object) = self.other else {
                 return refuse(path, Reason::NoOtherRecord);
             };
-            let theirs = match information::find(self.catalogue.all_of(object), key) {
+            let theirs = match information::find(self.catalogue.known_of(object), key) {
                 Ok(theirs) => theirs,
                 Err(reason) => return refuse(path, reason),
             };
@@ -223,6 +250,7 @@ impl Checker<'_> {
                 fits
             }
             (Kind::Number, Value::Number(_)) | (Kind::Boolean, Value::Bool(_)) => true,
+            (Kind::Duration, Value::Number(days)) => days.as_f64().is_some_and(|days| days >= 0.0),
             (Kind::Date, Value::String(text)) => match text.parse::<NaiveDate>() {
                 Ok(date) if (1..=9999).contains(&date.year()) => {
                     *value = Value::String(date.to_string());
@@ -246,6 +274,22 @@ impl Checker<'_> {
     }
 }
 
-fn choices(information: &Information) -> impl Iterator<Item = &'static str> {
-    information.choices.iter().map(|choice| choice.key)
+/// Whether an information can have this value. Cleans it up.
+pub fn check_value(
+    catalogue: &Catalogue,
+    information: &Information,
+    value: &mut Value,
+) -> Result<(), Reason> {
+    let checker = Checker {
+        catalogue,
+        other: None,
+        count: 0,
+        refused: Vec::new(),
+    };
+    let checked = checker.value(information, value, "");
+    checked.map_err(|refused| refused.reason)
+}
+
+fn choices(information: &Information) -> impl Iterator<Item = &str> {
+    information.choices.keys()
 }

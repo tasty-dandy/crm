@@ -1,7 +1,19 @@
 import { expect, test } from "vitest";
 import type { Section } from "../../../api/types/Section.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
-import { type Draft, draftOf, inputOf, isChanged, withGuard } from "./draft.ts";
+import { settingsOf } from "../definition.ts";
+import {
+  changedIn,
+  type Draft,
+  drafted,
+  draftOf,
+  inputOf,
+  isChanged,
+  withGuard,
+  withoutSaved,
+  withWidget,
+  withWidgetGuard,
+} from "./draft.ts";
 
 const place = (key: string, widget: string) => ({
   type: "widget" as const,
@@ -63,4 +75,60 @@ test("a guard goes where it was asked for, and leaves", () => {
   expect(isChanged(withGuard(shown, "a", null), DRAFT)).toBe(false);
   // Someone removed the widget meanwhile.
   expect(withGuard(DRAFT, "gone", "vip")).toEqual(DRAFT);
+});
+
+const TEAM = {
+  key: "people",
+  id: "1",
+  version: "w1",
+  labels: { fr: "Équipe" },
+  component: "list",
+  object: "contact",
+  definition: { places: {} },
+  used_by: [],
+} as unknown as WidgetDetail;
+const named = (fr: string) => ({ ...settingsOf(TEAM), labels: { fr } });
+
+test("a widget is changed in the draft, then sent with the page", () => {
+  const changed = withWidget(DRAFT, [TEAM], "people", named("Les gens"));
+  expect(isChanged(changed, DRAFT)).toBe(true);
+  expect(drafted([TEAM], changed)[0]).toMatchObject({ id: "1", labels: { fr: "Les gens" } });
+  const input = inputOf(changed, drafted([TEAM], changed));
+  expect(input.widgets).toEqual([
+    { type: "changed", id: "1", version: "w1", widget: named("Les gens") },
+  ]);
+  // Back to what it was.
+  const back = withWidget(changed, [TEAM], "people", named("Équipe"));
+  expect(isChanged(back, DRAFT)).toBe(false);
+  expect(inputOf(back, [TEAM]).widgets).toBeUndefined();
+});
+
+test("only what changed in a widget since it was saved is left to save", () => {
+  const sent = withWidget(DRAFT, [TEAM], "people", named("Les gens"));
+  const saved = { ...TEAM, ...named("Les gens"), version: "w2" };
+  expect(withoutSaved(sent, sent, [saved]).widgets).toBeUndefined();
+  const since = withWidget(sent, [TEAM], "people", named("Tous"));
+  expect(withoutSaved(since, sent, [saved]).widgets?.people).toMatchObject({
+    version: "w2",
+    labels: { fr: "Tous" },
+  });
+});
+
+test("a widget that left the page is not changed", () => {
+  const changed = withWidget(DRAFT, [TEAM], "people", named("Les gens"));
+  const gone = { ...changed, sections: [{ ...SECTIONS[0]!, content: [] }] };
+  expect(changedIn(gone)).toEqual([]);
+  expect(inputOf(gone, [TEAM]).widgets).toBeUndefined();
+});
+
+test("a guard of what a widget shows stays with the widget", () => {
+  const draft = withWidgetGuard(DRAFT, [TEAM], "a", { type: "widget" }, "vip");
+  expect(draft.sections).toEqual(SECTIONS);
+  expect(draft.widgets?.people?.definition.guard).toBe("vip");
+});
+
+test("what a module supplies can have a guard", () => {
+  const block = { type: "supplied" as const, key: "s", size: "small" as const };
+  const draft = { ...DRAFT, sections: [{ ...SECTIONS[0]!, content: [block] }] };
+  expect(withGuard(draft, "s", "vip").sections[0]!.content![0]).toMatchObject({ guard: "vip" });
 });

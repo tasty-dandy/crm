@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useParams } from "react-router";
+import { ApiError } from "../api/error.ts";
 import type { Grant } from "../api/types/Grant.ts";
 import type { Member } from "../api/types/Member.ts";
 import type { MemberProfile } from "../api/types/MemberProfile.ts";
@@ -8,8 +8,8 @@ import type { Scope } from "../api/types/Scope.ts";
 import type { Role } from "../api/types/Role.ts";
 import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
+import { named } from "../i18n/names.ts";
 import { problemOf } from "../i18n/messages.ts";
-import { capital } from "../i18n/words.ts";
 import {
   Button,
   Checkbox,
@@ -25,8 +25,9 @@ import {
   useUnsavedChanges,
 } from "../ui/controls.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { useMembers, useProfiles, useRefresh, useRoles } from "./queries.ts";
-import { ACTIONS, summaryOf, usefulScopes, useRights, withPermission, withScope } from "./roles.ts";
+import { useGrants, useMembers, useProfiles, useRefresh, useRoles } from "./queries.ts";
+import { RightsTable } from "./RightsTable.tsx";
+import { summaryOf, usefulScopes, useRights, withPermission, withScope } from "./roles.ts";
 import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
 import { roleName, useTenant } from "./tenant.ts";
 
@@ -85,14 +86,10 @@ function WithRoles({ children }: { children: (data: Data) => ReactNode }) {
 }
 
 function Loaded({ children }: { children: (data: Data) => ReactNode }) {
-  const { tenant, api } = useTenant();
   const roles = useRoles();
   const members = useMembers();
   const profiles = useProfiles();
-  const grants = useQuery({
-    queryKey: [tenant.id, "permissions"],
-    queryFn: () => api<Grant[]>("GET", "/permissions"),
-  });
+  const grants = useGrants();
   if (roles.data && members.data && profiles.data && grants.data) {
     return children({
       roles: roles.data,
@@ -205,7 +202,8 @@ function Form({
   });
   const [deleting, setDeleting] = useState(false);
   const draft = { name, permissions, scopes: usefulScopes(scopes, permissions) };
-  const unsaved = useUnsavedChanges(!same(draft, initial));
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(!same(draft, initial), toSave);
   const locked = useSettingsLock();
   const role = existing?.role;
   const back = () => unsaved.leave(path("reglages/roles"), { replace: true });
@@ -235,6 +233,7 @@ function Form({
       <h2>{role ? t.common.editing(role.name) : texts.create}</h2>
       <SettingsLockNote />
       <form
+        ref={toSave}
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
@@ -251,42 +250,7 @@ function Form({
           error={problem}
         />
         {people > 0 && <p className="muted">{texts.appliesTo(people)}</p>}
-        <table className="rights">
-          <thead>
-            <tr>
-              <th scope="col">{texts.allows}</th>
-              {ACTIONS.map((action) => (
-                <th key={action} scope="col">
-                  {capital(texts[action])}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rights.records.map((record) => (
-              <tr key={record.grants.read}>
-                <th scope="row">{record.name}</th>
-                {ACTIONS.map((action) => {
-                  const permission = record.grants[action];
-                  return (
-                    <td key={action}>
-                      {permission && (
-                        <Checkbox
-                          {...box(permission)}
-                          label={
-                            <span className="visually-hidden">
-                              {record.name + t.common.colon + texts[action]}
-                            </span>
-                          }
-                        />
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <RightsTable heading={texts.allows} records={rights.records} box={box} />
         {rights.records.some(({ grants }) => grants.read?.startsWith("m_")) && (
           <p className="muted">{texts.newObjects}</p>
         )}
@@ -380,6 +344,8 @@ function Deletion({
     onError: refresh,
     onDone,
   });
+  const { error } = remove;
+  const reason = error instanceof ApiError ? error.reason : null;
   return (
     <Dialog title={t.common.deleting(role.name)} onClose={onClose}>
       {given ? (
@@ -395,10 +361,16 @@ function Deletion({
       ) : (
         <p>{texts.unused}</p>
       )}
-      <ErrorNote error={remove.error} />
+      {reason?.reason === "setting_used" ? (
+        <p role="alert" className="banner alert">
+          {texts.used(reason.used_by.map(({ labels }) => t.arrange.quoted(named(labels))))}
+        </p>
+      ) : (
+        <ErrorNote error={error} />
+      )}
       <div className="row">
         <Button onClick={onClose}>{t.common.cancel}</Button>
-        <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>
+        <Button danger primary busy={remove.isPending} onClick={() => remove.mutate()}>
           {texts.delete}
         </Button>
       </div>

@@ -10,6 +10,7 @@ use crm_kernel::auth::Oidc;
 use crm_kernel::culture::Names;
 use crm_kernel::events::{Column, ObjectType, names};
 use crm_kernel::http::Json;
+use crm_kernel::merging::Holding;
 use crm_kernel::records::{Relation, Way};
 use crm_kernel::structure::{Block, FieldKind, ObjectTable, Shown, Structure};
 use crm_kernel::uses::{Setting, Usage};
@@ -119,6 +120,7 @@ pub const TABLE: Table = Table {
     object: "sites.sites",
     read: READ,
     owner: None,
+    people: false,
 };
 
 static OBJECTS: [ObjectType; 1] = [ObjectType {
@@ -217,6 +219,7 @@ impl Module for Sites {
                 &[ObjectTable {
                     object: "site",
                     names: NAMES,
+                    adds: None,
                     read: READ,
                     fields: &[
                         Shown::text("name").required(),
@@ -230,6 +233,9 @@ impl Module for Sites {
                 }]
             },
         })
+    }
+    fn holdings(&self) -> &'static [Holding] {
+        const { &[Holding::stays("sites.sites", "account_id", "only a test")] }
     }
     /// It uses the guard "used".
     fn uses<'a>(

@@ -6,8 +6,11 @@ import type { InformationKind } from "../../api/types/InformationKind.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { Labels } from "../../api/types/Labels.ts";
 import type { Section } from "../../api/types/Section.ts";
+import type { SuppliedBlock } from "../../api/types/SuppliedBlock.ts";
+import type { Field } from "../../api/types/Field.ts";
 import type { SettingChange } from "../../api/types/SettingChange.ts";
 import type { Title } from "../../api/types/Title.ts";
+import type { WidgetButton } from "../../api/types/WidgetButton.ts";
 import type { WidgetComponent } from "../../api/types/WidgetComponent.ts";
 import type { WidgetDefinition } from "../../api/types/WidgetDefinition.ts";
 import type { WidgetDetail } from "../../api/types/WidgetDetail.ts";
@@ -18,6 +21,8 @@ import type { Changed } from "../../core/module.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
+import { outline } from "../workflows/texts.ts";
+import { ordersOf } from "./definition.ts";
 
 /** What gives their names to the keys. A key tells itself when its name is not known. */
 export interface Names {
@@ -28,6 +33,8 @@ export interface Names {
     places: Pick<WidgetComponent["places"][number], "key" | "names">[];
   })[];
   guards: Pick<GuardDetail, "key" | "labels">[];
+  /** The properties of a table, by its full name. */
+  fields?: (target: string) => Pick<Field, "key" | "labels">[];
   /** Properties that come with what is told: no object has them yet. */
   arriving?: Pick<WidgetInformation, "key" | "labels">[];
 }
@@ -123,13 +130,29 @@ function readBy({ places, sort, steps }: WidgetDefinition): string[] {
   ];
 }
 
+/** « Évènement : installation_requested ; Demander « Êtes-vous sûr ? » : Demander … ? ». */
+function tellButton(
+  { event, values = {}, guard, otherwise, confirm, question = [] }: WidgetButton,
+  { guards }: Names,
+): string[] {
+  const texts = t.buttons;
+  const asked = Object.entries(values).filter(([, { mode }]) => mode === "ask");
+  return [
+    line(texts.event, event.slice(event.indexOf(":") + 1)),
+    ...(asked.length > 0 ? [line(texts.asks, asked.map(([key]) => key).join(", "))] : []),
+    ...(guard ? [line(texts.condition, nameIn(guards, guard))] : []),
+    ...(otherwise ? [line(texts.otherwise, named(otherwise))] : []),
+    ...(confirm ? [line(texts.confirm, outline(question) || t.common.yes)] : []),
+  ];
+}
+
 export function tellWidget(
   definition: WidgetDefinition,
   names: Names,
   /** Its form and its type of record, when they are known. */
   { component, object }: ReturnType<typeof widgetIn> = {},
 ): string {
-  const { places = {}, guard, sort, limit, opens, steps } = definition;
+  const { places = {}, guard, sort, limit, opens, adds, steps, button } = definition;
   // Nothing always says whose information it is: then, that of the object that has it all.
   const wanted = readBy(definition);
   const found =
@@ -158,8 +181,7 @@ export function tellWidget(
   );
   const order = (key: string, descending: boolean) => {
     const kind = information.find((one) => one.key === key)?.kind;
-    const orders = t.arrange.orders[kind === "number" || kind === "date" ? kind : "text"];
-    return orders[descending ? 1 : 0]!(nameIn(information, key));
+    return `${nameIn(information, key)}, ${ordersOf(kind)[descending ? 1 : 0]}`;
   };
   return [
     ...inOrder.map(([key, plugs]) => {
@@ -184,6 +206,8 @@ export function tellWidget(
     ...(sort ? [line(t.arrange.sort, order(sort.information, sort.descending))] : []),
     ...(limit ? [line(t.arrange.limit, number(limit))] : []),
     ...(opens ? [line(t.arrange.onClick, t.arrange.openRecord)] : []),
+    ...(adds ? [line(t.arrange.adds, named(adds.labels))] : []),
+    ...(button ? tellButton(button, names) : []),
   ].join(" ; ");
 }
 
@@ -199,24 +223,56 @@ export function tellLayout(
     const found = supplied.find((one) => one.key === key);
     return found ? named(found.names) : key;
   };
+  /** « Champs : Secteur, Effectif ». */
+  const tellFields = ({ key, fields = [] }: SuppliedBlock) => {
+    const target = supplied.find((one) => one.key === key)?.fields;
+    const all = names.fields?.(target ?? "") ?? [];
+    const told = fields.map((field) => {
+      const found = all.find((one) => one.key === field);
+      return found ? named(found.labels) : field;
+    });
+    return `${t.arrange.fields}${t.common.colon}${told.join(", ") || t.arrange.nothing}`;
+  };
   const one = (name: string, details: (string | undefined)[], inside: string[]) => {
     const said = details.filter(Boolean).join(", ");
     return `${name}${said && ` [${said}]`}${inside.length > 0 ? ` (${inside.join(", ")})` : ""}`;
   };
   const when = (guard: string | undefined) => guard && nameIn(names.guards, guard);
-  const section = ({ name, width, arrangement, content = [], tabs = [] }: Section): string =>
-    one(
-      name || t.arrange.unnamed,
+  /** `name`: before the names had a language. */
+  const section = (told: Section & { name?: string }): string => {
+    const { labels = {}, name, width, arrangement, content = [], tabs = [] } = told;
+    return one(
+      named(labels) || name || t.arrange.unnamed,
       [t.arrange.widths[width], t.arrange.arrangements[arrangement]],
       [
         ...content.map((item) => {
           if (item.type === "section") return section(item);
+          if (item.type === "link") {
+            const page = names.screens.find(({ key }) => key === item.page);
+            const name = page ? named(page.names) : item.page;
+            return one(t.pages.linkedTo(name), [item.labels && named(item.labels)], []);
+          }
+          if (item.type === "list") {
+            const listed = names.objects.find(({ object }) => object === item.object);
+            return one(t.pages.listOf(listed ? named(listed.names) : item.object), [], []);
+          }
           const size = t.arrange.sizes[item.size];
-          if (item.type === "supplied") return one(suppliedName(item.key), [size], []);
+          if (item.type === "supplied") {
+            const title = item.labels && t.arrange.quoted(named(item.labels));
+            const details = [title, size, when(item.guard), item.fields && tellFields(item)];
+            return one(suppliedName(item.key), details, []);
+          }
           const hidden = item.hide_when_empty
             ? `${t.arrange.whenEmpty}${t.common.colon}${t.arrange.hideIt}`
             : undefined;
-          return one(nameIn(names.widgets, item.widget), [size, when(item.guard), hidden], []);
+          return one(nameIn(names.widgets, item.widget), [
+            size,
+            item.awaited ? t.arrange.ifAwaited : undefined,
+            when(item.guard),
+            hidden,
+            item.roles && `${t.arrange.seenBy}${t.common.colon}${t.buttons.roles(item.roles.length)}`,
+            item.add_guard && `${t.arrange.addIf}${t.common.colon}${when(item.add_guard)}`,
+          ], []);
         }),
         ...tabs.map((tab) =>
           one(
@@ -227,6 +283,7 @@ export function tellLayout(
         ),
       ],
     );
+  };
   return [
     ...sections.map(section),
     ...(removed.length > 0 ? [t.arrange.notThere(removed.map(suppliedName).join(", "))] : []),

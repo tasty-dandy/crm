@@ -2,7 +2,7 @@
 //! tenants for that reason only, but may let themselves in: its history tells
 //! it.
 //!
-//! Whoever invites hands over the link themselves, so it proves nothing about
+//! Whoever invites may hand over the link themselves, so it proves nothing about
 //! the e-mail address: it never opens an existing account without its password.
 
 use axum::Router;
@@ -10,19 +10,23 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use ts_rs::TS;
 use uuid::Uuid;
 
 use super::access::{grant, has_access};
+use super::members::{InvitationRenewal, count_invitation};
 use super::profiles::{self, BuiltinProfile};
 use super::sign_in::{
-    Acceptance, Account, NewSession, PresentedInvitation, Profile, Services, SignedIn, User,
+    Acceptance, Account, NewSession, PresentedInvitation, Profile, Services, SignedIn, User, Way,
     find_by_email, identify, insert_user, invalid_invitation, member_joins, open_session, profile,
 };
 use super::space::administers;
 use super::{Context, Permission, hash_secret, new_secret, objects};
+use crate::culture::{Culture, Language};
+use crate::emails::{self, Letter, Look, Message, Outgoing, SENDING, Sending, Values, day};
 use crate::http::{Json, Path};
 use crate::text::normalized_email;
 use crate::{Db, Error, Reason, Result};
@@ -35,6 +39,10 @@ pub fn routes() -> Router<Services> {
         .route(
             "/customers/{id}/invitations/{invitation_id}",
             delete(revoke),
+        )
+        .route(
+            "/customers/{id}/invitations/{invitation_id}/renew",
+            post(renew),
         )
         .route("/customers/{id}/tenants/{tenant_id}/access", post(let_in))
         .route("/customer-invitation", post(accept))
@@ -55,6 +63,9 @@ struct CustomerInvitation {
     id: Uuid,
     email: String,
     expires_at: DateTime<Utc>,
+    /// What became of its e-mail. Nothing if its link was handed over.
+    #[sqlx(json(nullable))]
+    sending: Option<Sending>,
 }
 
 async fn content(pool: &PgPool, customer: Uuid) -> Result<Json<CustomerAdmins>> {
@@ -67,12 +78,12 @@ async fn content(pool: &PgPool, customer: Uuid) -> Result<Json<CustomerAdmins>> 
         .bind(customer)
         .fetch_all(pool)
         .await?,
-        invitations: sqlx::query_as(
-            "SELECT id, email, expires_at FROM system.customer_invitations
-             WHERE customer_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL
-               AND expires_at > now()
-             ORDER BY id",
-        )
+        invitations: sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT i.id, i.email, i.expires_at, {SENDING} FROM system.customer_invitations i
+             WHERE i.customer_id = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+               AND i.expires_at > now()
+             ORDER BY i.id",
+        )))
         .bind(customer)
         .fetch_all(pool)
         .await?,
@@ -136,15 +147,19 @@ async fn remove(
         return Err(Error::conflict(Reason::LastAdministrator));
     }
     // They could have kept a link to come back.
-    sqlx::query(
+    let revoked: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE system.customer_invitations SET revoked_at = now()
          WHERE customer_id = $1 AND invited_by = $2 AND accepted_at IS NULL
-           AND revoked_at IS NULL",
+           AND revoked_at IS NULL
+         RETURNING id",
     )
     .bind(id)
     .bind(user_id)
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
+    for invitation in revoked {
+        emails::forget(&mut tx, invitation).await?;
+    }
     tx.commit().await?;
     let by = signed_in.user.id;
     tracing::info!(customer_id = %id, %user_id, %by, "customer administrator removed");
@@ -155,25 +170,71 @@ async fn remove(
 #[ts(export)]
 struct CustomerInvitationInput {
     email: String,
+    /// Of the e-mail.
+    #[serde(default)]
+    language: Option<Language>,
 }
 
 #[derive(Serialize, TS)]
 #[ts(export)]
 struct NewCustomerInvitation {
-    #[serde(flatten)]
-    invitation: CustomerInvitation,
-    /// To give to the person. Shown once: only its hash is stored.
-    token: String,
+    id: Uuid,
+    email: String,
+    expires_at: DateTime<Utc>,
+    /// To give to the person, when no e-mail does it. Shown once: only its hash is stored.
+    token: Option<String>,
+}
+
+/// Queues the e-mail of an invitation. `false` if nothing sends it.
+async fn send(
+    Services { db, oidc }: &Services,
+    conn: &mut PgConnection,
+    by: &User,
+    customer: Uuid,
+    invitation: &NewCustomerInvitation,
+    language: Language,
+) -> Result<bool> {
+    let origin = oidc.general_origin();
+    let Some(origin) = origin.filter(|_| invitation.token.is_some()) else {
+        return Ok(false);
+    };
+    if !emails::is_ready(db, oidc).await? {
+        return Ok(false);
+    }
+    count_invitation(db, &format!("user:{}", by.id), &invitation.email).await?;
+    let name = sqlx::query_scalar("SELECT name FROM system.customers WHERE id = $1")
+        .bind(customer)
+        .fetch_one(&mut *conn)
+        .await?;
+    let values = Values {
+        company: Some(name),
+        inviter: by.name.clone(),
+        link_end: day(invitation.expires_at, Tz::UTC, language),
+    };
+    let message = Message::CustomerInvitation;
+    let token = invitation.token.as_deref().unwrap_or_default();
+    let outgoing = Outgoing {
+        tenant_id: None,
+        about: Some(invitation.id),
+        message,
+        language,
+        to: &invitation.email,
+        letter: &Letter::new(message, language, None, &values, &Look::default()),
+        link: &format!("{origin}/invitation#{token}"),
+        useful_until: invitation.expires_at,
+    };
+    outgoing.queue(db, conn).await?;
+    Ok(true)
 }
 
 async fn invite(
-    State(db): State<Db>,
+    State(services): State<Services>,
     signed_in: SignedIn,
     Path(id): Path<Uuid>,
     Json(input): Json<CustomerInvitationInput>,
 ) -> Result<(StatusCode, Json<NewCustomerInvitation>)> {
     let email = normalized_email(&input.email)?;
-    let mut tx = db.system().begin().await?;
+    let mut tx = services.db.system().begin().await?;
     lock(&mut tx, id, &signed_in).await?;
     let (administers, invited): (bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT FROM system.customer_admins a
@@ -194,24 +255,87 @@ async fn invite(
         return Err(Error::conflict(Reason::AlreadyInvited).on("email"));
     }
     let token = new_secret("adm");
-    let invitation: CustomerInvitation = sqlx::query_as(
+    let invitation_id = Uuid::now_v7();
+    let language = input.language.unwrap_or(Culture::DEFAULT.language());
+    let expires_at = sqlx::query_scalar(
         "INSERT INTO system.customer_invitations
-             (id, customer_id, email, token_hash, invited_by, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + interval '7 days')
-         RETURNING id, email, expires_at",
+             (id, customer_id, email, token_hash, invited_by, language, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, now() + interval '7 days')
+         RETURNING expires_at",
     )
-    .bind(Uuid::now_v7())
+    .bind(invitation_id)
     .bind(id)
     .bind(&email)
     .bind(hash_secret(&token))
     .bind(signed_in.user.id)
+    .bind(language.code())
     .fetch_one(&mut *tx)
     .await?;
+    let mut invitation = NewCustomerInvitation {
+        id: invitation_id,
+        email,
+        expires_at,
+        token: Some(token),
+    };
+    if send(
+        &services,
+        &mut tx,
+        &signed_in.user,
+        id,
+        &invitation,
+        language,
+    )
+    .await?
+    {
+        invitation.token = None;
+    }
     tx.commit().await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(NewCustomerInvitation { invitation, token }),
-    ))
+    Ok((StatusCode::CREATED, Json(invitation)))
+}
+
+/// Makes another link, good for 7 days again. The former one opens nothing any more.
+async fn renew(
+    State(services): State<Services>,
+    signed_in: SignedIn,
+    Path((id, invitation_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<InvitationRenewal>,
+) -> Result<Json<NewCustomerInvitation>> {
+    let mut tx = services.db.system().begin().await?;
+    lock(&mut tx, id, &signed_in).await?;
+    let token = new_secret("adm");
+    // Whoever sends it again answers for it: it goes if they stop administering.
+    let renewed: Option<(String, Option<String>, DateTime<Utc>)> = sqlx::query_as(
+        "UPDATE system.customer_invitations
+         SET token_hash = $3, invited_by = $4, expires_at = now() + interval '7 days'
+         WHERE id = $1 AND customer_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL
+           AND expires_at > now()
+         RETURNING email, language, expires_at",
+    )
+    .bind(invitation_id)
+    .bind(id)
+    .bind(hash_secret(&token))
+    .bind(signed_in.user.id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (email, language, expires_at) = renewed.ok_or(Error::NotFound)?;
+    emails::forget(&mut tx, invitation_id).await?;
+    let mut invitation = NewCustomerInvitation {
+        id: invitation_id,
+        email,
+        expires_at,
+        token: Some(token),
+    };
+    if input.by_email {
+        let language = language.and_then(|code| Language::coded(&code));
+        let language = language.unwrap_or(Culture::DEFAULT.language());
+        let by = &signed_in.user;
+        if !send(&services, &mut tx, by, id, &invitation, language).await? {
+            return Err(Error::conflict(Reason::NoMailer));
+        }
+        invitation.token = None;
+    }
+    tx.commit().await?;
+    Ok(Json(invitation))
 }
 
 async fn revoke(
@@ -233,6 +357,7 @@ async fn revoke(
     if revoked == 0 {
         return Err(Error::NotFound);
     }
+    emails::forget(&mut tx, invitation_id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -338,10 +463,14 @@ async fn accept(State(db): State<Db>, Json(input): Json<Acceptance>) -> Result<J
     if account.is_some_and(|a| a.password_hash.is_none()) {
         return Err(no_password());
     }
-    let (user, account) = identify(&db, found.email, found.id, input).await?;
+    let (user, account, proof) = identify(&db, found.email, found.id, input).await?;
     let mut tx = db.system().begin().await?;
-    if let Account::New { password_hash } = account {
-        insert_user(&mut tx, &user, password_hash).await?;
+    if let Account::New {
+        password_hash,
+        terms,
+    } = account
+    {
+        insert_user(&mut tx, &user, password_hash, terms).await?;
     }
     // Checked again here: the same link may be used twice at once.
     let used = sqlx::query(
@@ -363,8 +492,9 @@ async fn accept(State(db): State<Db>, Json(input): Json<Acceptance>) -> Result<J
     .bind(user.id)
     .execute(&mut *tx)
     .await?;
+    emails::forget(&mut tx, found.id).await?;
     tx.commit().await?;
     let (customer_id, user_id) = (found.customer_id, user.id);
     tracing::info!(%customer_id, %user_id, "customer administrator added");
-    Ok(Json(open_session(&db, user, None).await?))
+    Ok(Json(open_session(&db, user, Way::Password(proof)).await?))
 }

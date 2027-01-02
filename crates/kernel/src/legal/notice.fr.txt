@@ -1,0 +1,10 @@
+# Éditeur
+{company}, {address}. Immatriculation : {registration}.
+Responsable de la publication : {director}.
+Contact : {contact}
+
+# Hébergeur
+{host}, {host_address}
+
+# Données
+Les données sont hébergées dans l'Union européenne ({data_country}).

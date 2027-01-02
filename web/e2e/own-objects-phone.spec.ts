@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./company.ts";
+import { expect, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
+import { putInProduction } from "./production.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
@@ -74,7 +75,7 @@ test("an object is made and used by keyboard, on a phone, then goes to productio
   await fits();
 
   // With the base module ticked, its lists are offered.
-  await button(page, "Ajouter un champ").click();
+  await act(page, "Ajouter un champ");
   await typed(page, "Type").selectOption("Liste de valeurs");
   await expect(
     typed(page, "Liste").getByRole("option", { name: "Secteurs d'activité" }),
@@ -84,12 +85,8 @@ test("an object is made and used by keyboard, on a phone, then goes to productio
 
   const wide = await pageOf(browser, all.token);
   await wide.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
-  await expect(wide.getByText(/^Objet : /).first()).toBeVisible(SLOW);
-  await wide.getByRole("button", { name: "Mettre en production", exact: true }).click();
-  await expect(wide.getByRole("button", { name: "Mettre en production", exact: true })).toHaveCount(
-    0,
-    { timeout: 60_000 },
-  );
+  await expect(wide.getByText(/^Objet\s: /).first()).toBeVisible(SLOW);
+  await putInProduction(wide);
   await wide.close();
 
   // Empty in production, and usable at once.

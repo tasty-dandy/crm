@@ -2,6 +2,7 @@
 import type { BuiltinProfile } from "./BuiltinProfile";
 import type { Culture } from "./Culture";
 import type { Production } from "./Production";
+import type { SettingsCopy } from "./SettingsCopy";
 import type { TenantSpace } from "./TenantSpace";
 
 /**
@@ -9,7 +10,8 @@ import type { TenantSpace } from "./TenantSpace";
  */
 export type TenantAccess = { 
 /**
- * The settings are only changed in a copy, then applied here.
+ * Nobody can change the settings here for now: they are those of a production, that only
+ * change in a copy, or something is in the way in this one.
  */
 settings_locked: boolean, 
 /**
@@ -18,9 +20,13 @@ settings_locked: boolean,
  */
 changes_settings: boolean, 
 /**
- * The settings are being changed: the records wait until it is over.
+ * `None` in a production.
  */
-records_locked: boolean, 
+copy: SettingsCopy | null, 
+/**
+ * Someone is changing the settings of this copy: a version is still to be made.
+ */
+changing_settings: boolean, 
 /**
  * A version of the settings is being applied: the records wait a moment.
  */
@@ -37,7 +43,11 @@ country: string,
  * The people whose records are seen, by permission. Those of everyone for
  * one that is missing.
  */
-owners_seen: { [key in string]: Array<string> }, id: string, name: string, slug: string, 
+owners_seen: { [key in string]: Array<string> }, 
+/**
+ * Programs work for the person, or did.
+ */
+has_connections: boolean, id: string, name: string, slug: string, 
 /**
  * The one that it is a copy of, if it is one.
  */
@@ -58,6 +68,10 @@ cultures: Array<Culture>,
  * Its reference: the names it gives always exist in that language.
  */
 culture: Culture, 
+/**
+ * IANA name of that of the tenant.
+ */
+timezone: string, 
 /**
  * Chosen by the person, and maybe closed since.
  */

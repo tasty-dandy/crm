@@ -31,6 +31,11 @@ old_title: Title | null,
  */
 owner: JsonValue | null, 
 /**
+ * What leads to it: its id, and the columns that name what has it. None
+ * once it is removed, or for an order.
+ */
+place: { [key in string]: string } | null, 
+/**
  * Those that differ, or that say something for a new or a former setting.
  */
 fields: Array<FieldChange>, };

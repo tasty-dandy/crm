@@ -6,7 +6,6 @@ const linked: typeof fr = {
   /** In the page of a record. */
   add: "Añadir una línea",
   adding: (table) => `Añadir una línea a «${table}»`,
-  editing: (table) => `Modificar una línea de «${table}»`,
   save: "Guardar la línea",
   empty: "Ninguna línea. Añada la primera.",
   noField: "Esta tabla todavía no tiene campos.",
@@ -37,7 +36,6 @@ const linked: typeof fr = {
   newTable: "Nueva tabla vinculada",
   createTable: "Crear la tabla",
   created: "La tabla se ha creado. Ahora añada sus campos.",
-  moduleHelp: "La tabla se guardará en este módulo e irá a producción con él.",
   suppliedFields: (one) => `El vínculo con la ficha (${one})`,
   suppliedHistory: (one) => `En el de la ficha (${one})`,
   noModule: (block) =>
@@ -52,5 +50,35 @@ const linked: typeof fr = {
   tables: "Tablas vinculadas",
   row: (index) => `Línea ${index}`,
   rows: (count) => plural(count, "línea", "líneas"),
+
+  /** What only some records of an object have. */
+  noLonger: "Ya no se aplica",
+  /** Seen, and only changed by others. */
+  readOnly: "Solo lectura",
+  /** Required, and whoever made the record could not fill it in. */
+  toComplete: (specialization, fields, count) =>
+    `${specialization}: ${fields} ${count > 1 ? "están" : "está"} por completar.`,
+  followsAgain: "¿Seguir de nuevo los derechos de la ficha?",
+  followAnyway: "Seguir la ficha",
+  noFieldYet: "Todavía no hay campos.",
+  specialization: "Especialización",
+  newSpecialization: "Nueva especialización",
+  createSpecialization: "Crear la especialización",
+  specializationCreated: "La especialización se ha creado. Ahora añada sus campos.",
+  specializationOf: (object) => `Especialización de «${object}»`,
+  /** On the line that leads to it. `guard`: what a record has to meet. */
+  onlyIf: (guard) => `si «${guard}»`,
+  dashed: "Línea discontinua: la especialización solo existe para algunas fichas.",
+  everyRecord: "Todas las fichas",
+  everyRow: "Todas las líneas",
+  /** « 42 tickets sur 310. » */
+  activeFor: (records, total) => `${records} de ${total}.`,
+  changingGuard: (guard) => `¿Cambiar el guard «${guard}»?`,
+  /** `records`: « 10 tickets ». `one`: there is only one. */
+  leaving: (records, name, one) =>
+    `${records} ya no ${one ? "tendrá" : "tendrán"} «${name}». Lo que ya está rellenado se conserva.`,
+  noModuleForIt: (block) =>
+    `La especialización debe guardarse en uno de sus módulos, y ninguno ha marcado «${block}» en «Necesita».`,
+  noSuppliedField: "Ninguno: usted los añade",
 };
 export default linked;

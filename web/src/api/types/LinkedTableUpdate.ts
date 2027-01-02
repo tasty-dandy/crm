@@ -4,4 +4,16 @@ import type { Labels } from "./Labels";
 /**
  * What may change once it exists: neither its object nor its key.
  */
-export type LinkedTableUpdate = { labels: Labels, };
+export type LinkedTableUpdate = { labels: Labels, 
+/**
+ * As in [`Input`].
+ */
+guard: string | null, 
+/**
+ * As in [`Input`]. It stays as it is if nothing is said.
+ */
+own_rights?: boolean, 
+/**
+ * Whoever gives it back the rights of the record knows who will see it again.
+ */
+confirmed?: boolean, };

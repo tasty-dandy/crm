@@ -2,7 +2,6 @@
 import { useId, useState } from "react";
 import type { FilledField } from "../../api/types/FilledField.ts";
 import type { FillView } from "../../api/types/FillView.ts";
-import type { Service } from "../../api/types/Service.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
 import { ApiError } from "../../api/error.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -11,6 +10,7 @@ import { messageOf } from "../../i18n/messages.ts";
 import { named, ownName } from "../../i18n/names.ts";
 import type { Control, Group, Property } from "../../property-grid/index.ts";
 import { Button } from "../../ui/controls.tsx";
+import { useTyped } from "../../ui/typing.ts";
 import { usePresetObjects } from "../presets/queries.ts";
 import { propertyKey } from "../presets/start.ts";
 import { useOwnModules } from "../schemas/queries.ts";
@@ -19,13 +19,41 @@ import { isElsewhere, schemaOf } from "../schemas/objects/model.ts";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { reachOf } from "../schemas/objects/needs.ts";
 import { useObject } from "../schemas/objects/scope.ts";
-import { fillAddress, fullName, useFills, useServiceChange, useServices } from "./queries.ts";
+import { takesOneText } from "./draft.ts";
+import {
+  fillAddress,
+  fullName,
+  rustName,
+  useFills,
+  useNativeFillers,
+  useServiceChange,
+  useServices,
+} from "./queries.ts";
+import { useRustServices } from "./rust/queries.ts";
+import { isTyped } from "./rust/values.ts";
 import "./services.css";
+
+/** What can fill the table: a service of a module, or of the CRM. */
+interface Filler {
+  /** Full name. */
+  name: string;
+  label: string;
+  gives: string[];
+  /** What it is for, when the CRM proposes it. */
+  category?: string;
+}
 
 /** A field that can receive something. */
 interface Target {
   key: string;
   name: string;
+}
+
+interface Choice {
+  /** Full name of the service. */
+  chosen: string;
+  /** What each field receives. */
+  plugs: Record<string, string>;
 }
 
 /** To add to the grid of a table. Nothing for one that no service can fill in. */
@@ -37,29 +65,62 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
   const reads = can("schemas.write");
   const locked = useModuleLock() !== null;
   const services = useServices(reads).data;
+  const inRust = useRustServices(reads).data?.services;
+  const fillers = useNativeFillers(reads).data;
   const fills = useFills().data;
   const objects = usePresetObjects().data;
   const modules = useOwnModules().data;
   const native = objects?.find(({ target }) => target === table.target);
-  if (!reads || !services || !fills || !modules || !native || isElsewhere(scope, table)) {
+  if (!reads || !services || !inRust || !fillers || !fills || !modules || !native || isElsewhere(scope, table)) {
     return { groups: [], properties: [] };
   }
   const fill = fills.find(({ target }) => target === native.target) ?? null;
   // A table of the CRM takes the services of any module, that goes with its own.
   const own = modules.some(({ key }) => key === table.block);
   const reach = reachOf(modules, table.block);
-  const suited = services.filter(
-    (service) =>
-      fullName(service) === fill?.service ||
-      (service.definition.effect === "reads" &&
-        service.definition.inputs.length === 1 &&
-        (!own || reach.includes(service.module))),
+  const suited: Filler[] = services
+    .filter(
+      (service) =>
+        fullName(service) === fill?.service ||
+        (service.definition.effect === "reads" &&
+          takesOneText(service.definition) &&
+          (!own || reach.includes(service.module))),
+    )
+    .map((service) => ({
+      name: fullName(service),
+      label: named(service.labels),
+      gives: service.definition.gives,
+    }));
+  suited.push(
+    ...inRust
+      .filter(
+        (service) =>
+          rustName(service) === fill?.service ||
+          (isTyped(service.definition.inputs) && (!own || reach.includes(service.module))),
+      )
+      .map((service) => ({
+        name: rustName(service),
+        label: named(service.labels),
+        gives: service.definition.outputs.map(({ key }) => key),
+      })),
+  );
+  // That of the CRM finds addresses: it is for the table that keeps what it says of them.
+  const isForIt = native.fields.some(({ found }) => found);
+  suited.unshift(
+    ...fillers
+      .filter(({ name }) => isForIt || name === fill?.service)
+      .map(({ name, labels, category, gives }) => ({
+        name,
+        label: named(labels),
+        category: named(category),
+        gives,
+      })),
   );
   if (!fill && (locked || suited.length === 0)) return { groups: [], properties: [] };
   const targets = [
     ...native.fields.map(({ key, names }) => ({ key, name: ownName(names) })),
     ...activeFields(schemaOf(scope, table))
-      .filter(({ type }) => type !== "link" && type !== "object")
+      .filter(({ type }) => !["link", "file", "object"].includes(type))
       .map(({ key, labels }) => ({ key: propertyKey(key), name: named(labels) })),
   ];
   return {
@@ -72,8 +133,6 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
         type: "custom",
         render: (control) => (
           <Fill
-            // What someone else saved is shown at once.
-            key={JSON.stringify(fill)}
             target={native.target}
             fill={fill}
             services={suited}
@@ -101,7 +160,7 @@ function Fill({
 }: {
   target: string;
   fill: FillView | null;
-  services: Service[];
+  services: Filler[];
   targets: Target[];
   locked: boolean;
   saved: boolean;
@@ -110,38 +169,40 @@ function Fill({
 }) {
   const id = useId();
   const { "aria-labelledby": _, ...tied } = control;
-  const [chosen, setChosen] = useState(fill?.service ?? "");
-  const [plugs, setPlugs] = useState<Record<string, string>>(() => plugsOf(fill?.fields ?? []));
-  const service = services.find((one) => fullName(one) === chosen);
-  const outputs = service?.definition.outputs ?? [];
+  // What someone else saved is shown at once, unless something else is being chosen.
+  const { draft, setTyped, sends, keeps } = useTyped<Choice>({
+    chosen: fill?.service ?? "",
+    plugs: plugsOf(fill?.fields ?? []),
+  });
+  const { chosen, plugs } = draft;
+  const service = services.find((one) => one.name === chosen);
+  const outputs = service?.gives ?? [];
   const fields: FilledField[] = targets.flatMap(({ key }) => {
     const output = plugs[key];
-    return output && outputs.some((one) => one.key === output) ? [{ output, field: key }] : [];
+    return output && outputs.includes(output) ? [{ output, field: key }] : [];
   });
   const save = useServiceChange<void>(
-    (api) =>
-      chosen
+    ({ api }) => {
+      sends(draft);
+      return chosen
         ? api("PUT", fillAddress(target), { service: chosen, fields })
-        : api("DELETE", fillAddress(target)),
-    { onSaved: () => onSaved(true) },
+        : api("DELETE", fillAddress(target));
+    },
+    { onSaved: () => onSaved(true), onDone: () => keeps() },
   );
   const { error } = save;
   const wrong = error instanceof ApiError ? (error.field ?? "") : "";
   const changed =
     chosen !== (fill?.service ?? "") ||
     (chosen !== "" && JSON.stringify(fields) !== JSON.stringify(ordered(fill?.fields, targets)));
-  const nameOf = (key: string) => {
-    const output = outputs.find((one) => one.key === key);
-    return output ? named(output.labels) : key;
-  };
   if (locked) {
     return (
       <div className="stack tight">
-        <span id={control.id}>{service ? named(service.labels) : chosen}</span>
+        <span id={control.id}>{service?.label ?? chosen}</span>
         <ul>
           {fields.map(({ field, output }) => (
             <li key={field}>
-              {targets.find(({ key }) => key === field)?.name} ← {nameOf(output)}
+              {targets.find(({ key }) => key === field)?.name} ← <code>{output}</code>
             </li>
           ))}
         </ul>
@@ -155,17 +216,29 @@ function Fill({
         className="pg-input"
         value={chosen}
         onChange={({ target: { value } }) => {
-          setChosen(value);
+          const next = services.find((one) => one.name === value);
+          // What the CRM proposes knows the fields: nobody has to plug them.
+          const known = next?.category !== undefined && next.name !== chosen;
+          const usual = targets.filter(({ key }) => next?.gives.includes(key));
+          setTyped({
+            chosen: value,
+            plugs: known ? Object.fromEntries(usual.map(({ key }) => [key, key])) : plugs,
+          });
           if (error) save.reset();
         }}
       >
         <option value="">{t.services.noService}</option>
         {services.map((one) => (
-          <option key={one.id} value={fullName(one)}>
-            {named(one.labels)}
+          <option key={one.name} value={one.name}>
+            {one.label}
           </option>
         ))}
       </select>
+      {service?.category && (
+        <p className="muted">
+          <span className="chip module">{service.category}</span> {t.services.addressesLeave}
+        </p>
+      )}
       {service &&
         targets.map(({ key, name }) => (
           <div key={key} className="fill-line">
@@ -173,17 +246,17 @@ function Fill({
             <select
               id={`${id}-${key}`}
               className="pg-input"
-              value={outputs.some((one) => one.key === plugs[key]) ? plugs[key] : ""}
+              value={outputs.includes(plugs[key] ?? "") ? plugs[key] : ""}
               aria-invalid={wrong === `fields.${key}` || undefined}
               onChange={({ target: { value } }) => {
-                setPlugs({ ...plugs, [key]: value });
+                setTyped({ ...draft, plugs: { ...plugs, [key]: value } });
                 if (error) save.reset();
               }}
             >
               <option value="">{t.services.receivesNothing}</option>
               {outputs.map((output) => (
-                <option key={output.key} value={output.key}>
-                  ← {named(output.labels)}
+                <option key={output} value={output}>
+                  ← {output}
                 </option>
               ))}
             </select>
@@ -206,7 +279,7 @@ function Fill({
   );
 }
 
-const plugsOf = (fields: FilledField[]) =>
+const plugsOf = (fields: FilledField[]): Choice["plugs"] =>
   Object.fromEntries(fields.map(({ field, output }) => [field, output]));
 
 /** In the order of the table, to tell whether something changed. */

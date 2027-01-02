@@ -7,6 +7,7 @@ use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{
     Block, Choice, FieldKind, ObjectTable, PartLook, PartTable, Shown, Structure, Values,
 };
+use crm_kernel::views::Shows;
 
 use crate::{ADDRESSES, READ, TABLE};
 
@@ -102,6 +103,8 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        shows: Shows::Properties,
+        fields: Some(TABLE.target),
     },
     Supplied {
         key: "accounts.addresses",
@@ -110,6 +113,8 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        shows: Shows::Part,
+        fields: None,
     },
     Supplied {
         key: "accounts.owner",
@@ -118,6 +123,8 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: false,
         past: true,
+        shows: Shows::Owner,
+        fields: None,
     },
     Supplied {
         key: "accounts.history",
@@ -132,6 +139,8 @@ pub const SUPPLIED: &[Supplied] = &[
         read: None,
         aside: true,
         past: true,
+        shows: Shows::History,
+        fields: None,
     },
 ];
 
@@ -141,14 +150,24 @@ pub const STRUCTURE: Structure = Structure {
         ObjectTable {
             object: "account",
             names: TABLE.names,
+            adds: Some(Names::new(
+                "Nouveau compte",
+                "New account",
+                "Nueva cuenta",
+                "Neue Firma",
+                "Nuova azienda",
+            )),
             read: READ,
             fields: &[
-                Shown::text("name").required(),
-                Shown::choice("status", STATUSES).required(),
-                Shown::link("assigned_user_id"),
+                Shown::text("name").required().asked(),
+                Shown::choice("status", STATUSES)
+                    .required()
+                    .asked()
+                    .usually("prospect"),
+                Shown::link("assigned_user_id").asked(),
                 Shown::link("industry"),
                 Shown::new("website", FieldKind::Url),
-                Shown::new("country", FieldKind::Country),
+                Shown::new("country", FieldKind::Country).asked(),
                 Shown::text("registration_number"),
                 Shown::text("vat_number"),
                 Shown::link("parent_id"),
@@ -163,6 +182,12 @@ pub const STRUCTURE: Structure = Structure {
                     Shown::text("postal_code"),
                     Shown::text("city").required(),
                     Shown::new("country", FieldKind::Country).required(),
+                    Shown::new("is_primary", FieldKind::Boolean).required(),
+                    Shown::new("is_verified", FieldKind::Boolean)
+                        .required()
+                        .found(),
+                    Shown::new("latitude", FieldKind::Number).found(),
+                    Shown::new("longitude", FieldKind::Number).found(),
                 ],
                 look: PartLook::Table(ADDRESSES.names),
             }],
@@ -176,10 +201,29 @@ pub const STRUCTURE: Structure = Structure {
                 "Adresstypen",
                 "Tipi di indirizzo",
             ),
+            adds: None,
             read: READ,
             fields: &[Shown::text("labels").required()],
             values: Some(Values {
                 path: "/accounts/address-types",
+                tree: false,
+            }),
+            parts: &[],
+        },
+        ObjectTable {
+            object: "legal_form",
+            names: Names::new(
+                "Formes juridiques",
+                "Legal forms",
+                "Formas jurídicas",
+                "Rechtsformen",
+                "Forme giuridiche",
+            ),
+            adds: None,
+            read: READ,
+            fields: &[Shown::text("labels").required()],
+            values: Some(Values {
+                path: "/accounts/legal-forms",
                 tree: false,
             }),
             parts: &[],
@@ -193,6 +237,7 @@ pub const STRUCTURE: Structure = Structure {
                 "Branchen",
                 "Settori di attività",
             ),
+            adds: None,
             read: READ,
             fields: &[Shown::text("labels").required(), Shown::link("parent_id")],
             values: Some(Values {

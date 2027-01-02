@@ -28,10 +28,22 @@ export const listKeyFor = (label: string, taken: string[]) => free(plain(label) 
 /** The same for a norm. */
 export const normKeyFor = (label: string, taken: string[]) => free(plain(label) || "norm", taken);
 
+/** The same for a duplicate rule, among those of its table. */
+export const ruleKeyFor = (label: string, taken: string[]) => free(plain(label) || "rule", taken);
+
 /** The same for a module. Never made up to be free: the one shown is the one it gets. */
 export function moduleKeyFor(label: string): string {
   const name = plain(label) || "module";
   return (/^[a-z]/.test(name) ? name : `m_${name}`).slice(0, 50).replace(/_+$/, "");
+}
+
+/**
+ * The same for a category of services. Never made up to be free either: it is the same category in
+ * every company.
+ */
+export function categoryKeyFor(label: string): string {
+  const name = plain(label);
+  return (name === "" || /^[a-z]/.test(name) ? name : `category_${name}`).slice(0, 50).replace(/_+$/, "");
 }
 
 /** The same for an object of a module, whose names on the server are longer. */
@@ -50,6 +62,8 @@ export const ownObjectName = ({ module, key }: { module: string; key: string }) 
 export const ownObjectOf = (target: string) => target.replace(".", ":");
 /** Whether it is the name of the fields of an object, or of a table, that the tenant made. */
 export const isOwnTarget = (target: string) => target.startsWith("m_");
+/** Whether it is the name of the fields of an event that the tenant made. */
+export const isEventTarget = (target: string) => isOwnTarget(target) && target.includes(".event:");
 /** The same for its table. */
 export const ownTableName = ({ module, key }: { module: string; key: string }) =>
   `m_${module}.${key}`;

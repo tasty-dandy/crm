@@ -5,8 +5,9 @@
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::Result;
-use crate::db::SystemTx;
+use crate::db::{Address, SystemTx};
+use crate::report_readers::drop_accounts;
+use crate::{Db, Error, Result};
 
 /// The choice of names, one at a time until the end of the transaction.
 pub async fn lock_names(tx: &mut SystemTx) -> Result<()> {
@@ -45,10 +46,12 @@ pub async fn free_name(
     // Two tenants created at once do not choose the same.
     lock_names(tx).await?;
     Ok(sqlx::query_scalar(
+        // One more than those that are taken: one of them is free.
         "SELECT candidate FROM (
              SELECT i, CASE WHEN plain ~ '^[a-z]' THEN '' ELSE 'crm_' END || plain || $4
                        || CASE WHEN i > 1 THEN '_' || i ELSE '' END AS candidate
-             FROM replace(system.plain_name($1), '-', '_') plain, generate_series(1, 100000) i
+             FROM replace(system.plain_name($1), '-', '_') plain, generate_series(1, 1
+                 + cardinality($3) + (SELECT count(*) FROM system.tenants WHERE server_id = $2)) i
          ) candidates
          WHERE candidate <> ALL ($3)
            AND NOT EXISTS (SELECT FROM system.tenants t
@@ -61,6 +64,39 @@ pub async fn free_name(
     .bind(ending)
     .fetch_one(tx.conn())
     .await?)
+}
+
+pub async fn database_exists(server: &mut PgConnection, name: &str) -> Result<bool> {
+    Ok(names(server).await?.iter().any(|known| known == name))
+}
+
+/// Makes the database of a tenant that lost it, empty.
+pub async fn make_again(
+    db: &Db,
+    tenant: Uuid,
+    address: &Address,
+    server: &mut PgConnection,
+) -> Result<()> {
+    let mark = mark(db.system(), tenant).await?;
+    if make(server, &address.database, &mark).await? {
+        Ok(())
+    } else {
+        Err(Error::Internal(format!(
+            "another database is called {}",
+            address.database
+        )))
+    }
+}
+
+pub async fn drop_again(
+    db: &Db,
+    tenant: Uuid,
+    address: &Address,
+    server: &mut PgConnection,
+) -> Result<()> {
+    db.forget(tenant);
+    let mark = mark(db.system(), tenant).await?;
+    drop(server, &address.database, &mark).await
 }
 
 /// Whether the database is there, with this mark.
@@ -122,7 +158,7 @@ pub async fn drop(server: &mut PgConnection, name: &str, mark: &str) -> Result<(
             .execute(&mut *server)
             .await
         else {
-            return Ok(());
+            return drop_accounts(server, name).await;
         };
         if last == 0 || !has_code(&error, "42501") {
             return Err(error.into());
@@ -132,8 +168,9 @@ pub async fn drop(server: &mut PgConnection, name: &str, mark: &str) -> Result<(
             .execute(&mut *server)
             .await
         {
+            Ok(_) => return drop_accounts(server, name).await,
             Err(error) if !has_code(&error, "55006") => return Err(error.into()),
-            _ => {}
+            Err(_) => {}
         }
     }
     Ok(())

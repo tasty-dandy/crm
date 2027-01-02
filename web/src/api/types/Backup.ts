@@ -2,12 +2,11 @@
 import type { SettingsVersion } from "./SettingsVersion";
 
 /**
- * How the database of a production was before an update.
+ * How the database of a production was, one night or before an update.
  */
-export type Backup = { id: string, made_at: string, 
+export type Backup = { id: string, made_at: string, nightly: boolean, 
 /**
- * The version that was about to replace the one it holds. `None` if it was
- * made before going back to another backup.
+ * The version that was about to replace the one it holds, if it was made for that.
  */
 before: SettingsVersion | null, 
 /**

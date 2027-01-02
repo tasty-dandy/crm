@@ -8,13 +8,14 @@ use axum::routing::{get, post, put};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::{Context, Db, Error, Permission, Reason as Common, Result, TenantTx, events};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use sqlx::types::Json as Jsonb;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
 use crate::own::{self, MAX_LENGTH, Object};
+use crate::retention::Chosen;
 use crate::{Reason, linked, modules, objects, store};
 
 /// Next to those of the modules.
@@ -35,20 +36,35 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Object>>> {
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "OwnObjectInput")]
-struct ObjectInput {
+pub struct ObjectInput {
     /// Made from its name in English. It never changes.
-    key: String,
-    labels: Labels,
-    plurals: Labels,
+    pub key: String,
+    pub labels: Labels,
+    pub plurals: Labels,
 }
 
 /// What may change once it exists: its key may not.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "OwnObjectUpdate")]
-struct ObjectUpdate {
-    labels: Labels,
-    plurals: Labels,
+pub struct ObjectUpdate {
+    pub labels: Labels,
+    pub plurals: Labels,
+    /// How many years its records are kept. Null: for ever. Left out, it stays as it is.
+    #[serde(default, deserialize_with = "given")]
+    #[ts(optional, type = "number | null")]
+    pub retention_years: Option<Option<i32>>,
+    /// `extended.` then the key of the date that it is counted from. Null: their last activity.
+    #[serde(default, deserialize_with = "given")]
+    #[ts(optional, type = "string | null")]
+    pub retention_from: Option<Option<String>>,
+}
+
+/// Tells null from what is left out.
+fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(from).map(Some)
 }
 
 impl ObjectUpdate {
@@ -57,35 +73,48 @@ impl ObjectUpdate {
         Ok(Self {
             labels: self.labels.validated("labels", language)?,
             plurals: self.plurals.validated("plurals", language)?,
+            ..self
         })
     }
 }
 
-/// Makes the object, and the table of its records.
 async fn add(
     State(db): State<Db>,
     ctx: Context,
     Path(module): Path<String>,
-    Json(ObjectInput {
+    Json(input): Json<ObjectInput>,
+) -> Result<(StatusCode, Json<Object>)> {
+    let mut tx = modules::begin(&db, &ctx).await?;
+    let object = make(&mut tx, &module, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(object)))
+}
+
+/// Makes the object, and the table of its records. After [`modules::enter`].
+pub async fn make(tx: &mut TenantTx, module: &str, input: ObjectInput) -> Result<Object> {
+    let ObjectInput {
         key,
         labels,
         plurals,
-    }): Json<ObjectInput>,
-) -> Result<(StatusCode, Json<Object>)> {
-    let mut tx = modules::begin(&db, &ctx).await?;
-    modules::check_exists(&mut tx, &module).await?;
-    let input = ObjectUpdate { labels, plurals };
-    let input = input.validated(&mut tx).await?;
-    let others = own::find_every(&mut tx).await?;
-    let present = own::find_all(&mut tx).await?;
-    check_key(&module, &key, &others, &present)?;
+    } = input;
+    modules::check_exists(tx, module).await?;
+    let input = ObjectUpdate {
+        labels,
+        plurals,
+        retention_years: None,
+        retention_from: None,
+    };
+    let input = input.validated(tx).await?;
+    let others = own::find_every(tx).await?;
+    let present = own::find_all(tx).await?;
+    check_key(module, &key, &others, &present)?;
     // A table linked to another object may have the name that its own would.
-    let table = own::name_of_table(&module, &key);
-    let linked = linked::find_every(&mut tx).await?;
+    let table = own::name_of_table(module, &key);
+    let linked = linked::find_every(tx).await?;
     if linked.iter().any(|one| one.table() == table) {
         return Err(Error::conflict(Reason::ObjectKeyReserved { key }).on("key"));
     }
-    check_names(&mut tx, &module, &input, None).await?;
+    check_names(tx, module, &input, None).await?;
     let object: Object = sqlx::query_as(
         "INSERT INTO schemas.objects (id, module, key, labels, plurals)
          VALUES ($1, $2, $3, $4, $5) RETURNING *",
@@ -100,10 +129,9 @@ async fn add(
     let table = object
         .table()
         .ok_or_else(|| Error::Internal("an object without a table".to_owned()))?;
-    store::run(&mut tx, &own::create(&table)).await?;
-    events::record(&mut tx, objects::OBJECT_CREATED, object.id).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(object)))
+    store::run(tx, &own::create(&table)).await?;
+    events::record(tx, objects::OBJECT_CREATED, object.id).await?;
+    Ok(object)
 }
 
 async fn update(
@@ -113,28 +141,43 @@ async fn update(
     Json(input): Json<ObjectUpdate>,
 ) -> Result<Json<Object>> {
     let mut tx = modules::begin(&db, &ctx).await?;
-    let input = input.validated(&mut tx).await?;
     let all = own::find_all(&mut tx).await?;
     let mut all = all.iter();
     let before = all.find(|object| object.module == module && object.key == key);
-    let before = before.ok_or(Error::NotFound)?;
-    check_names(&mut tx, &module, &input, Some(before.id)).await?;
+    let object = change(&mut tx, before.ok_or(Error::NotFound)?, input).await?;
+    tx.commit().await?;
+    Ok(Json(object))
+}
+
+/// Names it again, and says how long its records are kept. After [`modules::enter`].
+pub async fn change(tx: &mut TenantTx, before: &Object, input: ObjectUpdate) -> Result<Object> {
+    let input = input.validated(tx).await?;
+    check_names(tx, &before.module, &input, Some(before.id)).await?;
+    let was = Chosen::of(before);
+    let chosen = Chosen {
+        years: input.retention_years.unwrap_or(was.years),
+        from: input.retention_from.unwrap_or(was.from),
+    };
+    let chosen = chosen.validated(tx, before).await?;
     let object: Object = sqlx::query_as(
-        "UPDATE schemas.objects SET labels = $2, plurals = $3 WHERE id = $1 RETURNING *",
+        "UPDATE schemas.objects SET labels = $2, plurals = $3,
+             retention_years = $4, retention_from = $5
+         WHERE id = $1 RETURNING *",
     )
     .bind(before.id)
     .bind(Jsonb(input.labels))
     .bind(Jsonb(input.plurals))
+    .bind(chosen.years)
+    .bind(chosen.from)
     .fetch_one(tx.conn())
     .await?;
-    events::record(&mut tx, objects::OBJECT_UPDATED, before.id).await?;
+    events::record(tx, objects::OBJECT_UPDATED, before.id).await?;
     // Its fields are told by its name too.
-    let language = culture::reference(&mut tx).await?.language();
+    let language = culture::reference(tx).await?.language();
     if let (Some(table), Some(name)) = (object.table(), object.plurals.get(language)) {
-        store::name_again(&mut tx, &table, name).await?;
+        store::name_again(tx, &table, name).await?;
     }
-    tx.commit().await?;
-    Ok(Json(object))
+    Ok(object)
 }
 
 fn check_key(module: &str, key: &str, others: &[Object], present: &[Object]) -> Result<()> {

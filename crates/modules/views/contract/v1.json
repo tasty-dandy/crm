@@ -1,0 +1,2962 @@
+{
+  "components": {
+    "responses": {
+      "BadRequest": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The address cannot be read."
+      },
+      "Conflict": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "Not possible for now: `reason` says why, such as `changed_since` when someone changed the record since it was described."
+      },
+      "Forbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The key is not allowed to do this."
+      },
+      "Invalid": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "A parameter is refused: `field` says which one, `known` what it can be."
+      },
+      "NotFound": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "There is no such view, record, section, import or run for this key."
+      },
+      "TooManyCalls": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "Too many calls in a minute: wait for `retry_after` seconds.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The key is missing, or does not work any more."
+      },
+      "Unavailable": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The answer took too long (`too_slow`: ask for less), or the CRM is not available for the moment (`unavailable`: try again later)."
+      }
+    },
+    "schemas": {
+      "AcceptedFiles": {
+        "description": "Programs, scripts, web pages and SVG images are always refused.",
+        "oneOf": [
+          {
+            "enum": [
+              "images",
+              "any"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "documents",
+            "description": "PDF, Word, Excel, PowerPoint, LibreOffice, text and CSV.",
+            "type": "string"
+          }
+        ]
+      },
+      "Action": {
+        "description": "An action, with what it takes. Nothing is done yet.",
+        "properties": {
+          "confirmation": {
+            "description": "What the screen asks the person before it does this.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read on the button.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Technical name, to describe it and to do it. It never changes.",
+            "type": "string"
+          },
+          "parameters": {
+            "description": "What can be given. One that is not given has its `value`.",
+            "items": {
+              "$ref": "#/components/schemas/Parameter"
+            },
+            "type": "array"
+          },
+          "request": {
+            "description": "To give back with the values. The same one sent again never does it twice.",
+            "type": "string"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it can be done. Otherwise why it cannot for now."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "unavailable",
+          "parameters",
+          "confirmation",
+          "request"
+        ],
+        "type": "object"
+      },
+      "ActionSummary": {
+        "description": "A button that the person has on the screen. One that they never see is not there.",
+        "properties": {
+          "label": {
+            "description": "What people read on the button.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Technical name, to describe it and to do it. It never changes.",
+            "type": "string"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when it can be done. Otherwise why it cannot for now."
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "unavailable"
+        ],
+        "type": "object"
+      },
+      "ArchivedDuplicate": {
+        "description": "An archived record that could have been restored instead.",
+        "properties": {
+          "archived_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "view": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "view",
+          "key",
+          "name",
+          "archived_at"
+        ],
+        "type": "object"
+      },
+      "Batch": {
+        "description": "The settings of a test copy are changed together, from when someone starts until a person\nsays that it is over.",
+        "properties": {
+          "changes": {
+            "$ref": "#/components/schemas/Section",
+            "description": "What changed since."
+          },
+          "key": {
+            "description": "Opens it with the same view, to read all that changed. Null unless it is open.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "What to do now, and what only a person can do.",
+            "type": "string"
+          },
+          "open": {
+            "description": "Someone started: the settings can be changed.",
+            "type": "boolean"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "opened_by": {
+            "description": "Who started, if this is known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "opened_through": {
+            "description": "The connection that did it for them, if they did not do it on the screen.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "open",
+          "key",
+          "opened_by",
+          "opened_through",
+          "opened_at",
+          "changes",
+          "note"
+        ],
+        "type": "object"
+      },
+      "Choice": {
+        "description": "The value of a field of the type `choice` or `country`.",
+        "properties": {
+          "key": {
+            "description": "It never changes.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What people read.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "type": "object"
+      },
+      "Doing": {
+        "additionalProperties": false,
+        "description": "The values to do an action with.",
+        "properties": {
+          "override_reason": {
+            "description": "Why the action is done in spite of a rule of the company that refuses it. Only once it\nwas refused, and for someone who may: the history keeps it with their name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request": {
+            "description": "The one that the description told. It is needed to change a record.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "additionalProperties": true,
+            "description": "By the name of each parameter. One that is not there keeps the `value` that the\ndescription told, and null empties it. Without any parameter: `{}`.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "values",
+          "request",
+          "override_reason"
+        ],
+        "type": "object"
+      },
+      "Done": {
+        "description": "What an action led to: the record to open.",
+        "properties": {
+          "archived_duplicates": {
+            "description": "It was just added, and these archived records have the same values, for a duplicate\nrule. The last one archived comes first. Not there if there is none.",
+            "items": {
+              "$ref": "#/components/schemas/ArchivedDuplicate"
+            },
+            "type": "array"
+          },
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Technical name of what was made or changed in the view `modules`. It never changes.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "description": "What to tell the person about it. Not there when the same `request` is given again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DoneParts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What became of what it contains, by technical name or by key, when this was given too. Not there\nwhen the same `request` is given again."
+          },
+          "shown": {
+            "description": "The whole value of a masked field, for the action `reveal`: the history of the record\nsays who asked for it. Not there when the same `request` is given again.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "similar": {
+            "description": "These records look like what was just saved, for a duplicate rule: it may be one of\nthem. The nearest comes first, and there are five at most. Not there if there is none.",
+            "items": {
+              "$ref": "#/components/schemas/SimilarRecord"
+            },
+            "type": "array"
+          },
+          "tried": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Section"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What was only tried or looked for: nothing was saved. What came of it, such as the data\nthat it would receive, when there is any."
+          },
+          "view": {
+            "description": "The view to open it with. Null if none shows such records.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "view",
+          "key"
+        ],
+        "type": "object"
+      },
+      "DoneParts": {
+        "properties": {
+          "added": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kept": {
+            "description": "Given as they were, or left out: nothing else is taken away for not being given.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removed": {
+            "description": "Left out of what is always given whole, such as the columns of a widget: that alone\ntakes them away.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "added",
+          "changed",
+          "kept"
+        ],
+        "type": "object"
+      },
+      "Field": {
+        "description": "How to read a value.",
+        "properties": {
+          "fields": {
+            "description": "What each value of a `group` is made of.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read.",
+            "type": "string"
+          },
+          "multiple": {
+            "description": "The value is a list of values of this type.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Technical name. It never changes.",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type",
+          "multiple"
+        ],
+        "type": "object"
+      },
+      "FieldType": {
+        "description": "What a value is. An empty one is always null.",
+        "oneOf": [
+          {
+            "enum": [
+              "text",
+              "url",
+              "number",
+              "boolean"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "date",
+            "description": "A day: `2027-01-31`.",
+            "type": "string"
+          },
+          {
+            "const": "date_time",
+            "description": "A day and a time, with the time zone: `2027-01-31T09:30:00Z`.",
+            "type": "string"
+          },
+          {
+            "const": "choice",
+            "description": "A value among some others: see `Choice`.",
+            "type": "string"
+          },
+          {
+            "const": "country",
+            "description": "A country: `key` is its ISO 3166 code in two letters. See `Choice`.",
+            "type": "string"
+          },
+          {
+            "const": "person",
+            "description": "A member of the company: see `Person`.",
+            "type": "string"
+          },
+          {
+            "const": "record",
+            "description": "Another record: see `LinkedRecord`.",
+            "type": "string"
+          },
+          {
+            "const": "file",
+            "description": "A file: see `File`. To give one, send it first: see `upload` of the parameter.",
+            "type": "string"
+          },
+          {
+            "const": "group",
+            "description": "Several values together: an object with the `fields` of this one.",
+            "type": "string"
+          },
+          {
+            "const": "any",
+            "description": "Anything else, as the screen has it.",
+            "type": "string"
+          }
+        ]
+      },
+      "FieldValue": {
+        "description": "A field with its value.",
+        "properties": {
+          "fields": {
+            "description": "What each value of a `group` is made of.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read.",
+            "type": "string"
+          },
+          "multiple": {
+            "description": "The value is a list of values of this type.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Technical name. It never changes.",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type",
+          "multiple",
+          "value"
+        ],
+        "type": "object"
+      },
+      "File": {
+        "description": "The value of a field of the type `file`.",
+        "properties": {
+          "bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "key": {
+            "description": "`/files/{key}` gives what it holds. It never changes.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "media_type": {
+            "description": "`image/jpeg`, `application/pdf`…",
+            "type": "string"
+          },
+          "name": {
+            "description": "As whoever sent it called it. Empty unless it is `here`, or erased since.",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FileState"
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "name",
+          "media_type",
+          "bytes"
+        ],
+        "type": "object"
+      },
+      "FileState": {
+        "oneOf": [
+          {
+            "enum": [
+              "here"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "erased",
+            "description": "What it held is gone for good.",
+            "type": "string"
+          },
+          {
+            "const": "not_copied",
+            "description": "It did not follow: this is a copy of the company, or its module came without it.",
+            "type": "string"
+          }
+        ]
+      },
+      "Filter": {
+        "description": "A parameter of the address that reads only some records: `?status=customer`.",
+        "properties": {
+          "label": {
+            "description": "What people read.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name of the parameter.",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType",
+            "description": "The type of the value. The `key` is given for a choice, a person or a record."
+          },
+          "values": {
+            "description": "Those that can be given. Null when they are not among a few ones.",
+            "items": {
+              "$ref": "#/components/schemas/FilterValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "view": {
+            "description": "The view that has the records whose `key` can be given.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type",
+          "values",
+          "view"
+        ],
+        "type": "object"
+      },
+      "FilterValue": {
+        "properties": {
+          "key": {
+            "description": "To give as the value of the parameter.",
+            "type": "string"
+          },
+          "parent": {
+            "description": "The value that contains this one, when they have levels. A filter on a value also\nfinds what those below it have.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "What people read.",
+            "type": "string"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be given now, such as a widget that cannot go on a page. Not there when it\ncan."
+          }
+        },
+        "required": [
+          "key",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ImportRun": {
+        "description": "A file that was sent, and how far it is.",
+        "properties": {
+          "abandoned": {
+            "description": "Refused, then given up, or left out on purpose.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "alike": {
+            "description": "Set aside because they look like records of the CRM, or like another row: a person has to\nsay whether they are the same ones. Always 0 for a file that a program sends: its rows\nare written, and `similar` counts them.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "description": "The number to follow it with.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ignored_columns": {
+            "description": "Columns of the file that the import does not know: they were left out.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "import": {
+            "description": "The `name` of the import, as in its address.",
+            "type": "string"
+          },
+          "refused": {
+            "description": "Those that wait for someone to correct them, or to give them up.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Rows of the file, without the titles.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "similar": {
+            "description": "Written although they look like records, or like another row: see `similar`, beside this\naddress. Only those that the owner of the key sees.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ImportRunState",
+            "description": "`running` and `undoing` are not over yet."
+          },
+          "stopped": {
+            "additionalProperties": true,
+            "description": "Why it stopped before the end, or nothing. The records written before stay.",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "trial": {
+            "description": "Nothing is saved: the counts say what would happen.",
+            "type": "boolean"
+          },
+          "unchanged": {
+            "description": "Already as the file says, or left as they were on purpose.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "updated": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "import",
+          "trial",
+          "state",
+          "stopped",
+          "file",
+          "rows",
+          "created",
+          "updated",
+          "unchanged",
+          "refused",
+          "alike",
+          "similar",
+          "abandoned",
+          "ignored_columns",
+          "at",
+          "ended_at"
+        ],
+        "type": "object"
+      },
+      "ImportRunState": {
+        "oneOf": [
+          {
+            "enum": [
+              "running",
+              "done",
+              "undoing",
+              "undone"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "stopped",
+            "description": "It did not go on to the end: what was written before stays.",
+            "type": "string"
+          }
+        ]
+      },
+      "Line": {
+        "description": "A record as a line, or any other line of a section.",
+        "properties": {
+          "key": {
+            "description": "Opens the record, when the line is one. Null for a total.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Value"
+            },
+            "description": "By the name of the column.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "key",
+          "values"
+        ],
+        "type": "object"
+      },
+      "LinkedRecord": {
+        "description": "The value of a field of the type `record`.",
+        "properties": {
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Null if the owner of the API key does not see this record.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "view": {
+            "description": "The view to open it with. Null if none shows such records.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "view"
+        ],
+        "type": "object"
+      },
+      "Parameter": {
+        "description": "Something to give to an action.",
+        "properties": {
+          "detail": {
+            "description": "What it stands for, such as the objects of a module.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "description": "What a `group` is made of.",
+            "items": {
+              "$ref": "#/components/schemas/Parameter"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "group": {
+            "description": "The title that the screen shows above it, when its label says little without it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "help": {
+            "description": "What the screen explains below it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read.",
+            "type": "string"
+          },
+          "multiple": {
+            "description": "The value is a list of values of this type.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Technical name.",
+            "type": "string"
+          },
+          "read_only": {
+            "description": "Only told: it cannot be given. Not there if it can.",
+            "type": "boolean"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType",
+            "description": "The type of the value. The `key` is given for a choice, a country, a person, a\nrecord or a file, and a group is an object."
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Unavailable"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it cannot be chosen now. Not there if it can."
+          },
+          "upload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Upload"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How to send a `file`, before its `key` is given here."
+          },
+          "value": {
+            "$ref": "#/components/schemas/Value",
+            "description": "What it is when it is not given, in the same form as it is given. Null when it is\nempty."
+          },
+          "values": {
+            "description": "Those that can be given. Null when they are not among a few ones.",
+            "items": {
+              "$ref": "#/components/schemas/FilterValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "view": {
+            "description": "The view that has the records whose `key` can be given.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "type",
+          "multiple",
+          "required",
+          "value",
+          "values",
+          "view"
+        ],
+        "type": "object"
+      },
+      "Person": {
+        "description": "The value of a field of the type `person`.",
+        "properties": {
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "description": "Why a call is refused. Some refusals have more fields, such as `limit`.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Action"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The action described again, to correct the values or to start from those of now."
+          },
+          "code": {
+            "description": "Kind of failure: `unauthorized`, `forbidden`, `not_found`, `invalid`,\n`too_many_calls`, `too_slow`, `unavailable`, `internal`, and maybe others later.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "Everything that is refused in the values of an action. Nothing was saved.",
+            "items": {
+              "$ref": "#/components/schemas/WrongValue"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "field": {
+            "description": "The parameter that is refused.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "known": {
+            "description": "What could be given instead.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "The same in English, for whoever writes the program.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "What is refused more precisely.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retry_after": {
+            "description": "Seconds to wait before the next call.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "Record": {
+        "description": "A record, with the fields and the sections of its page.",
+        "properties": {
+          "actions": {
+            "description": "What can be done with this record.",
+            "items": {
+              "$ref": "#/components/schemas/ActionSummary"
+            },
+            "type": "array"
+          },
+          "archived_at": {
+            "description": "Null unless the record is archived.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fields": {
+            "description": "What is at the top of the page.",
+            "items": {
+              "$ref": "#/components/schemas/FieldValue"
+            },
+            "type": "array"
+          },
+          "key": {
+            "description": "It never changes.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "merged_key": {
+            "description": "The key that was asked for, when that record was merged into this one: this is the one\nto keep. Null otherwise.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "sections": {
+            "description": "What is below, in the order of the page.",
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "It changes each time the record does.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "view": {
+            "description": "The view that it was opened with.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "key",
+          "merged_key",
+          "name",
+          "version",
+          "created_at",
+          "updated_at",
+          "archived_at",
+          "fields",
+          "sections",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "Records": {
+        "description": "A page of the records of a view.",
+        "properties": {
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "offset": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many there are in all with these filters.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "records",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "RefusedRow": {
+        "properties": {
+          "cells": {
+            "additionalProperties": true,
+            "description": "What it has, by title: texts, numbers and booleans, and `2026-01-31` for a day. Nothing\nonce it is no longer kept, and never a link to records that the owner of the key does not\nsee. A masked value only tells its last characters, as in the records.",
+            "type": "object"
+          },
+          "number": {
+            "description": "As the spreadsheet counts them: the titles are in the row 1.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "problems": {
+            "description": "All that is wrong with it.",
+            "items": {
+              "$ref": "#/components/schemas/RowProblem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "number",
+          "problems",
+          "cells"
+        ],
+        "type": "object"
+      },
+      "RefusedRows": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RefusedRow"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "RowProblem": {
+        "properties": {
+          "column": {
+            "description": "Title of the column, if it is about one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "A code that never changes, such as `not_a_date`.",
+            "type": "string"
+          },
+          "records": {
+            "description": "The records that it is about, such as the one that already has the same value. Only\nthose that the owner of the key sees.",
+            "items": {
+              "$ref": "#/components/schemas/RowProblemRecord"
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "For people, in the language that was asked for.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "reason",
+          "text",
+          "records"
+        ],
+        "type": "object"
+      },
+      "RowProblemRecord": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "Section": {
+        "description": "A part of the page of a record.",
+        "properties": {
+          "broken": {
+            "description": "It cannot be shown until someone sets it again in the CRM.",
+            "type": "boolean"
+          },
+          "columns": {
+            "description": "Of a section of the type `lines`.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "description": "Of a section of the type `fields`.",
+            "items": {
+              "$ref": "#/components/schemas/FieldValue"
+            },
+            "type": "array"
+          },
+          "label": {
+            "description": "What people read above it.",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The first ones, or those asked for.",
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Technical name, to read the rest of its lines.",
+            "type": "string"
+          },
+          "total": {
+            "description": "How many lines there are in all.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "$ref": "#/components/schemas/SectionType"
+          },
+          "view": {
+            "description": "The view to open its lines with, when they are records.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "within": {
+            "description": "The names of what contains it on the page, such as a tab, from the outside.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "within",
+          "type",
+          "fields",
+          "columns",
+          "lines",
+          "total",
+          "view",
+          "broken"
+        ],
+        "type": "object"
+      },
+      "SectionType": {
+        "enum": [
+          "fields",
+          "lines"
+        ],
+        "type": "string"
+      },
+      "SimilarRecord": {
+        "description": "A record that looks like the one that was saved.",
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "key": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "view": {
+            "description": "The view to open it with. Null if none shows such records.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "view",
+          "key",
+          "name",
+          "archived"
+        ],
+        "type": "object"
+      },
+      "Sort": {
+        "properties": {
+          "label": {
+            "description": "What people read.",
+            "type": "string"
+          },
+          "name": {
+            "description": "To give as `sort`. A « - » puts the last ones first.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "label"
+        ],
+        "type": "object"
+      },
+      "TriedField": {
+        "properties": {
+          "after": {
+            "description": "What it would have."
+          },
+          "before": {
+            "description": "What it has now: nothing for a new record. A link is the `id` and the `name` of its\nrecord, and a masked value only tells its last characters."
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "column": {
+            "description": "Title of the column of the file that fills it, or nothing.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "field": {
+            "description": "`name`, `assigned_user_id`, `extended.reference` for a field of the company, or\n`addresses.city`, `emails.work` and `accounts.account_id` for what goes with an account\nor a contact.",
+            "type": "string"
+          },
+          "hidden": {
+            "description": "It leads to a record that the person does not see.",
+            "type": "boolean"
+          },
+          "needs_approval": {
+            "description": "The record keeps `before` until someone else accepts `after`.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "field",
+          "column",
+          "before",
+          "after",
+          "changed",
+          "needs_approval",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "TriedRow": {
+        "description": "What a row that was tried would make of its record.",
+        "properties": {
+          "changed_since": {
+            "description": "It changed after the trial: what it has when the file is imported is what counts.",
+            "type": "boolean"
+          },
+          "changes": {
+            "description": "How many of its fields would change.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "fields": {
+            "description": "All those of the record, in its order. None for a refused row.",
+            "items": {
+              "$ref": "#/components/schemas/TriedField"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The one that the record would have. Nothing for a refused row, nor for a record that\nthe person does not see.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "As the spreadsheet counts them: the titles are in the row 1.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "record": {
+            "description": "The record that is already there.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/TriedRowState"
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "name",
+          "record",
+          "changes",
+          "changed_since",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "TriedRowState": {
+        "description": "What a row would make of its record.",
+        "oneOf": [
+          {
+            "enum": [
+              "created",
+              "updated"
+            ],
+            "type": "string"
+          },
+          {
+            "const": "unchanged",
+            "description": "Already as the file says, or left as it is on purpose.",
+            "type": "string"
+          },
+          {
+            "const": "refused",
+            "description": "Nothing enters: the refused rows say why.",
+            "type": "string"
+          },
+          {
+            "const": "alike",
+            "description": "It looks like a record: nothing enters until someone says whether it is the same one.",
+            "type": "string"
+          }
+        ]
+      },
+      "TriedRows": {
+        "description": "The rows that a trial went through, until now.",
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TriedRow"
+            },
+            "type": "array"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "Unavailable": {
+        "description": "Why an action cannot be done for now. Some reasons have more fields.",
+        "properties": {
+          "reason": {
+            "description": "What a call would be refused with, such as `records_paused`.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What people read, when the screen has a text for it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reason",
+          "text"
+        ],
+        "type": "object"
+      },
+      "Upload": {
+        "description": "How to send a file before giving its `key` to an action.",
+        "properties": {
+          "accepts": {
+            "$ref": "#/components/schemas/AcceptedFiles"
+          },
+          "address": {
+            "description": "Where to send it, with its name: `POST {address}?name=photo.jpg`, and what it holds as\nthe body, without any form around. The answer has its `key`. Without an action that\ngives it to a record, it is soon erased.",
+            "type": "string"
+          },
+          "max_size": {
+            "description": "The largest one, in megabytes.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address",
+          "accepts",
+          "max_size"
+        ],
+        "type": "object"
+      },
+      "Value": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Choice"
+          },
+          {
+            "$ref": "#/components/schemas/Person"
+          },
+          {
+            "$ref": "#/components/schemas/LinkedRecord"
+          },
+          {
+            "$ref": "#/components/schemas/File"
+          },
+          {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "object",
+              "array",
+              "null"
+            ]
+          }
+        ],
+        "description": "What the `type` of the field says, or a list of it when the field is `multiple`. Null when it is empty."
+      },
+      "View": {
+        "description": "What a view shows, and what it can be asked.",
+        "properties": {
+          "actions": {
+            "description": "What can be done from this view.",
+            "items": {
+              "$ref": "#/components/schemas/ActionSummary"
+            },
+            "type": "array"
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Batch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for the view `modules`: whether what the CRM is built from can be changed."
+          },
+          "columns": {
+            "description": "The columns, in the order of the screen: each record has their values.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": "array"
+          },
+          "filters": {
+            "description": "What can be given to only read some of the records.",
+            "items": {
+              "$ref": "#/components/schemas/Filter"
+            },
+            "type": "array"
+          },
+          "group": {
+            "description": "The entry of the menu that it is under, as people read it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read in the menu.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Technical name, for the other calls. It never changes.",
+            "type": "string"
+          },
+          "position": {
+            "description": "Rank in the menu, from 1. 0 for the records of an object that is not there, which the\nview `modules` leads to.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sorts": {
+            "description": "The orders that the records can be read in. The first one is the usual one.",
+            "items": {
+              "$ref": "#/components/schemas/Sort"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "group",
+          "position",
+          "columns",
+          "filters",
+          "sorts",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "ViewSummary": {
+        "description": "A list of records that is in the menu of the CRM.",
+        "properties": {
+          "group": {
+            "description": "The entry of the menu that it is under, as people read it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What people read in the menu.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Technical name, for the other calls. It never changes.",
+            "type": "string"
+          },
+          "position": {
+            "description": "Rank in the menu, from 1. 0 for the records of an object that is not there, which the\nview `modules` leads to.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "group",
+          "position"
+        ],
+        "type": "object"
+      },
+      "Views": {
+        "description": "The views that the owner of the key sees, in the order of the menu.",
+        "properties": {
+          "views": {
+            "items": {
+              "$ref": "#/components/schemas/ViewSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "views"
+        ],
+        "type": "object"
+      },
+      "WrongValue": {
+        "description": "A value that is refused. Some reasons have more fields, such as `max`.",
+        "properties": {
+          "field": {
+            "description": "The name of the parameter, or a part of it: `extended.sizes[0]`.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why, such as `required`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "reason"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "key": {
+        "description": "An API key. It is made in the CRM, in « My space › API access ».",
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "The lists and the records that a person sees in the CRM, for the programs that work for them.\n\nA **view** is a list that is in the menu of the CRM. Ask for the views, then for what one of them has: its columns, its filters and its orders are those of the screen, so they follow what the company changes there. Nothing has to change here when it adds a field or a list. Then read its records, and open one with its key.\n\nAn **action** is a button of the CRM, on a view or on a record. Each of them tells its own. Describe one to know its parameters: nothing changes. Then send the values: it is done as if the person had pressed the button, and the key of the record to open comes back. Send the `request` of the description too: after a cut, the same one sent again never does it twice.\n\nA masked value, such as an IBAN, only tells its last characters: `•••• 0189`. The action `reveal` of the record gives the whole one in `shown`, to those who may have it, and the history of the record says so. Sent back as it was told, a masked value stays what it is.\n\nSome fields only change once someone else accepts it. Saving a record then succeeds, and it keeps the former value until that is done. The actions `accept_change`, `refuse_change` and `withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody accepts their own, whether they asked for it here or on the screen.\n\nA **file** is sent before the action that gives it to a record. The parameter tells in `upload` where to send it, and what is accepted. The answer has its `key`, to give as the value of the parameter. `/files/{key}` gives what a file holds to those who see its record.\n\nAn **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a file to its address, or ask for a trial first. The answer comes at once, with the `id` of the run: ask for it until its `state` is no longer `running`, then read the rows that were refused. Of a trial, read what each row would make of its record too, without waiting for the end.\n\nThe key of the API sees what its owner sees, within its access profile. What they do not see is not there, as if it did not exist.\n\nNames (`name`, `key`) never change, and texts for people (`label`, `text`) do. These are in the language that `Accept-Language` asks for among `fr`, `en`, `es`, `de` and `it`, or in the language of the owner of the key.\n\nWithin this version, fields may be added to the answers, and values to the lists of types and of codes: a program must accept those that it does not know. None is ever taken out.",
+    "title": "CRM",
+    "version": "1.21.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/files/{key}": {
+      "get": {
+        "description": "What it holds, with its type and its name in the headers.",
+        "operationId": "readFile",
+        "parameters": [
+          {
+            "description": "The `key` of a file.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Read a file",
+        "tags": [
+          "views"
+        ]
+      },
+      "post": {
+        "description": "For a field that a parameter of an action tells in `upload`. Then give its `key` to this action: a file that no record has is soon erased.",
+        "operationId": "sendFile",
+        "parameters": [
+          {
+            "description": "The one that is in the `address` of `upload`.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "What people will read, such as `quote.pdf`.",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/File"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Send a file",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/imports/{import}": {
+      "post": {
+        "description": "An `.xlsx` or a `.csv` file, of 50 MB and 100,000 rows at most. The good rows enter, and the others are refused. One file at a time for an import: `import_running` says that it is not done with the one before.",
+        "operationId": "sendFile",
+        "parameters": [
+          {
+            "description": "The `name` of an import: the end of the address that its page shows.",
+            "in": "path",
+            "name": "import",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Nothing is saved: the run says what would happen.",
+            "in": "query",
+            "name": "trial",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The name of the file, for people.",
+            "in": "query",
+            "name": "file",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRun"
+                }
+              }
+            },
+            "description": "Received: it goes on by itself."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Send a file to import",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/imports/{import}/runs/{run}": {
+      "get": {
+        "description": "How far it is, then what it did.",
+        "operationId": "followRun",
+        "parameters": [
+          {
+            "description": "The `name` of an import: the end of the address that its page shows.",
+            "in": "path",
+            "name": "import",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `id` of a run.",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRun"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Follow a run",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/imports/{import}/runs/{run}/refusals": {
+      "get": {
+        "description": "In the order of the file, with all that is wrong with each of them.",
+        "operationId": "listRefusedRows",
+        "parameters": [
+          {
+            "description": "The `name` of an import: the end of the address that its page shows.",
+            "in": "path",
+            "name": "import",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `id` of a run.",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many rows to read at most.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many rows to leave out first: those that were already read.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefusedRows"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Read the refused rows",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/imports/{import}/runs/{run}/refusals/file": {
+      "get": {
+        "description": "An `.xlsx` file with the same columns, and what is wrong in one more. Once it is corrected, it can be sent as it is.",
+        "operationId": "downloadRefusedRows",
+        "parameters": [
+          {
+            "description": "The `name` of an import: the end of the address that its page shows.",
+            "in": "path",
+            "name": "import",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `id` of a run.",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Download the refused rows",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/imports/{import}/runs/{run}/rows": {
+      "get": {
+        "description": "In the order of the file, the record that each row would make: every field, now and after. Only of a trial, until it is imported. While it is `running`, the rows that it went through are already there, and `total` grows.",
+        "operationId": "listTriedRows",
+        "parameters": [
+          {
+            "description": "The `name` of an import: the end of the address that its page shows.",
+            "in": "path",
+            "name": "import",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `id` of a run.",
+            "in": "path",
+            "name": "run",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many rows to read at most.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many rows to leave out first: those that were already read.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriedRows"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Read what a trial would do",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/views": {
+      "get": {
+        "description": "In the order of the menu of the CRM.",
+        "operationId": "listViews",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Views"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "List the views",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/views/{view}": {
+      "get": {
+        "description": "Its columns, its filters with what can be given to them, and its orders.",
+        "operationId": "describeView",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/View"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Describe a view",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/views/{view}/actions/{action}": {
+      "get": {
+        "description": "Its parameters, with what each of them is when it is not given, and the `request` to send back. Nothing changes.",
+        "operationId": "describeViewAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Values by the `name` of each parameter, to be told the parameters that follow from them, such as `{\"type\": \"link\"}` for a field.",
+            "in": "query",
+            "name": "given"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Action"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Describe an action",
+        "tags": [
+          "views"
+        ]
+      },
+      "post": {
+        "description": "As if the person pressed the button. When values are refused, nothing is done: `errors` tells all of them, and `action` describes it again.",
+        "operationId": "doViewAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Doing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Do an action",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/views/{view}/records": {
+      "get": {
+        "description": "Without any parameter, those that the screen shows when it opens: the archived ones are not there.",
+        "operationId": "listRecords",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Part of a name.",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the archived ones.",
+            "in": "query",
+            "name": "archived",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Each filter that the view tells is a parameter of its own, such as `status=customer`. With several ones, records meet all of them.",
+            "explode": true,
+            "in": "query",
+            "name": "filters",
+            "schema": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "style": "form"
+          },
+          {
+            "description": "The `name` of one of the `sorts` of the view.",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many lines to read at most.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many lines to leave out first: those that were already read.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Records"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Read the records of a view",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/views/{view}/records/{key}": {
+      "get": {
+        "description": "With the fields and the sections of its page. Each section only has its first lines: ask for the next ones with its name as `section`, and the number of those already read as `offset`. An archived record opens too.",
+        "operationId": "openRecord",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `key` of a record.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only this section, by its `name`.",
+            "in": "query",
+            "name": "section",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many lines to read at most.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many lines to leave out first: those that were already read.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "With the history of the records that this one comes from. The `record` of a line tells which one it is about.",
+            "in": "query",
+            "name": "sources",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Record"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Open a record",
+        "tags": [
+          "views"
+        ]
+      }
+    },
+    "/views/{view}/records/{key}/actions/{action}": {
+      "get": {
+        "description": "Its parameters, with what each of them is when it is not given, and the `request` to send back. Nothing changes.",
+        "operationId": "describeRecordAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `key` of a record.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Values by the `name` of each parameter, to be told the parameters that follow from them, such as `{\"type\": \"link\"}` for a field.",
+            "in": "query",
+            "name": "given"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Action"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Describe an action",
+        "tags": [
+          "views"
+        ]
+      },
+      "post": {
+        "description": "As if the person pressed the button. When values are refused, nothing is done: `errors` tells all of them, and `action` describes it again.",
+        "operationId": "doRecordAction",
+        "parameters": [
+          {
+            "description": "The `name` of a view.",
+            "in": "path",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `key` of a record.",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `name` of an action.",
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Doing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Done"
+                }
+              }
+            },
+            "description": "Done."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyCalls"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "summary": "Do an action",
+        "tags": [
+          "views"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "key": []
+    }
+  ],
+  "servers": [
+    {
+      "description": "At the address of the CRM",
+      "url": "/api/v1"
+    }
+  ],
+  "tags": [
+    {
+      "description": "What is in the menu of the CRM",
+      "name": "views"
+    },
+    {
+      "description": "Files that fill the CRM",
+      "name": "imports"
+    }
+  ]
+}

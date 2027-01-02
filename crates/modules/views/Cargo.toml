@@ -1,0 +1,30 @@
+[package]
+name = "crm-views"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crm-imports.workspace = true
+crm-guards.workspace = true
+crm-kernel.workspace = true
+crm-presets.workspace = true
+crm-schemas.workspace = true
+crm-services.workspace = true
+crm-widgets.workspace = true
+axum.workspace = true
+chrono.workspace = true
+rmcp.workspace = true
+rust_xlsxwriter.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+ts-rs.workspace = true
+uuid.workspace = true

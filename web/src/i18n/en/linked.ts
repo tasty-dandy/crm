@@ -6,7 +6,6 @@ const linked: typeof fr = {
   /** In the page of a record. */
   add: "Add a line",
   adding: (table) => `Add a line to “${table}”`,
-  editing: (table) => `Edit a line of “${table}”`,
   save: "Save the line",
   empty: "No line. Add the first one.",
   noField: "This table has no field yet.",
@@ -37,7 +36,6 @@ const linked: typeof fr = {
   newTable: "New linked table",
   createTable: "Create the table",
   created: "The table is created. Now add its fields.",
-  moduleHelp: "The table will be kept in this module, and go to production with it.",
   suppliedFields: (one) => `The link to the record (${one})`,
   suppliedHistory: (one) => `In that of the record (${one})`,
   noModule: (block) =>
@@ -52,5 +50,35 @@ const linked: typeof fr = {
   tables: "Linked tables",
   row: (index) => `Line ${index}`,
   rows: (count) => plural(count, "line", "lines"),
+
+  /** What only some records of an object have. */
+  noLonger: "No longer applies",
+  /** Seen, and only changed by others. */
+  readOnly: "Read only",
+  /** Required, and whoever made the record could not fill it in. */
+  toComplete: (specialization, fields, count) =>
+    `${specialization}: ${fields} ${count > 1 ? "are" : "is"} still to be filled in.`,
+  followsAgain: "Follow the rights of the record again?",
+  followAnyway: "Follow the record",
+  noFieldYet: "No field yet.",
+  specialization: "Specialization",
+  newSpecialization: "New specialization",
+  createSpecialization: "Create the specialization",
+  specializationCreated: "The specialization is created. Now add its fields.",
+  specializationOf: (object) => `Specialization of “${object}”`,
+  /** On the line that leads to it. `guard`: what a record has to meet. */
+  onlyIf: (guard) => `if “${guard}”`,
+  dashed: "Dashed line: the specialization only exists for some records.",
+  everyRecord: "All records",
+  everyRow: "All the rows",
+  /** « 42 tickets sur 310. » */
+  activeFor: (records, total) => `${records} out of ${total}.`,
+  changingGuard: (guard) => `Change the guard “${guard}”?`,
+  /** `records`: « 10 tickets ». `one`: there is only one. */
+  leaving: (records, name) =>
+    `${records} will no longer have “${name}”. What is already filled in is kept.`,
+  noModuleForIt: (block) =>
+    `The specialization must be kept in one of your modules, and none has ticked “${block}” in “Needs”.`,
+  noSuppliedField: "None: you add them",
 };
 export default linked;

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { expect, nameIt, test } from "./company.ts";
 import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
+import { putInProduction } from "./production.ts";
 import { startEmpty } from "./server.ts";
 
 // A CRM of its own: the others do not contact this machine.
@@ -50,7 +51,7 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Rôles" });
   const recette = `${HOME}/${copy.slug}`;
 
-  // Without a batch, the screen offers to open one.
+  // Nothing has to be opened before.
   const page = await pageOf(browser, hugo);
   await page.goto(`${recette}/objets`);
   await expect(moduleChoice(page)).toBeVisible(SLOW);
@@ -60,9 +61,6 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   ]);
   await moduleChoice(page).selectOption("＋ Nouveau module");
   await shows(page, "Nouveau module");
-  await expect(gridOf(page).getByText("commencez à modifier les réglages")).toBeVisible();
-  await expect(button(page, "Créer le module")).toHaveCount(0);
-  await button(page, "Modifier les réglages").click();
 
   // Nothing is ticked, not even the base module. The key is shown before.
   await expect(button(page, "Créer le module")).toBeVisible(SLOW);
@@ -107,10 +105,10 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   const refused = box(page, "Opportunités");
   await expect(refused).toBeDisabled();
   await expect(refused).toHaveAccessibleDescription(
-    /« Opportunités » a déjà besoin de « Devis »\. Deux modules ne peuvent pas avoir besoin l'un de l'autre\./,
+    /«\sOpportunités\s» a déjà besoin de «\sDevis\s»\. Deux modules ne peuvent pas avoir besoin l'un de l'autre\./,
   );
   await gridOf(page).getByLabel("Description", { exact: true }).fill("Ce que l'on propose.");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await button(page, "Opportunités").click();
   await shows(page, "Opportunités");
@@ -121,9 +119,9 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   await expect(page.getByText("Module : Devis", { exact: true })).toBeVisible();
   await expect(page.getByText("Module : Opportunités", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Abandonner", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "J'ai fini de modifier", exact: true }).click();
+  await page.getByRole("button", { name: "Enregistrer une version…", exact: true }).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Premiers modules");
-  await page.getByRole("button", { name: "Enregistrer la version", exact: true }).click();
+  await page.getByRole("button", { name: /^Enregistrer la v\d+$/ }).click();
   await expect(page.getByText("Un administrateur applique ensuite")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /production/i })).toHaveCount(0);
@@ -151,11 +149,7 @@ test("a role makes modules in a copy, and an administrator puts them in producti
   const admin = await pageOf(browser, all.token);
   await admin.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(admin.getByText("Module : Opportunités", { exact: true })).toBeVisible();
-  await admin.getByRole("button", { name: "Mettre en production", exact: true }).click();
-  await expect(admin.getByRole("button", { name: "Mettre en production", exact: true })).toHaveCount(
-    0,
-    { timeout: 60_000 },
-  );
+  await putInProduction(admin);
   await admin.goto(`${HOME}/${production.slug}/objets/nos-modules/quotes`);
   await shows(admin, "Devis");
   await expect(

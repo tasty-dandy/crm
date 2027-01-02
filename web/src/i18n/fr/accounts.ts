@@ -11,6 +11,12 @@ export default {
     unknown: "Compte introuvable",
     unknownHelp: "Vérifiez l'adresse, ou cherchez le compte dans la liste.",
   },
+  /** Its page, for those who compose it. */
+  page: {
+    from: "Un compte",
+    seenBy: "Les rôles qui ont le droit de voir les comptes.",
+    createFirst: "Créez un compte pour voir la fiche avec de vraies données.",
+  },
   list: {
     search: "Rechercher un nom",
     create: "Nouveau compte",
@@ -24,11 +30,9 @@ export default {
     noMatchHelp: "Essayez un autre nom, ou moins de filtres.",
     count: (count: number) => plural(count, "compte", "comptes"),
   },
-  account: "Compte",
   allStatuses: "Tous les statuts",
   allIndustries: "Tous les secteurs",
   noIndustry: "Sans secteur",
-  lastChange: "Dernière modification",
 
   create: "Créer le compte",
   toCreate: "Pour créer un compte",
@@ -36,16 +40,12 @@ export default {
   restLater: "Le reste se complète ensuite, depuis la fiche.",
 
   progress: "Avancement",
-  makeCustomer: "Passer en client",
-  makeCustomerAgain: "Repasser en client",
   bravo: "Bravo !",
   nowCustomer: (name: string) => `${name} est maintenant votre client.`,
   customerAgain: (name: string) => `${name} est de nouveau votre client.`,
   seeParent: "Voir le compte parent",
   hiddenParent: "Un compte que vous ne voyez pas",
 
-  addAddress: "Ajouter une adresse",
-  editAddress: "Modifier l'adresse",
   removeThisAddress: (line: string) => `Retirer l'adresse ${line}`,
   noAddress: "Aucune adresse",
   usedFor: "Utilisée pour",
@@ -56,9 +56,28 @@ export default {
   country: "Pays",
   countryAtFirst: (tenant: string) => `Celui de ${tenant} au départ.`,
   withoutCountry: "Sans pays, rien n'est vérifié.",
+  /** Beside an address. */
+  isPrimary: "Principale",
+  primaryHelp: "Sa ville s'affiche en haut de la fiche.",
+  replacesPrimary: (which: string) => `Elle prendra la place de « ${which} ».`,
+  /** After an address, in the history. */
+  notPrimary: (which: string) => `${which} n'est plus l'adresse principale`,
+  /** What a service says of an address. */
+  checking: {
+    check: "Valider l'adresse",
+    verified: "Adresse reconnue.",
+    unknown: "Adresse non reconnue. Vérifiez-la, ou enregistrez-la telle quelle.",
+    noNumber: "La rue existe, mais pas ce numéro. Vérifiez-le, ou enregistrez tel quel.",
+    numberUnknown: "numéro inconnu",
+    choose: "Choisissez la bonne adresse dans la liste, ou enregistrez la vôtre telle quelle.",
+    saveAnyway: "Vous pouvez enregistrer l'adresse telle quelle.",
+    source: (name: string) => `Source : ${name}`,
+    unverified: "Non vérifiée",
+    checkIt: "Vérifier",
+    checkThis: (line: string) => `Vérifier l'adresse ${line}`,
+  },
   saveAddress: "Enregistrer l'adresse",
   removingAddress: "Retirer cette adresse ?",
-  removeAddress: "Retirer l'adresse",
   addressAdded: "a ajouté une adresse",
   addressUpdated: "a modifié une adresse",
   addressRemoved: "a retiré une adresse",

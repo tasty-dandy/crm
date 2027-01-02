@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { anchored, framed, GRID, heightOf, positionsOf, sidesOf, startOf, WIDTH } from "./layout.ts";
+import { anchored, framed, GRID, heightOf, linesOf, positionsOf, sidesOf, startOf, WIDTH } from "./layout.ts";
 import type { DiagramLink, DiagramTable } from "./types.ts";
 
 const table = (key: string, column: "left" | "right", fields = 2): DiagramTable => ({
@@ -36,6 +36,12 @@ test("tables of a column never overlap", () => {
   expect(positions.get("contacts")!.y).toBeGreaterThan(heightOf(TABLES[0]!));
   expect(positions.get("types")!.y).toBeGreaterThan(heightOf(TABLES[1]!));
   expect(positions.get("types")!.x).toBe(positions.get("addresses")!.x);
+});
+
+test("who can add a field sees the tables at the same place", () => {
+  const adding = TABLES.map((one) => ({ ...one, adding: "+" }));
+  expect(positionsOf(adding)).toEqual(positionsOf(TABLES));
+  expect(heightOf(adding[0]!)).toBeGreaterThan(heightOf(TABLES[0]!));
 });
 
 test("every table is on an anchor", () => {
@@ -89,4 +95,9 @@ test("a table that is only passing goes below the others, that do not move", () 
   expect(start.get("deals")!.x).toBe(-160);
   expect(start.get("deals")!.y).toBeGreaterThan(bottom);
   expect(start.get("quotes")!.x).toBeGreaterThan(start.get("deals")!.x + WIDTH);
+});
+
+test("a text is cut between its words", () => {
+  expect(linesOf("si « Ticket matériel »", 12)).toEqual(["si « Ticket", "matériel »"]);
+  expect(linesOf("si « Raccordements »", 12)).toEqual(["si", "« Raccordements »"]);
 });

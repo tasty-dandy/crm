@@ -1,6 +1,8 @@
-import { type ReactNode, useContext, useMemo, useState } from "react";
+import { type ReactNode, useContext, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/error.ts";
+import type { Action } from "../../api/types/Action.ts";
+import type { GuardDeed } from "../../api/types/GuardDeed.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { GuardGroup } from "../../api/types/GuardGroup.ts";
 import type { GuardInput } from "../../api/types/GuardInput.ts";
@@ -8,13 +10,15 @@ import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
 import type { GuardRecord } from "../../api/types/GuardRecord.ts";
 import type { GuardUpdate } from "../../api/types/GuardUpdate.ts";
 import type { Labels } from "../../api/types/Labels.ts";
+import type { WorkflowWithGuard } from "../../api/types/WorkflowWithGuard.ts";
 import { Modules } from "../../core/module.ts";
 import { SettingsLockNote, SettingsLockText } from "../../core/SettingsLock.tsx";
+import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Uses } from "../../core/Uses.tsx";
 import { culture, t } from "../../i18n/index.ts";
 import { problemOf, textOf } from "../../i18n/messages.ts";
-import { named } from "../../i18n/names.ts";
+import { named, ownName } from "../../i18n/names.ts";
 import type { Property } from "../../property-grid/index.ts";
 import {
   BackLink,
@@ -26,11 +30,13 @@ import {
   Loading,
   LockNote,
   Opener,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { useSettled } from "../../ui/useSettled.ts";
+import { useTyping } from "../../ui/typing.ts";
 import { SearchBox } from "../records/SearchBox.tsx";
 import { valueKeyFor } from "../schemas/keys.ts";
 import {
@@ -47,9 +53,14 @@ import {
   translations,
 } from "../schemas/objects/Grid.tsx";
 import { Layout } from "../schemas/objects/Layout.tsx";
-import { scopeOf, objectsOf } from "../schemas/objects/model.ts";
+import { objectsOf } from "../schemas/objects/model.ts";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
-import { Choices, useData } from "../schemas/objects/ObjectsPage.tsx";
+import { lastModule } from "../schemas/objects/lastModule.ts";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
+import { useData } from "../schemas/objects/ObjectsPage.tsx";
+import { useStructure } from "../schemas/objects/queries.ts";
+import { useWorkflowsWithGuard } from "../workflows/queries.ts";
+import { recordsText } from "../workflows/words.ts";
 import { Group } from "./Conditions.tsx";
 import {
   draftOf,
@@ -60,15 +71,31 @@ import {
   sentence,
   typeOf,
 } from "./definition.ts";
-import { useCount, useFound, useGuardChange, useGuards, useKnown, useOutcome } from "./queries.ts";
+import {
+  useCount,
+  useFound,
+  useGuardActions,
+  useGuardChange,
+  useGuards,
+  useKnown,
+  useLeaving,
+  useOutcome,
+} from "./queries.ts";
 import { type Returned, type RoundTrip, roundTripOf } from "./roundTrip.ts";
 import "./guards.css";
+import { useDeleting } from "../schemas/objects/scope.ts";
 
 const GUARDS = "objets/guards";
+
+const deedOf = (actions: Action<GuardDeed>[], key: GuardDeed) =>
+  actions.find((one) => one.key === key)!;
 
 interface Loaded {
   guards: GuardDetail[];
   known: Known;
+  actions: Action<GuardDeed>[];
+  /** Type of record of the module beside them, if it has one. */
+  usual: string | undefined;
   /** What can be opened besides them. */
   side: ReactNode;
 }
@@ -88,28 +115,41 @@ function useGuardLock(): ReactNode {
 
 /** Loads what the screen of the objects needs to show guards instead of one of them. */
 function Frame({ children }: { children: (loaded: Loaded) => ReactNode }) {
-  const { can } = useTenant();
+  const { tenant } = useTenant();
+  const [params] = useSearchParams();
   const { data, waiting } = useData();
   const guards = useGuards();
   const known = useKnown();
+  const actions = useGuardActions();
   if (!data) return waiting;
-  if (!guards.data || !known.data) {
-    const error = guards.error ?? known.error;
+  if (!guards.data || !known.data || !actions.data) {
+    const error = guards.error ?? known.error ?? actions.error;
     if (!error) return <Loading />;
     return (
       <LoadFailure
         error={error}
         retry={() => {
           void guards.refetch();
+          void actions.refetch();
           known.refetch();
         }}
       />
     );
   }
-  const first = objectsOf(data.structure)[0]!.object;
-  const scope = scopeOf(data.structure, data.schemas, data.lists, first, can)!;
-  const side = <Choices scope={scope} modules={data.modules} norms={data.norms} place={null} />;
-  return children({ guards: guards.data, known: known.data, side });
+  // They are of no module: the one where someone was stays beside them.
+  const module = lastModule(tenant.id, data, roundTripOf(params)?.object);
+  const { data: kinds } = known;
+  const usual = objectsOf(data.structure).find(
+    ({ block, object }) => block === module && typeOf(kinds, object),
+  )?.object;
+  const side = <ModuleSide structure={data.structure} modules={data.modules} module={module} />;
+  return children({
+    guards: guards.data,
+    known: known.data,
+    actions: actions.data,
+    usual,
+    side,
+  });
 }
 
 /** Those of the company, by type of record. */
@@ -234,17 +274,20 @@ const NO_OTHER = "";
 
 const line = { group: "general", type: "text", readOnly: true } as const;
 
-function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null }) {
+function Create({ guards, known, actions, usual, side, trip }: Loaded & { trip: RoundTrip | null }) {
   const texts = t.guards;
-  const { tenant, production, path, api } = useTenant();
+  const { tenant, production, path, perform } = useTenant();
+  const adding = deedOf(actions, "add");
+  const origin = useOrigin();
   const [labels, setLabels] = useState<Labels>({});
-  const [object, setObject] = useState(trip?.object ?? known.types[0]!.object);
+  const [object, setObject] = useState(trip?.object ?? usual ?? known.types[0]!.object);
   const [other, setOther] = useState<string | null>(trip?.other ?? null);
   const [draft, setDraft] = useState(EMPTY);
   const about = typeOf(known, object)!;
   const definition = groupOf(about, draft);
   const typed = Object.values(labels).some((name) => name.trim());
-  const unsaved = useUnsavedChanges(typed || draft !== EMPTY);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(typed || draft !== EMPTY, toSave);
   const key = keyOf(
     labels,
     guards.map((guard) => guard.key),
@@ -259,7 +302,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
         definition,
         ...(key && { key }),
       };
-      return api<GuardDetail>("POST", "/guards", input);
+      return perform<GuardDetail>(adding, "POST", "/guards", input);
     },
     {
       onSaved: unsaved.release,
@@ -271,6 +314,12 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
     },
   );
   const fixed = trip !== null;
+  const records = known.types.filter((type) => !type.is_event && !type.is_row);
+  // A setting may know several things that the guard can be about.
+  const possible = trip
+    ? known.types.filter(({ object }) => object === trip.object || trip.also?.includes(object))
+    : known.types;
+  const chosen = possible.length === 1;
   const properties: Property[] = [
     ...newNameProperties(tenant, false),
     { ...line, key: "key", label: t.objects.key },
@@ -279,9 +328,9 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
       label: texts.object,
       group: "general",
       type: "choice",
-      choices: known.types.map((type) => ({ value: type.object, label: named(type.one) })),
+      choices: possible.map((type) => ({ value: type.object, label: named(type.one) })),
       required: true,
-      readOnly: fixed,
+      readOnly: chosen,
       help: texts.objectHelp,
     },
     {
@@ -291,17 +340,18 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
       type: "choice",
       choices: [
         { value: NO_OTHER, label: texts.noOther },
-        ...known.types.map((type) => ({ value: type.object, label: named(type.one) })),
+        ...records.map((type) => ({ value: type.object, label: named(type.one) })),
       ],
       required: true,
       readOnly: fixed,
       help: texts.otherHelp,
     },
   ];
-  const back = trip ? path(trip.back) : path(GUARDS);
+  const back = path(trip?.back ?? origin ?? GUARDS);
   return (
     <>
       <Screen
+        form={toSave}
         title={texts.create}
         kind={texts.kind((production ?? tenant).name)}
         subject="new"
@@ -325,7 +375,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
         values={{
           ...nameValues(labels),
           key: key || null,
-          object: fixed ? named(about.one) : object,
+          object: chosen ? named(about.one) : object,
           other: fixed
             ? named((other && typeOf(known, other)?.one) || {}) || texts.noOther
             : (other ?? NO_OTHER),
@@ -345,7 +395,7 @@ function Create({ guards, known, side, trip }: Loaded & { trip: RoundTrip | null
         buttons={
           <>
             <Button type="submit" primary busy={save.isPending}>
-              {trip ? texts.createAndReturn : texts.submit}
+              {trip ? texts.createAndReturn : ownName(adding.names)}
             </Button>
             <LinkButton to={back}>{t.common.cancel}</LinkButton>
           </>
@@ -360,12 +410,14 @@ const same = (one: unknown, other: unknown) => JSON.stringify(one) === JSON.stri
 
 function Edit({
   known,
+  actions,
   side,
   guard,
   trip,
 }: Loaded & { guard: GuardDetail; trip: RoundTrip | null }) {
   const texts = t.guards;
-  const { tenant, production, path, api } = useTenant();
+  const { tenant, production, path, perform } = useTenant();
+  const changing = deedOf(actions, "change");
   const lock = useGuardLock();
   const locked = Boolean(lock);
   usePageTitle(named(guard.labels));
@@ -375,18 +427,26 @@ function Edit({
   const definition = groupOf(about, draft);
   const changed = !same(definition, guard.definition);
   const touched = changed || !same(labels, guard.labels);
-  const unsaved = useUnsavedChanges(touched);
-  const [asking, setAsking] = useState<"save" | "delete" | null>(null);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(touched, toSave);
+  const [asking, setAsking] = useState<"save" | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [saved, setSaved] = useState(false);
+  const inProgress = useWorkflowsWithGuard(guard.key);
+  const names = useTyping(labels, setLabels);
+  const conditions = useTyping(draft, setDraft);
   const save = useGuardChange(
-    (input: GuardUpdate) => api<GuardDetail>("PUT", `/guards/${guard.id}`, input),
+    (input: GuardUpdate) => {
+      names.sends(labels);
+      conditions.sends(draft);
+      return perform<GuardDetail>(changing, "PUT", `/guards/${guard.id}`, input);
+    },
     {
       onSaved: () => setAsking(null),
-      // As the server wrote it: nothing is left to save.
+      // As the server wrote it: nothing is left to save, but for what was typed since.
       onDone: ({ labels, definition }) => {
-        setLabels(labels);
-        setDraft(draftOf(definition));
-        setSaved(true);
+        const all = [names.keeps(labels), conditions.keeps(draftOf(definition))].every(Boolean);
+        setSaved(all);
       },
     },
   );
@@ -400,6 +460,7 @@ function Edit({
   return (
     <>
       <Screen
+        form={toSave}
         title={named(guard.labels)}
         kind={texts.kind((production ?? tenant).name)}
         subject={guard.id}
@@ -438,21 +499,22 @@ function Edit({
         onSubmit={() => {
           setSaved(false);
           // Everything that uses it follows at once.
-          if (guard.used_by.length > 0 && changed) setAsking("save");
+          const used = guard.used_by.length > 0 || (inProgress.data?.length ?? 0) > 0;
+          if (used && changed) setAsking("save");
           else send();
         }}
         buttons={
           <>
-            <Button type="submit" primary busy={save.isPending} idle={!touched}>
-              {t.common.save}
-            </Button>
-            <Button onClick={() => setAsking("delete")}>{t.common.delete}</Button>
+            <SaveButton changed={touched} busy={save.isPending} />
+            <Button danger onClick={() => setAsksDelete(true)}>{t.common.delete}</Button>
           </>
         }
       />
       {asking === "save" && (
         <Change
           guard={guard}
+          action={changing}
+          inProgress={inProgress.data ?? []}
           definition={definition}
           busy={save.isPending}
           error={save.error}
@@ -460,10 +522,11 @@ function Edit({
           onClose={() => setAsking(null)}
         />
       )}
-      {asking === "delete" && (
+      {asksDelete && (
         <Delete
           guard={guard}
-          onClose={() => setAsking(null)}
+          action={deedOf(actions, "delete")}
+          onClose={() => setAsksDelete(false)}
           onDeleted={unsaved.release}
           onDone={() => unsaved.leave(path(trip?.back ?? GUARDS), { replace: true })}
         />
@@ -476,6 +539,8 @@ function Edit({
 /** Before a guard that something uses is changed. */
 function Change({
   guard,
+  action,
+  inProgress,
   definition,
   busy,
   error,
@@ -483,6 +548,9 @@ function Change({
   onClose,
 }: {
   guard: GuardDetail;
+  action: Action<GuardDeed>;
+  /** The workflows whose records in progress look at it. */
+  inProgress: WorkflowWithGuard[];
   definition: GuardGroup;
   busy: boolean;
   error: unknown;
@@ -491,9 +559,11 @@ function Change({
 }) {
   const texts = t.guards;
   const { object, other } = guard;
-  // Those that depend on another record cannot be counted.
+  // Those that depend on another record cannot be counted, nor what is not a record.
+  const type = useKnown().data?.types.find((one) => one.object === object);
+  const counted = type !== undefined && !type.is_event && !type.is_row;
   const asked = (group: GuardGroup) =>
-    other === null && isComplete(group) ? { object, definition: group } : null;
+    other === null && counted && isComplete(group) ? { object, definition: group } : null;
   const before = useCount(asked(guard.definition)).data;
   const after = useCount(asked(definition)).data;
   return (
@@ -501,10 +571,12 @@ function Change({
       {before && after && <p>{texts.beforeAfter(before.met, after.met)}</p>}
       <p>{texts.changeUsedHelp}</p>
       <Uses uses={guard.used_by} />
+      <Leaving guard={guard} definition={definition} />
+      {inProgress.length > 0 && <InProgress workflows={inProgress} />}
       <ErrorNote error={error} />
       <div className="row">
         <Button primary busy={busy} onClick={onConfirm}>
-          {texts.change}
+          {ownName(action.names)}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>
       </div>
@@ -512,20 +584,62 @@ function Change({
   );
 }
 
+/** The records that would no longer have the specializations that use it. */
+function Leaving({ guard, definition }: { guard: GuardDetail; definition: GuardGroup }) {
+  const specializations = guard.used_by.filter(({ object }) => object === "linked_table");
+  const leaving = useLeaving(
+    specializations.length > 0 && isComplete(definition) ? { id: guard.id, definition } : null,
+  ).data;
+  const objects = objectsOf(useStructure().data ?? { blocks: [], tables: [], links: [] });
+  if (!leaving) return null;
+  const records = recordsText(
+    leaving,
+    objects.find((one) => one.object === guard.object),
+  );
+  return specializations.map(({ id, labels }) => (
+    <p key={id}>{t.linked.leaving(records, named(labels), leaving === 1)}</p>
+  ));
+}
+
+/** The records that a change of a guard concerns at once. */
+function InProgress({ workflows }: { workflows: WorkflowWithGuard[] }) {
+  const objects = objectsOf(useStructure().data ?? { blocks: [], tables: [], links: [] });
+  return (
+    <>
+      <p>{t.workflows.guardInUse}</p>
+      <ul className="stack tight">
+        {workflows.map(({ id, labels, object, records }) => (
+          <li key={id}>
+            {t.workflows.usedIn(
+              named(labels),
+              recordsText(
+                records,
+                objects.find((one) => one.object === object),
+              ),
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function Delete({
   guard,
+  action,
   onClose,
   onDeleted,
   onDone,
 }: {
   guard: GuardDetail;
+  action: Action<GuardDeed>;
   onClose: () => void;
   onDeleted: () => void;
   onDone: () => void;
 }) {
   const texts = t.guards;
-  const { api } = useTenant();
-  const remove = useGuardChange(() => api<void>("DELETE", `/guards/${guard.id}`), {
+  const { perform } = useTenant();
+  const remove = useGuardChange(() => perform<void>(action, "DELETE", `/guards/${guard.id}`), {
     onSaved: onDeleted,
     onDone,
   });
@@ -545,7 +659,7 @@ function Delete({
   return (
     <Deletion
       name={name}
-      what={texts.delete}
+      what={ownName(action.names)}
       error={remove.error}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}
@@ -596,12 +710,13 @@ function Screen({
   const { pathname } = useLocation();
   const type = typeOf(known, object)!;
   const one = named(type.one).toLocaleLowerCase();
+  const canTry = other === null && !type.is_event && !type.is_row;
   const now = JSON.stringify(definition);
   const text = useSettled(now);
   const asked = useMemo(() => {
     const definition = JSON.parse(text) as GuardGroup;
-    // Without the other record, nothing can be tried.
-    return isComplete(definition) && other === null && can(type.read)
+    // Without the other record, nothing can be tried, nor without the event.
+    return isComplete(definition) && canTry && can(type.read)
       ? { object, definition }
       : null;
     // oxlint-disable-next-line react/exhaustive-deps -- the rights do not change while it is open
@@ -622,7 +737,11 @@ function Screen({
       group: "result",
       type: "custom",
       render: () =>
-        other !== null ? (
+        type.is_event ? (
+          <span>{texts.noTrialOfEvent}</span>
+        ) : type.is_row ? (
+          <span>{texts.noTrialOfRow}</span>
+        ) : other !== null ? (
           <span>{texts.noTrialWithOther}</span>
         ) : !can(type.read) ? (
           <span>{texts.cannotSee}</span>
@@ -633,7 +752,7 @@ function Screen({
         ),
     },
     // Without the other record, nothing can be tried: its group is not there either.
-    ...(other === null
+    ...(canTry
       ? [
           {
             key: "try",
@@ -682,7 +801,7 @@ function Screen({
           groups={[
             ...groups,
             { key: "result", label: texts.result },
-            ...(other === null ? [{ key: "try", label: texts.trial }] : []),
+            ...(canTry ? [{ key: "try", label: texts.trial }] : []),
             ...(uses ? [{ key: "usage", label: t.objects.usage }] : []),
           ]}
           errors={errorsOf(error, properties)}
@@ -722,7 +841,7 @@ function Screen({
             outcome={outcome}
           />
         </div>
-        <p className="muted">{texts.whatCounts}</p>
+        {!type.is_event && !type.is_row && <p className="muted">{texts.whatCounts}</p>}
       </div>
     </Layout>
   );

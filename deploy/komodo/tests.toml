@@ -19,6 +19,11 @@ pre_deploy.command = "sh deploy/tests/clean.sh conteneurs || true"
 pre_deploy.shell_mode = true
 post_deploy.command = "sh deploy/tests/clean.sh cache || true"
 post_deploy.shell_mode = true
+# Variable secrète de Komodo : un jeton GitHub qui n'écrit que les issues de ce
+# dépôt. Chaque issue réveille Claude, voir deploy/tests/correction.md.
+environment = """
+ISSUE_TOKEN = [[CRM_TESTS_GITHUB_TOKEN]]
+"""
 
 [[procedure]]
 name = "crm-dev-tests"
@@ -33,4 +38,16 @@ executions = [
 name = "Tests"
 executions = [
   { execution.type = "RunStackService", execution.params.stack = "crm-tests", execution.params.service = "tests", execution.params.no_tty = true, execution.params.command = ["bash", "/depot/deploy/tests/run.sh"] },
+]
+
+# À lancer à la main : vérifie que Claude se réveille, sans rien corriger.
+[[procedure]]
+name = "crm-tests-essai-correction"
+[procedure.config]
+webhook_enabled = false
+
+[[procedure.config.stage]]
+name = "Essai"
+executions = [
+  { execution.type = "RunStackService", execution.params.stack = "crm-tests", execution.params.service = "tests", execution.params.no_tty = true, execution.params.no_deps = true, execution.params.command = ["python3", "/depot/deploy/tests/issue.py", "essai"] },
 ]

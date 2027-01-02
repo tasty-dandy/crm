@@ -1,6 +1,7 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ApiError } from "../../../api/error.ts";
+import type { Language } from "../../../api/types/Language.ts";
 import type { WidgetDetail } from "../../../api/types/WidgetDetail.ts";
 import type { WidgetInput } from "../../../api/types/WidgetInput.ts";
 import type { WidgetObject } from "../../../api/types/WidgetObject.ts";
@@ -8,16 +9,20 @@ import { languagesOf } from "../../../core/languages.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf } from "../../../i18n/messages.ts";
-import { named } from "../../../i18n/names.ts";
+import { named, shownLanguage } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import {
   BackLink,
   Button,
   Dialog,
   LinkButton,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
+  SavingButton,
 } from "../../../ui/controls.tsx";
+import { Menu, type MenuItem, placeFor } from "../../../ui/Menu.tsx";
+import { useTyping } from "../../../ui/typing.ts";
 import type { Returned } from "../../guards/roundTrip.ts";
 import { keyFor } from "../../schemas/keys.ts";
 import {
@@ -33,10 +38,11 @@ import {
 } from "../../schemas/objects/Grid.tsx";
 import { Layout } from "../../schemas/objects/Layout.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
-import { arrangePath } from "../address.ts";
+import { propertyOf } from "../../schemas/objects/parameters.ts";
+import { arrangePath, REPORTS } from "../address.ts";
 import { formInReach, sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
-import { type Building, useRecordCount, useWidgetChange } from "../arrange/queries.ts";
+import { type Building, useRecordCount, useWidgetChange, useWidgetForm } from "../arrange/queries.ts";
 import { blockOf } from "../blocks.ts";
 import {
   emptied,
@@ -44,6 +50,7 @@ import {
   isEmptied,
   needsOne,
   problemsOf,
+  problemText,
   reshaped,
   same,
   type Settings,
@@ -51,20 +58,27 @@ import {
   waysFor,
   withGuard,
 } from "../definition.ts";
+import { ButtonSettings } from "../../buttons/ButtonSettings.tsx";
 import { ExampleChoice, useExample } from "../Examples.tsx";
+import type { Arranging } from "../Arranging.tsx";
 import { WidgetPreview } from "../Preview.tsx";
 import { type Made, WIDGETS_PATH, type WidgetTrip, widgetPath } from "../roundTrip.ts";
-import { forget, keep, RESUMED } from "../stash.ts";
+import { useOrigin } from "../../../core/origin.ts";
+import { addressWith, forget, keep, RESUMED } from "../../../core/stash.ts";
 import { type Node, nodesOf, reached, rootOf, told } from "../tree/paths.ts";
 import { Changed } from "./Delivered.tsx";
 import {
+  columnsOf,
   definitionGroups,
   definitionProperties,
   definitionValues,
   type Filling,
-  redefined,
+  formProperty,
+  withButton,
 } from "./settings.tsx";
 import { titleOf } from "./title.ts";
+import { useSent } from "./useSent.ts";
+import { useDeleting } from "../../schemas/objects/scope.ts";
 
 export interface Loaded {
   data: Building;
@@ -82,7 +96,16 @@ export interface Kept {
   example: Example | null;
   /** Where the guard goes. */
   target: GuardPlace;
+  start: number | null;
 }
+
+/** In the state of the address, for a widget that is made in steps. */
+export interface Started {
+  /** Where the first step is in the history of the browser. */
+  start?: number;
+}
+
+export const placeInHistory = () => (history.state as { idx?: number } | null)?.idx ?? 0;
 
 /** Record that the widget is seen with, and its type. */
 interface Example {
@@ -144,7 +167,7 @@ function Editing({
   again,
 }: Props & { again: () => Promise<void> }) {
   const { tenant, production, path } = useTenant();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const languages = languagesOf(tenant);
   const [own] = languages;
   const readOnly = Boolean(lock);
@@ -157,8 +180,15 @@ function Editing({
     return guard ? withGuard(resumed.settings, resumed.target, guard) : resumed.settings;
   });
   const [example, setExample] = useState(resumed?.example ?? null);
+  /** `null` when it was not made in steps. */
+  const [start] = useState(() => resumed?.start ?? (state as Started | null)?.start ?? null);
+  /** To leave them all behind. */
+  const stepsBehind = () => (start === null ? 0 : Math.max(0, placeInHistory() - start));
   const [asked, setAsked] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number; from: Element | null } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState(() =>
     (returned as Arrival | null)?.made ? t.building.created : null,
   );
@@ -166,15 +196,16 @@ function Editing({
 
   const formOf = (of: Settings) => data.components.find(({ key }) => key === of.component)!;
   const component = formOf(settings);
+  const isButton = component.reading === "button";
   const several = typeof severalOf === "function" ? severalOf(settings.object) : severalOf;
   const object = data.objects.find((one) => one.object === settings.object)!;
   const uses = widget?.used_by ?? [];
   const changed = !same(settings, first);
-  const unsaved = useUnsavedChanges(changed);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(changed, toSave);
   /** Where it goes back to: a page of a module, or that of a record. */
   const screen = data.screens.find((one) => one.key === trip?.screen) ?? null;
-  const module = screen?.module ?? null;
-  const returning = module === null ? t.building : t.pages;
+  const returning = screen && screen.object === null ? t.pages : t.building;
   const key =
     widget?.key ??
     keyOf(
@@ -188,9 +219,11 @@ function Editing({
     if (!resumed) return;
     const query = new URLSearchParams(location.search);
     query.delete(RESUMED);
-    history.replaceState({ ...history.state, usr: null }, "", addressWith(location.pathname, query));
+    // For a new one, a reload stays at this step.
+    const usr = widget ? null : { step: { type: "settings", settings: given }, start };
+    history.replaceState({ ...history.state, usr }, "", addressWith(location.pathname, query));
     forget(tenant.id, stashOf(widget?.id ?? null));
-  }, [resumed, tenant.id, widget?.id]);
+  }, [resumed, tenant.id, widget, given, start]);
   // The button that was pressed is gone with the steps, or with the page that made it.
   useEffect(() => {
     if (readOnly || document.activeElement !== document.body) return;
@@ -203,36 +236,42 @@ function Editing({
   const { can } = useTenant();
   const tries = can("schemas.write");
   const shown = tries && seen.record ? { from: way.from, record: seen.record.id } : null;
-  const { guard } = settings.definition;
+  const { button } = settings.definition;
+  const guard = button?.guard ?? settings.definition.guard;
   const asks = guard ? { object: settings.object, path: way.path } : null;
   const total = useRecordCount(shown, asks);
   const met = useRecordCount(shown, asks, guard);
+
+  const asking = useWidgetForm(widget?.id ?? null, settings);
+  const form = asking.data;
 
   const change = (next: Settings) => {
     setSettings(next);
     setDone(null);
     if (save.error) save.reset();
   };
-  /** As the server wrote it: nothing is left to save. */
+  const { sends, keeps } = useTyping(settings, setSettings, setFirst);
+  /** As the server wrote it: nothing is left to save, but for what was typed since. */
   const shows = (saved: WidgetDetail, told: string) => {
-    setFirst(settingsOf(saved));
-    setSettings(settingsOf(saved));
     setVersion(saved.version);
     setQuestion(null);
-    setDone(told);
+    setDone(keeps(settingsOf(saved)) ? told : null);
   };
   const save = useWidgetChange<WidgetInput, WidgetDetail>(
-    (api, input) =>
-      widget
-        ? api("PUT", `/widgets/${widget.id}?${new URLSearchParams({ version })}`, input)
-        : api("POST", "/widgets", {
-            ...input,
-            labels: namesToSend(tenant, input.labels, LABELS),
-            ...(key && { key }),
-          }),
+    async (_, input, perform) => {
+      if (widget) {
+        const query = new URLSearchParams({ version });
+        const [update] = widget.actions;
+        return perform(update, "PUT", `/widgets/${widget.id}?${query}`, input);
+      }
+      const labels = namesToSend(tenant, input.labels, LABELS);
+      // Someone may be faster than the grid.
+      const { action } = form ?? (await asking.refetch({ throwOnError: true })).data!;
+      return perform(action, "POST", "/widgets", { ...input, labels, ...(key && { key }) });
+    },
     {
       onSaved: () => {
-        if (trip || !widget) unsaved.release();
+        if (trip || !widget) unsaved.release(stepsBehind());
       },
       onDone: (saved) => {
         if (trip) {
@@ -247,7 +286,9 @@ function Editing({
       },
     },
   );
-  const send = () =>
+  const send = () => {
+    if (save.isPending) return;
+    sends(settings);
     save.mutate(settings, {
       onError: (error) => {
         const reason = error instanceof ApiError ? error.reason : null;
@@ -256,6 +297,7 @@ function Editing({
         );
       },
     });
+  };
   const problems = problemsOf(settings, component, own);
   const submit = () => {
     setAsked(true);
@@ -266,13 +308,16 @@ function Editing({
     send();
   };
 
+  const origin = useOrigin();
+  const { event, fieldsOf, changed: refilled } = useSent(settings, isButton);
+
   const here = `${WIDGETS_PATH}/${widget?.id ?? "nouveau"}`;
   const query = new URLSearchParams(location.search);
   query.set(RESUMED, "1");
   const filling: Filling = {
     settings,
     component,
-    information: object.information,
+    form,
     several,
     languages,
     guards: data.guards,
@@ -282,7 +327,7 @@ function Editing({
     back: addressWith(here, query),
     from: named(settings.labels) || t.building.create,
     toGuard: (to, target) => {
-      const stash: Kept = { first, settings, example, target };
+      const stash: Kept = { first, settings, example, target, start };
       keep(tenant.id, stashOf(widget?.id ?? null), stash);
       // For whoever comes back with the button of the browser.
       history.replaceState(history.state, "", addressWith(location.pathname, query));
@@ -294,48 +339,22 @@ function Editing({
   const properties: Property[] = [
     ...(widget ? nameProperties(tenant, readOnly) : newNameProperties(tenant, false)),
     { key: "key", label: t.objects.key, group: "general", type: "text", readOnly: true },
-    {
-      key: "component",
-      label: t.arrange.form,
-      group: "general",
-      type: "choice",
-      ...(component.form && { help: t.forms.changeCode }),
-      required: true,
-      readOnly,
-      choices: data.components
-        .filter(
-          (one) =>
-            one.key === component.key ||
-            (!(several && needsOne(one)) &&
-              formInReach({ ...data, screen }, one, settings.object)),
-        )
-        .map((one) => {
-          const module = data.modules.find(({ key }) => key === one.form?.module);
-          return {
-            value: one.key,
-            label: named(one.names),
-            // Those of the company come under their module.
-            ...(module && { group: named(module.labels) }),
-          };
-        }),
-    },
-    {
-      key: "object",
-      label: t.objects.object,
-      group: "data",
-      type: "choice",
-      required: true,
-      readOnly: fixed,
-      choices: (fixed
-        ? [object]
-        : choices.filter((one) => formInReach({ ...data, screen }, component, one.object))
-      ).map((one) => ({
-        value: one.object,
-        label: named(one.one),
+    ...formProperty({ ...data, screen }, filling, settings.object),
+    ...(form?.parameters ?? [])
+      .filter(({ key }) => key === "object")
+      .map((one) => ({
+        ...propertyOf(one, readOnly),
+        // Those that the page where it goes can show, whatever their module.
+        type: "choice" as const,
+        choices: (fixed
+          ? [object]
+          : choices.filter((one) => formInReach({ ...data, screen }, component, one.object))
+        ).map((one) => ({ value: one.object, label: named(one.one) })),
       })),
-      ...(uses.length > 0 && !readOnly && { help: t.building.keepsObject }),
-    },
-    ...definitionProperties(filling),
+    // All the records of a report are there, page by page.
+    ...definitionProperties(filling).filter(
+      ({ key }) => screen?.key !== REPORTS || key !== "definition.limit",
+    ),
     ...(widget
       ? [
           {
@@ -360,9 +379,7 @@ function Editing({
     ? Object.fromEntries(
         Object.entries(problems).map(([path, problem]) => [
           path,
-          problem === "place" && path === "definition.places.title"
-            ? t.arrange.titleNeeded
-            : t.arrange.problems[problem],
+          problemText(path, problem),
         ]),
       )
     : {};
@@ -371,11 +388,17 @@ function Editing({
     error && question === null
       ? { [(error instanceof ApiError && error.field) || ""]: messageOf(error) }
       : {};
-  const { placed: errors, others } = sorted({ ...missing, ...refused }, properties);
+  const { placed: errors, others } = sorted({ ...missing, ...refused }, [
+    ...properties,
+    // Told in the middle.
+    ...(isButton ? ["values", "question"] : []).map(
+      (key): Property => ({ key: `definition.button.${key}`, label: "", group: "", type: "text" }),
+    ),
+  ]);
   if (Object.keys(missing).length > 0) others.unshift(t.arrange.toFix);
 
   const usualNames = (of: WidgetObject) =>
-    titleOf(of, !needsOne(component), [...languages, "en"]);
+    titleOf(of, !needsOne(component), [...languages, "en"], isButton);
   /** Whether nobody named it yet. */
   const isUsual = (of: WidgetObject) => same(settings.labels, usualNames(of));
   /** About other records: what it read of the former ones means nothing any more. */
@@ -391,6 +414,40 @@ function Editing({
     setQuestion(null);
   };
 
+  const relabel = (labels: Settings["labels"], language: Language) => {
+    // The names that it had by itself no longer say the same in other languages.
+    const alone = !widget && language === own && isUsual(object);
+    change({ ...settings, labels: alone ? { [own]: labels[own] } : labels });
+  };
+  // The one that is seen, which may be a translation.
+  const language = shownLanguage(settings.labels);
+  const arranging: Arranging | null = readOnly
+    ? null
+    : {
+        title: settings.labels[language] ?? "",
+        onRename: (title) => relabel({ ...settings.labels, [language]: title }, language),
+        naming,
+        setNaming,
+        columns: columnsOf(filling),
+      };
+  const canDelete = widget !== null && !trip;
+  const menuItems: MenuItem[] = [
+    // A button has no title: its words are in the grid.
+    ...(isButton
+      ? []
+      : [{ key: "rename", label: t.arrange.rename, onSelect: () => setNaming(true) }]),
+    ...(canDelete
+      ? [
+          {
+            key: "delete",
+            label: named(widget.actions[1].names),
+            danger: true,
+            onSelect: () => setAsksDelete(true),
+          },
+        ]
+      : []),
+  ];
+
   const name = named(settings.labels) || t.building.create;
   const company = (production ?? tenant).name;
   /** The one that the company made, which it comes with. */
@@ -404,6 +461,7 @@ function Editing({
         path={pathname}
         grid={() => (
           <Grid
+            form={toSave}
             subject={widget?.id ?? "new"}
             kind={
               home
@@ -418,7 +476,6 @@ function Editing({
             groups={[
               { key: "general", label: t.objects.general },
               ...(widget ? translations(tenant) : newTranslations(tenant)),
-              { key: "data", label: t.arrange.data },
               ...definitionGroups(filling),
               ...(widget ? [{ key: "uses", label: t.building.placed }] : []),
             ]}
@@ -433,11 +490,7 @@ function Editing({
             errors={errors}
             onChange={(property, value) => {
               const labels = renamed(settings.labels, property, value);
-              if (labels) {
-                // The names that it had by itself no longer say the same in other languages.
-                const alone = !widget && property === LABELS + own && isUsual(object);
-                return change({ ...settings, labels: alone ? { [own]: labels[own] } : labels });
-              }
+              if (labels) return relabel(labels, property.slice(LABELS.length) as Language);
               if (property === "component") {
                 const form = data.components.find((one) => one.key === value)!;
                 const definition = reshaped(
@@ -453,27 +506,27 @@ function Editing({
                 if (isEmptied(settings.definition)) return showOther(to);
                 return setQuestion({ type: "object", to });
               }
-              change(redefined(settings, property, value));
+              change(refilled(property, value));
             }}
             {...(!readOnly && { onSubmit: submit })}
             footer={
               !readOnly && (
                 <>
                   <Others texts={others} />
-                  <Button type="submit" primary busy={save.isPending}>
-                    {widget
-                      ? trip
-                        ? returning.saveAndReturn
-                        : t.common.save
-                      : trip
-                        ? returning.createAndReturn
-                        : t.building.submit}
-                  </Button>
-                  {(trip || !widget) && (
-                    <LinkButton to={path(trip?.back ?? "objets")}>{t.common.cancel}</LinkButton>
+                  {widget && !trip ? (
+                    <SaveButton changed={changed} busy={save.isPending} />
+                  ) : widget ? (
+                    <SavingButton busy={save.isPending}>{returning.saveAndReturn}</SavingButton>
+                  ) : (
+                    <Button type="submit" primary busy={save.isPending}>
+                      {trip ? returning.createAndReturn : t.building.submit}
+                    </Button>
                   )}
-                  {widget && !trip && (
-                    <Button onClick={() => setQuestion({ type: "delete" })}>
+                  {(trip || !widget) && (
+                    <LinkButton to={path(trip?.back ?? origin ?? "objets")}>{t.common.cancel}</LinkButton>
+                  )}
+                  {canDelete && (
+                    <Button danger onClick={() => setAsksDelete(true)}>
                       {t.common.delete}
                     </Button>
                   )}
@@ -486,7 +539,7 @@ function Editing({
         <div className="building stack">
           {trip && (
             <Return trip={trip}>
-              {widget ? t.guards.waiting(trip.from) : t.building.comeBack(trip.from)}
+              {widget ? t.guards.waiting(trip.from) : t.building.comeBack(trip.into ?? trip.from)}
             </Return>
           )}
           {widget && home && !readOnly && !trip && (
@@ -512,21 +565,59 @@ function Editing({
                   {told(nodesOf(data.objects, way, false) ?? [])}
                 </span>
               </div>
-              <div className="arrange-widget selected">
+              {/* Its title and its button have the focus: only the menu is heard here. */}
+              {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions */}
+              <div
+                className="arrange-widget selected"
+                onContextMenu={(event) => {
+                  const { target } = event;
+                  // What is typed has the menu of the browser, to paste.
+                  if (target instanceof Element && target.closest("input, .context-menu")) return;
+                  if (readOnly || menuItems.length === 0) return;
+                  event.preventDefault();
+                  const from = document.activeElement;
+                  setMenu({ ...placeFor(event, from), from });
+                }}
+              >
                 <WidgetPreview
                   settings={settings}
                   component={component}
                   name={name}
                   shown={shown}
                   place={{ path: way.path }}
+                  arranging={arranging}
                 />
               </div>
             </>
           ) : (
             <p className="card muted">{t.building.noPreview}</p>
           )}
+          {button && isButton && (
+            <ButtonSettings
+              button={button}
+              object={settings.object}
+              objects={data.objects}
+              event={event}
+              fields={fieldsOf(button.event)}
+              readOnly={readOnly}
+              problem={(path) => refused[`definition.button.${path}`] ?? null}
+              onChange={(more) => change(withButton(settings, { ...button, ...more }))}
+            />
+          )}
         </div>
       </Layout>
+      {menu && (
+        <Menu
+          title={name}
+          items={menuItems}
+          x={menu.x}
+          y={menu.y}
+          onClose={(chosen) => {
+            setMenu(null);
+            if (!chosen && menu.from instanceof HTMLElement) menu.from.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {question?.type === "everywhere" && (
         <Dialog title={t.building.everywhere(name)} onClose={() => setQuestion(null)}>
           <p>{t.building.allChange(uses.length)}</p>
@@ -561,11 +652,11 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question?.type === "delete" && widget && (
+      {asksDelete && widget && (
         <Delete
           data={data}
           widget={widget}
-          onClose={() => setQuestion(null)}
+          onClose={() => setAsksDelete(false)}
           onDeleted={unsaved.release}
           onDone={() => unsaved.leave(path("objets"), { replace: true })}
         />
@@ -579,11 +670,7 @@ function Editing({
 type Question =
   | { type: "everywhere" }
   | { type: "conflict"; by: string | null }
-  | { type: "object"; to: string }
-  | { type: "delete" };
-
-const addressWith = (path: string, query: URLSearchParams) =>
-  query.size > 0 ? `${path}?${query}` : path;
+  | { type: "object"; to: string };
 
 /**
  * The way that a widget is shown from: one of those that lead to it, or else that of a page. A
@@ -655,10 +742,11 @@ function Delete({
   onDeleted: () => void;
   onDone: () => void;
 }) {
-  const remove = useWidgetChange<void>((api) => api("DELETE", `/widgets/${widget.id}`), {
-    onSaved: onDeleted,
-    onDone,
-  });
+  const [, action] = widget.actions;
+  const remove = useWidgetChange<void>(
+    (_, _input, perform) => perform(action, "DELETE", `/widgets/${widget.id}`),
+    { onSaved: onDeleted, onDone },
+  );
   const name = named(widget.labels);
   if (widget.used_by.length > 0) {
     return (
@@ -675,7 +763,7 @@ function Delete({
   return (
     <Deletion
       name={name}
-      what={t.arrange.deleteWidget}
+      what={named(action.names)}
       error={remove.error}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}

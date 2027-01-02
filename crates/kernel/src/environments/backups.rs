@@ -1,7 +1,6 @@
-//! The backups made before each update of a production, and going back to one.
+//! The backups of a production, made each night and before each update, and going back to one.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use axum::extract::State;
 use chrono::{DateTime, Utc};
@@ -13,56 +12,16 @@ use super::copies::{self, Environments, check_production};
 use super::{tools, updates, versions};
 use crate::db::SystemTx;
 use crate::http::{Json, Path};
-use crate::{Context, Db, Error, Permission, Result, TenantTx};
+use crate::{Context, Db, Error, Permission, Result, TenantTx, backups, events};
 
-/// Backups kept for each tenant.
-const KEPT: usize = 5;
-
-/// Folder of the backups of a tenant.
-pub(super) fn folder(db: &Db, tenant: Uuid) -> PathBuf {
-    db.backups().join(tenant.to_string())
-}
-
-/// Removes those that are too old, but not the one that is being put back.
-pub(super) async fn tidy(db: &Db, tenant: Uuid) {
-    // One too many does not prevent anything.
-    if let Err(error) = remove_old(db, tenant).await {
-        tracing::error!(?error, "old backups remain");
-    }
-}
-
-async fn remove_old(db: &Db, tenant: Uuid) -> Result<()> {
-    // First, so that a return that made one of them is seen below.
-    let old = tools::old_backups(&folder(db, tenant), KEPT)?;
-    if old.is_empty() {
-        return Ok(());
-    }
-    let ctx = Context::unrestricted(tenant, "system:settings");
-    let mut system = db.begin_system(&ctx, Permission::Admin).await?;
-    let used: Option<Uuid> = sqlx::query_scalar(
-        "SELECT u.restored_id FROM system.running_updates r
-         JOIN system.settings_updates u ON u.id = r.update_id WHERE r.tenant_id = $1",
-    )
-    .bind(tenant)
-    .fetch_optional(system.conn())
-    .await?
-    .flatten();
-    drop(system);
-    let used = used.map(|id| folder(db, tenant).join(id.to_string()));
-    for backup in old.iter().filter(|&backup| Some(backup) != used.as_ref()) {
-        tools::remove(backup)?;
-    }
-    Ok(())
-}
-
-/// How the database of a production was before an update.
+/// How the database of a production was, one night or before an update.
 #[derive(Serialize, TS)]
 #[ts(export, rename = "Backup")]
 pub(super) struct View {
     id: Uuid,
     made_at: DateTime<Utc>,
-    /// The version that was about to replace the one it holds. `None` if it was
-    /// made before going back to another backup.
+    nightly: bool,
+    /// The version that was about to replace the one it holds, if it was made for that.
     before: Option<versions::View>,
     /// When that other one was made.
     before_backup: Option<DateTime<Utc>>,
@@ -70,15 +29,20 @@ pub(super) struct View {
     bytes: u64,
 }
 
-/// An update that saved the database, whether the backup is still there or not.
+/// A backup that was made, whether its files are still there or not.
 #[derive(sqlx::FromRow)]
 struct Saved {
     id: Uuid,
-    backed_up_at: DateTime<Utc>,
-    from_id: Uuid,
-    version_id: Uuid,
-    restored_id: Option<Uuid>,
+    made_at: DateTime<Utc>,
+    nightly: bool,
+    /// The version that it holds.
+    version_id: Option<Uuid>,
     last_event: Option<Uuid>,
+    bytes: Option<i64>,
+    expired: bool,
+    /// Of the update that it was made for: its version, or the backup that it went back to.
+    next_id: Option<Uuid>,
+    restored_id: Option<Uuid>,
     /// Over, and not in vain.
     done: bool,
 }
@@ -86,10 +50,11 @@ struct Saved {
 /// The oldest first.
 async fn saved(tx: &mut SystemTx) -> Result<Vec<Saved>> {
     Ok(sqlx::query_as(
-        "SELECT id, backed_up_at, from_id, version_id, restored_id, last_event,
-                ended_at IS NOT NULL AND failure IS NULL AS done
-         FROM system.settings_updates
-         WHERE backed_up_at IS NOT NULL AND NOT in_copy ORDER BY id",
+        "SELECT b.id, b.made_at, b.nightly, b.version_id, b.last_event, b.bytes,
+                b.expired_at IS NOT NULL AS expired, u.version_id AS next_id, u.restored_id,
+                COALESCE(u.ended_at IS NOT NULL AND u.failure IS NULL, false) AS done
+         FROM system.backups b LEFT JOIN system.settings_updates u ON u.id = b.id
+         WHERE b.tenant_id = system.current_tenant() ORDER BY b.made_at, b.id",
     )
     .fetch_all(tx.conn())
     .await?)
@@ -104,22 +69,28 @@ pub(super) async fn list(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<
     let versions = versions::all(&mut tx).await?;
     drop(tx);
     let moments: HashMap<Uuid, DateTime<Utc>> =
-        saved.iter().map(|one| (one.id, one.backed_up_at)).collect();
-    let folder = folder(&db, ctx.tenant_id);
-    let backups = saved.iter().rev().filter_map(|one| {
+        saved.iter().map(|one| (one.id, one.made_at)).collect();
+    let backups = saved.iter().rev().filter(|one| !one.expired);
+    let backups = backups.filter_map(|one| {
+        let folder = backups::path(&db, Some(ctx.tenant_id), one.id);
+        if !folder.is_dir() {
+            return None;
+        }
+        let known = one.bytes.and_then(|bytes| u64::try_from(bytes).ok());
         let restored = one.restored_id.and_then(|id| moments.get(&id).copied());
         Some(View {
             id: one.id,
-            made_at: one.backed_up_at,
+            made_at: one.made_at,
+            nightly: one.nightly,
             before: match restored {
-                None => versions.get(&one.version_id).cloned(),
+                None => one.next_id.and_then(|id| versions.get(&id).cloned()),
                 Some(_) => None,
             },
             before_backup: restored,
-            bytes: tools::size_of(&folder.join(one.id.to_string()))?,
+            bytes: known.or_else(|| tools::size_of(&folder))?,
         })
     });
-    Ok(Json(backups.take(KEPT).collect()))
+    Ok(Json(backups.collect()))
 }
 
 /// What going back to a backup would do.
@@ -129,7 +100,8 @@ pub(super) struct BackupPreview {
     made_at: DateTime<Utc>,
     /// The version of now, and that of then.
     from: Option<versions::View>,
-    to: versions::View,
+    /// `None` if no version was known then.
+    to: Option<versions::View>,
     /// Records added or changed since, by type of object. They go back to what
     /// they were.
     lost: Vec<LostRecords>,
@@ -163,7 +135,7 @@ pub(super) async fn preview(
             .fetch_one(tx.conn())
             .await?;
     drop(tx);
-    let to = versions.get(&backup.from_id).cloned();
+    let to = backup.version_id.and_then(|id| versions.get(&id).cloned());
     let mut company = db.begin(&ctx, Permission::Admin).await?;
     let since = last_common_event(&mut company, &saved, backup).await?;
     let tables: Vec<String> = sqlx::query_scalar(
@@ -182,10 +154,16 @@ pub(super) async fn preview(
         .collect();
     let lost = sqlx::query_as(
         "SELECT object_type, count(DISTINCT entity_id) AS count FROM kernel.events
-         WHERE id > $1 AND object_type = ANY ($2) GROUP BY object_type ORDER BY object_type",
+         WHERE id > $1 AND object_type = ANY ($2) GROUP BY object_type
+         UNION ALL
+         -- The messages received are about no record.
+         SELECT object_type, count(*) FROM kernel.events
+         WHERE id > $1 AND object_type = $3 GROUP BY object_type
+         ORDER BY object_type",
     )
     .bind(since)
     .bind(&records)
+    .bind(events::INCOMING)
     .fetch_all(company.conn())
     .await?;
     let people = sqlx::query_scalar(
@@ -197,9 +175,9 @@ pub(super) async fn preview(
     .fetch_one(company.conn())
     .await?;
     Ok(Json(BackupPreview {
-        made_at: backup.backed_up_at,
+        made_at: backup.made_at,
         from: current.and_then(|id| versions.remove(&id)),
-        to: to.ok_or(Error::NotFound)?,
+        to,
         lost,
         people,
     }))
@@ -207,8 +185,10 @@ pub(super) async fn preview(
 
 fn present<'a>(db: &Db, ctx: &Context, saved: &'a [Saved], id: Uuid) -> Result<&'a Saved> {
     let backup = saved.iter().find(|one| one.id == id);
-    let there = folder(db, ctx.tenant_id).join(id.to_string()).is_dir();
-    backup.filter(|_| there).ok_or(Error::NotFound)
+    let there = backups::path(db, Some(ctx.tenant_id), id).is_dir();
+    backup
+        .filter(|one| there && !one.expired)
+        .ok_or(Error::NotFound)
 }
 
 /// The last event that the database shares with a backup. After going back to
@@ -235,7 +215,7 @@ async fn last_common_event(company: &mut TenantTx, saved: &[Saved], backup: &Sav
         sqlx::query_scalar(
             "SELECT COALESCE(max(id), 0) FROM kernel.events WHERE occurred_at <= $1",
         )
-        .bind(backup.backed_up_at)
+        .bind(backup.made_at)
         .fetch_one(company.conn())
         .await?,
     )
@@ -267,7 +247,7 @@ pub(super) async fn restore(
     versions::lock(&mut tx).await?;
     let saved = saved(&mut tx).await?;
     let backup = present(&db, &ctx, &saved, id)?;
-    let update = updates::go_back(&mut tx, &ctx, id, backup.from_id).await?;
+    let update = updates::go_back(&mut tx, &ctx, id, backup.version_id).await?;
     tx.commit().await?;
     updates::see_to_it(&db, update).await;
     Ok(Json(copies::find(&db, &ctx).await?))

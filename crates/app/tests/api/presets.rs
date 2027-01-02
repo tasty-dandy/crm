@@ -12,7 +12,7 @@ use crate::users::{accept, invite, member, tenant};
 const PRESETS: &str = "/presets";
 const AVAILABLE: &str = "/presets/available";
 
-fn preset(target: &str, name: &str, fields: Value) -> Value {
+pub fn preset(target: &str, name: &str, fields: Value) -> Value {
     json!({ "target": target, "labels": { "fr": name }, "fields": constants(fields) })
 }
 
@@ -28,7 +28,7 @@ fn in_france() -> Value {
     preset("accounts.addresses", "France", json!({ "country": "FR" }))
 }
 
-async fn make(client: &Client, input: Value) -> Value {
+pub async fn make(client: &Client, input: Value) -> Value {
     client.ok("POST", PRESETS, input).await
 }
 
@@ -37,7 +37,7 @@ fn given(presets: &[(&Value, bool)]) -> Value {
     presets.iter().map(one).collect()
 }
 
-async fn give(admin: &Client, profile: &Value, presets: &[(&Value, bool)]) {
+pub async fn give(admin: &Client, profile: &Value, presets: &[(&Value, bool)]) {
     let path = format!("{PRESETS}/profiles/{}", id(profile));
     admin.ok("PUT", &path, given(presets)).await;
 }
@@ -81,7 +81,8 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
             "accounts: name text, status choice, industry list accounts.industries, website text, \
              country country, registration_number text, vat_number text",
             "accounts.addresses: kind list accounts.address_types, line1 text, line2 text, \
-             postal_code text, city text, country country",
+             postal_code text, city text, country country, is_primary boolean, \
+             is_verified boolean, latitude number, longitude number",
             "contacts: first_name text, last_name text",
             "contacts.emails: kind list contacts.email_types, value text",
             "contacts.phones: kind list contacts.phone_types, value text",
@@ -150,6 +151,10 @@ async fn a_preset_fills_what_the_modules_and_the_tenant_have(pool: PgPool) {
         (
             preset("accounts.addresses", "A", json!({ "country": "XX" })),
             (422, "fields.country", "unknown_country"),
+        ),
+        (
+            preset("accounts.addresses", "A", json!({ "is_primary": "true" })),
+            (422, "fields.is_primary", "boolean_expected"),
         ),
         (
             preset("accounts.nowhere", "A", json!({ "country": "FR" })),
@@ -479,6 +484,8 @@ async fn a_new_row_copies_from_the_records_above(pool: PgPool) {
         "user.name",
         "user.email",
         "user.team",
+        "user.id",
+        "user.team_id",
     ];
     assert_eq!(sources("accounts"), everywhere);
     let of_email = sources("contacts.emails");

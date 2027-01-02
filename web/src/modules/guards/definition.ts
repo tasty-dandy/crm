@@ -8,12 +8,13 @@ import type { GuardRelation } from "../../api/types/GuardRelation.ts";
 import type { Country } from "../../api/types/Country.ts";
 import type { Matching } from "../../api/types/Matching.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
+import { sortedByName } from "../../core/countryList.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
-import { calendarDate } from "../../ui/format.ts";
+import { calendarDate, inDays } from "../../ui/format.ts";
 import { readNumber, typedNumber } from "../schemas/numbers.ts";
-import { pathName } from "../schemas/valueTree.ts";
+import { keyOptions, pathName } from "../schemas/valueTree.ts";
 
 /** What conditions can be about, and the lists that their values are in. */
 export interface Known {
@@ -90,6 +91,13 @@ export const anyOf = ({ types }: Known): About => ({
   relations: types.flatMap(({ relations }) => relations),
 });
 
+const isCounted = (information: GuardInformation | undefined) =>
+  information?.kind === "number" || information?.kind === "duration";
+
+/** Where a record is in a workflow, and for how long. Not one of its fields: nothing can be
+ *  written there, and no event tells that it changed. */
+export const isMeasured = ({ key }: Pick<GuardInformation, "key">) => key.startsWith("workflow.");
+
 /** Those that take no value. */
 export const isAlone = (is: GuardComparison) => ["me", "empty", "filled"].includes(is);
 /** Those that can take the value of another record. */
@@ -98,7 +106,11 @@ export const canCompare = (is: GuardComparison) =>
 
 /** « Est parmi » says something else of a list with several values. */
 export const comparisonText = (information: GuardInformation | undefined, is: GuardComparison) =>
-  is === "one_of" && information?.comparisons.includes("not_contains")
+  is === "me" && information?.kind === "team"
+    ? t.guards.isMyTeam
+    : information?.kind === "duration" && is in t.guards.durations
+    ? t.guards.durations[is as keyof typeof t.guards.durations]
+    : is === "one_of" && information?.comparisons.includes("not_contains")
     ? t.guards.containsOneOf
     : t.guards.comparisons[is];
 
@@ -227,7 +239,7 @@ function valueOf(information: GuardInformation | undefined, { is, values }: Fiel
   const read = (text: string | undefined) => {
     if (!text?.trim()) return undefined;
     if (information?.kind === "boolean") return text === "true";
-    return information?.kind === "number" ? (readNumber(text) ?? undefined) : text;
+    return isCounted(information) ? (readNumber(text) ?? undefined) : text;
   };
   if (is === "between") {
     const ends = [read(values[0]), read(values[1])];
@@ -308,9 +320,41 @@ export function phrase(known: Known, about: About, condition: GuardCondition): s
   }
 }
 
-function valueText(known: Known, information: GuardInformation | undefined, value: unknown) {
+export interface Option {
+  value: string;
+  label: string;
+}
+
+/** The values that can be chosen. One put away stays where it is. */
+export function optionsOf(known: Known, information: GuardInformation, current?: string): Option[] | null {
+  switch (information.kind) {
+    case "boolean":
+      return [
+        { value: "true", label: t.common.yes },
+        { value: "false", label: t.common.no },
+      ];
+    case "choice":
+      return information.choices.map(({ key, labels }) => ({ value: key, label: named(labels) }));
+    case "country":
+      return sortedByName(known.countries).map(({ iso2, names }) => ({
+        value: iso2,
+        label: named(names),
+      }));
+    case "list":
+    case "tree": {
+      const list = known.lists.find(({ key }) => key === information.list);
+      return keyOptions(list?.values ?? [], current);
+    }
+    default:
+      return null;
+  }
+}
+
+export function valueText(known: Known, information: GuardInformation | undefined, value: unknown) {
   if (typeof value === "boolean") return value ? t.common.yes : t.common.no;
-  if (typeof value === "number") return number(value);
+  if (typeof value === "number") {
+    return information?.kind === "duration" ? inDays(value) : number(value);
+  }
   const text = String(value);
   if (information?.kind === "date") return calendarDate(text);
   if (information?.kind === "text") return t.guards.quoted(text);

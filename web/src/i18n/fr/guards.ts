@@ -5,9 +5,7 @@ export default {
   title: "Guards",
   intro: "Un guard est une condition qui a un nom. On l'écrit une fois, on s'en sert partout.",
   create: "Nouveau guard",
-  submit: "Créer le guard",
   createAndReturn: "Créer et revenir",
-  delete: "Supprimer le guard",
   /** After a guard made on the way. `from`: the page that asked for it. */
   comeBack: (from: string) => `Une fois créé, vous reviendrez à « ${from} », avec ce guard choisi.`,
   /** The same for one that is only looked at. */
@@ -40,6 +38,8 @@ export default {
   thisValue: "la valeur",
   otherRecord: "l'autre fiche",
   otherInformation: "Information de l'autre fiche",
+  /** Of a team, in place of « est moi ». */
+  isMyTeam: "est mon équipe",
   comparisons: {
     is: "est",
     is_not: "n'est pas",
@@ -54,6 +54,8 @@ export default {
     empty: "est vide",
     filled: "est rempli",
   },
+  /** After a duration: « À cette étape depuis plus de 7 jours ». */
+  durations: { above: "plus de", below: "moins de", between: "entre" },
   containsOneOf: "contient au moins une de",
   caseSensitive: "Respecter les majuscules",
   accentSensitive: "Respecter les accents",
@@ -90,6 +92,9 @@ export default {
   seeThem: "Les voir",
   incomplete: "Complétez les conditions pour voir qui les remplit.",
   noTrialWithOther: "Ces conditions dépendent d'une autre fiche : elles ne peuvent pas être comptées ici.",
+  noTrialOfRow:
+    "Cette condition porte sur une ligne d'une table liée : elle s'essaie dans la fiche, en remplissant une ligne.",
+  noTrialOfEvent: "Un évènement ne s'essaie pas ici : ces conditions portent sur ce que les gens ont saisi au moment du clic.",
   whatCounts: "Seules comptent les fiches que chaque personne a le droit de voir. Les fiches archivées ne comptent pas.",
   tryOn: (one: string) => `Sur : ${one}`,
   search: (one: string) => `Chercher : ${one}`,
@@ -110,7 +115,6 @@ export default {
   trial: "Essayer",
   beforeAfter: (before: number, after: number) =>
     `${plural(before, "fiche le remplissait", "fiches le remplissaient")}, ${number(after)} ${after < 2 ? "le remplira" : "le rempliront"}.`,
-  change: "Changer le guard",
   kept: (name: string) => `« ${name} » ne peut pas être supprimé`,
   reliedOn: "Il est utilisé par :",
   chooseAnother: "Choisissez un autre guard à cet endroit, puis supprimez celui-ci.",

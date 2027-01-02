@@ -26,7 +26,9 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use crate::codes::{activate, later, login, reason, shown};
 use crate::common::{Client, app_with, db, secret_key};
+use crate::legal::publish_terms;
 
 /// What the provider remembers about a code it gave.
 #[derive(Clone)]
@@ -294,7 +296,7 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
         json!({
             "id": tenant.id, "name": "Tenant", "slug": "tenant",
             "providers": [{ "id": tenant.provider_id, "name": "Test" }], "by_email": false,
-            "production": null,
+            "production": null, "only_provider": null,
         })
     );
 
@@ -335,6 +337,33 @@ async fn an_invitation_can_be_accepted_with_a_provider(pool: PgPool) {
     assert_eq!(removed, 204);
     let finish = provider.authorize(&tenant.start(None).await, "ada-1");
     assert_eq!(guest.status("POST", FINISH, finish).await, 403);
+}
+
+/// Nothing asks before the provider answers: the terms are for the first opening.
+#[sqlx::test(migrations = false)]
+async fn someone_new_by_a_provider_accepts_the_terms_when_they_open(pool: PgPool) {
+    let provider = Provider::start(false).await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let guest = guest(&app);
+    let tenant = tenant(&db, &app, "Tenant", &provider).await;
+    let boss = tenant.invite(&db, "boss@example.com").await;
+    let accept = json!({ "token": boss, "password": PASSWORD, "name": "Boss" });
+    let boss = guest.ok("POST", "/auth/invitation", accept).await;
+    let email = "boss@example.com";
+    auth::set_crm_administrator(&db, email, true).await.unwrap();
+    publish_terms(&signed_in(&app, &boss, tenant.id)).await;
+
+    let invitation = tenant.invite(&db, "ada@example.com").await;
+    let finish = provider.authorize(&tenant.start(Some(&invitation)).await, "ada-1");
+    let session = guest.ok("POST", FINISH, finish).await;
+    assert_eq!(session["terms_to_accept"]["again"], false);
+    let ada = signed_in(&app, &session, tenant.id);
+    assert_eq!(ada.get("/accounts").await.0, 403);
+    let accepted = json!({ "version": 1, "language": "fr" });
+    let profile = ada.ok("POST", "/auth/legal/terms/acceptance", accepted);
+    assert_eq!(profile.await["terms_to_accept"], Value::Null);
+    assert_eq!(ada.get("/accounts").await.0, 200);
 }
 
 #[sqlx::test(migrations = false)]
@@ -752,4 +781,94 @@ async fn an_email_address_tells_the_provider(pool: PgPool) {
     let started = guest.ok("POST", "/auth/oidc/start", start).await;
     let url = started["authorization_url"].as_str().unwrap();
     assert!(url.contains("login_hint=ada%40example.com"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_company_only_opens_with_its_provider(pool: PgPool) {
+    let provider = Provider::start(false).await;
+    let db = db(&pool).await;
+    let app = app(&db);
+    let guest = guest(&app);
+    let first = tenant(&db, &app, "First", &provider).await;
+    let second = tenant(&db, &app, "Second", &provider).await;
+    let mut session = Value::Null;
+    for tenant in [&first, &second] {
+        let token = tenant.invite(&db, "ada@example.com").await;
+        let accept = json!({ "token": token, "password": PASSWORD, "name": "Ada" });
+        session = guest.ok("POST", "/auth/invitation", accept).await;
+    }
+    let ada = signed_in(&app, &session, first.id);
+    let profiles = ada.get("/profiles").await.1;
+    let usual = |one: &&Value| one["builtin"] == "default";
+    let usual = profiles.as_array().unwrap().iter().find(usual).unwrap()["id"].clone();
+    let bob = json!({ "email": "bob@example.com", "profile_id": usual });
+    let bob = ada.ok("POST", "/users/invitations", bob).await;
+    let accept = json!({ "token": bob["token"], "password": PASSWORD, "name": "Bob" });
+    let bob = guest.ok("POST", "/auth/invitation", accept).await;
+    let bob = signed_in(&app, &bob, first.id);
+
+    // Whoever imposes it must be able to enter, whatever happens.
+    let path = "/entrance";
+    let wanted = json!({ "requires_code": false, "only_provider": first.provider_id });
+    let refused = reason(&ada, "PUT", path, wanted.clone()).await;
+    assert_eq!(refused, "own_entrance_first");
+    let (key, _) = activate(&pool, &ada).await;
+    let started = ada.ok("POST", "/auth/oidc/link", first.choice()).await;
+    let finish = provider.authorize(&started, "ada-1");
+    guest.ok("POST", FINISH, finish).await;
+    let offered = ada.get(path).await.1["providers"][0].clone();
+    assert_eq!(
+        offered,
+        json!({ "id": first.provider_id, "name": "Test", "never_used": ["Bob"], "ready": true })
+    );
+    let foreign = json!({ "requires_code": false, "only_provider": second.provider_id });
+    assert_eq!(reason(&ada, "PUT", path, foreign).await, "unknown_provider");
+    assert_eq!(bob.status("PUT", path, wanted.clone()).await, 403);
+    ada.ok("PUT", path, wanted).await;
+    let page = guest.get("/auth/tenants/first").await.1;
+    assert_eq!(page["only_provider"], first.provider_id);
+
+    // Bob learns why, and with what to go on. A code changes nothing for him.
+    let (_, told) = bob.send("GET", "/accounts", Value::Null).await;
+    assert_eq!(told["error"]["reason"], "provider_required");
+    assert!(told.to_string().contains("\"provider\":\"Test\""));
+    activate(&pool, &bob).await;
+    let refused = reason(&bob, "GET", "/accounts", Value::Null).await;
+    assert_eq!(refused, "provider_required");
+
+    // Linking his identity with his password opens it.
+    let finish = provider.authorize(&first.start(None).await, "bob-1");
+    let unclaimed = guest.ok("POST", FINISH, finish).await["unclaimed"]["token"].clone();
+    sqlx::query("DELETE FROM system.second_factors f USING system.users u WHERE u.id = f.user_id AND u.email = 'bob@example.com'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let claim = json!({ "token": unclaimed, "email": "bob@example.com", "password": PASSWORD });
+    let session = guest.ok("POST", "/auth/oidc/claim", claim).await;
+    let bob = signed_in(&app, &session, first.id);
+    assert_eq!(bob.get("/accounts").await.0, 200);
+
+    // The provider is down: Ada enters with her password and her code, and it is told once.
+    let code = login("ada@example.com", Some(&shown(&key)));
+    let session = guest.ok("POST", "/auth/login", code).await;
+    later(&pool).await;
+    let rescued = signed_in(&app, &session, first.id);
+    for _ in 0..3 {
+        assert_eq!(rescued.get("/accounts").await.0, 200);
+    }
+    let told: i64 = sqlx::query_scalar("SELECT count(*) FROM system.rescue_entries")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(told, 1);
+    let journal = rescued.get("/events?event=access.rescued").await.1;
+    assert!(journal.to_string().contains("access.rescued"));
+    // Her other company opens as before.
+    let there = signed_in(&app, &session, second.id);
+    assert_eq!(there.get("/accounts").await.0, 200);
+
+    // It cannot be withdrawn meanwhile.
+    let off = json!({ "name": "Test", "client_id": "crm", "active": false });
+    let refused = reason(&first.admin, "PUT", &first.path(), off).await;
+    assert_eq!(refused, "provider_imposed");
 }

@@ -1,18 +1,24 @@
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
   type ButtonHTMLAttributes,
   createContext,
   type InputHTMLAttributes,
   type ReactNode,
+  type RefObject,
   useContext,
   useEffect,
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
-import { Link, type NavigateOptions, useBlocker, useNavigate } from "react-router";
+import { Link, type Location, type NavigateOptions, useBlocker, useLocation, useNavigate } from "react-router";
 import { t } from "../i18n/index.ts";
+import { type ApiError, isRefused } from "../api/error.ts";
 import { messageOf } from "../i18n/messages.ts";
 import { Icon } from "./Icon.tsx";
+import { keyOf, refusedBy, Refused } from "./Refused.tsx";
+import { Saving, SAVES } from "./Saving.tsx";
 
 /** Id of the text explaining why some buttons are greyed. */
 export const LOCK_NOTE = "droits";
@@ -25,6 +31,8 @@ export const EntryBlocked = createContext(false);
 
 interface Look {
   primary?: boolean;
+  /** Takes something away for good. */
+  danger?: boolean;
   /** Shown, but the person may not use it. The page explains why. */
   locked?: boolean;
 }
@@ -43,8 +51,9 @@ function useLock(locked: boolean | undefined, writes: boolean | undefined) {
   return locked ? LOCK_NOTE : blocked && writes ? ENTRY_NOTE : undefined;
 }
 
-function look({ primary, locked }: Look) {
-  return `button ${locked ? "locked" : primary ? "primary" : "secondary"}`;
+function look({ primary, danger, locked }: Look) {
+  if (locked) return "button locked";
+  return `button ${primary ? "primary" : "secondary"}${danger ? " danger" : ""}`;
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
@@ -57,6 +66,7 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> &
 
 export function Button({
   primary,
+  danger,
   locked,
   writes,
   busy,
@@ -71,15 +81,89 @@ export function Button({
     <button
       type="button"
       {...rest}
-      className={`${look({ primary, locked: Boolean(lock) || idle })} ${className ?? ""}`}
+      className={`${look({ primary, danger, locked: Boolean(lock) || idle })} ${className ?? ""}`}
       aria-disabled={inactive ? true : undefined}
       aria-busy={busy || undefined}
-      aria-describedby={lock}
+      aria-describedby={lock ?? rest["aria-describedby"]}
       onClick={(event) => {
         if (inactive) event.preventDefault();
         else onClick?.(event);
       }}
     />
+  );
+}
+
+/**
+ * Saves what stays open afterwards. Without anything to save, it says so: whoever
+ * clicked sees at once that it is done.
+ */
+export function SaveButton({
+  changed,
+  busy,
+  locked = false,
+  idle = false,
+  onClick,
+}: {
+  /** Something is not saved yet. */
+  changed: boolean;
+  busy: boolean;
+  locked?: boolean;
+  /** Cannot be saved as it is. */
+  idle?: boolean;
+  /** Out of a form. */
+  onClick?: () => void;
+}) {
+  const saved = !changed && !busy && !locked;
+  return (
+    <SavingButton
+      busy={busy}
+      locked={locked}
+      idle={!changed || idle}
+      onClick={onClick}
+      className={saved ? "saved" : undefined}
+    >
+      {saved && <Icon name="check" size={18} />}
+      {saved ? t.common.isSaved : t.common.save}
+    </SavingButton>
+  );
+}
+
+/** The same when saving leaves the page: there is always something to do. */
+export function SavingButton({
+  busy,
+  locked = false,
+  idle = false,
+  onClick,
+  className,
+  children,
+}: {
+  busy: boolean;
+  locked?: boolean;
+  idle?: boolean;
+  /** Out of a form. */
+  onClick?: (() => void) | undefined;
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  const submits = !locked && !onClick;
+  return (
+    <Saving submits={submits} inactive={busy || idle}>
+      {(submit) => (
+        <Button
+          type={submits && !submit ? "submit" : "button"}
+          primary
+          writes
+          locked={locked}
+          busy={busy}
+          idle={idle}
+          onClick={submit ?? onClick}
+          className={className}
+          {...SAVES}
+        >
+          {children}
+        </Button>
+      )}
+    </Saving>
   );
 }
 
@@ -438,7 +522,12 @@ export function Dialog({
 }
 
 export function ErrorNote({ error }: { error: unknown }) {
-  if (!error) return null;
+  // They were asked, and chose not to go on.
+  const asked = ["views_read", "similar_records", "records_to_settle"] as const;
+  if (!error || asked.some((reason) => isRefused(error, reason))) return null;
+  const rules = refusedBy(error);
+  // Another refusal starts again: nothing of the previous one is kept.
+  if (rules) return <Refused key={keyOf(error)} error={error as ApiError} {...rules} />;
   return (
     <p role="alert" className="banner alert">
       {messageOf(error)}
@@ -469,21 +558,67 @@ interface LeavingTexts {
   leave?: string;
 }
 
+/** What the page is saved with. `null` when it cannot be from there. */
+type ToSave = RefObject<HTMLFormElement | null> | (() => void) | null;
+
 /**
- * Asks before leaving a page whose changes would be lost. The page shows what
- * `dialog` holds, and calls `release` once they are saved. It then goes
- * elsewhere with `leave`: someone who chose where to go meanwhile gets there.
+ * Asks before leaving a page whose changes would be lost, or saves them first.
+ * The page shows what `dialog` holds, and calls `release` once they are saved.
+ * It then goes elsewhere with `leave`: someone who chose where to go meanwhile
+ * gets there. What stays open once saved needs neither, as nothing is changed
+ * any more, or `kept` if it takes longer to show it.
  */
-export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
+/** The step of what is made in several ones, in the state of the address. */
+const stepOf = ({ state }: Location) =>
+  JSON.stringify((state as { step?: unknown } | null)?.step ?? null);
+
+/** What is typed and not saved yet, on the whole page. */
+const typed = new Set<object>();
+const listeners = new Set<() => void>();
+const listen = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** For what is outside of the page, and would take away what is being typed there. */
+export const useAnyUnsaved = () => useSyncExternalStore(listen, () => typed.size > 0);
+
+/**
+ * Once the browser is back on the first step of what was made. Listened to from the start: the
+ * listeners of the window are called in their order, and the router would show that step.
+ */
+let backOnFirst: (() => void) | null = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    backOnFirst?.();
+    backOnFirst = null;
+  });
+}
+
+export function useUnsavedChanges(changed: boolean, toSave: ToSave, texts: LeavingTexts = {}) {
   const released = useRef(false);
   const leaving = useRef(false);
+  /** Saved, and another address is already loading. */
+  const unloading = useRef(false);
+  /** Until the steps of what was made are left behind. */
+  const steppingBack = useRef<Promise<void> | null>(null);
   const navigate = useNavigate();
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (currentLocation.pathname === nextLocation.pathname) return false;
+  const { pathname } = useLocation();
+  const queryClient = useQueryClient();
+  const running = useIsMutating();
+  const blocker = useBlocker(({ currentLocation, nextLocation, historyAction }) => {
+    // The page stays where it is.
+    if (steppingBack.current && historyAction === "POP") return false;
+    const samePage = currentLocation.pathname === nextLocation.pathname;
+    if (samePage && stepOf(currentLocation) === stepOf(nextLocation)) return false;
     if (changed && !released.current) return true;
     leaving.current = true;
     return false;
   });
+  /** Where to go once it is saved. Going elsewhere meanwhile asks again. */
+  const [next, setNext] = useState<Location | null>(null);
+  const asked = useRef<(() => void) | null>(null);
+  const saving = blocker.state === "blocked" && blocker.location === next;
   useEffect(() => {
     if (!changed) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -492,16 +627,63 @@ export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [changed]);
+  useEffect(() => {
+    const note = () => {
+      unloading.current = released.current;
+    };
+    window.addEventListener("beforeunload", note);
+    return () => window.removeEventListener("beforeunload", note);
+  }, []);
+  useEffect(() => {
+    if (!changed) return;
+    const one = {};
+    const tell = () => listeners.forEach((listener) => listener());
+    typed.add(one);
+    tell();
+    return () => {
+      typed.delete(one);
+      tell();
+    };
+  }, [changed]);
   const proceed = () => {
     if (blocker.state !== "blocked") return;
     leaving.current = true;
     blocker.proceed();
   };
-  const dialog = blocker.state === "blocked" && (
+  useEffect(() => {
+    if (!saving) return;
+    if (!changed) {
+      leaving.current = true;
+      blocker.proceed();
+      return;
+    }
+    // Not before the dialog is closed: nothing else can be reached until then.
+    asked.current?.();
+    asked.current = null;
+    // Refused, or something is to be answered first: the page tells what.
+    if (queryClient.isMutating() === 0) blocker.reset();
+  }, [saving, changed, running, blocker, queryClient]);
+  const saveAndLeave = () => {
+    if (blocker.state !== "blocked") return;
+    asked.current = () => {
+      if (typeof toSave === "function") toSave();
+      else toSave?.current?.requestSubmit();
+    };
+    setNext(blocker.location);
+  };
+  // Another step of the same thing: it cannot be saved, then go on being made.
+  const saves =
+    toSave && blocker.state === "blocked" && blocker.location.pathname !== pathname;
+  const dialog = blocker.state === "blocked" && !saving && (
     <Dialog title={t.common.leaving} onClose={blocker.reset}>
       <p>{texts.loses ?? t.common.leavingLoses}</p>
       <div className="row">
-        <Button primary onClick={blocker.reset}>
+        {saves && (
+          <Button primary writes onClick={saveAndLeave}>
+            {t.common.saveAndLeave}
+          </Button>
+        )}
+        <Button primary={!saves} onClick={blocker.reset}>
           {texts.stay ?? t.common.keepTyping}
         </Button>
         <Button onClick={proceed}>{texts.leave ?? t.common.leave}</Button>
@@ -510,13 +692,40 @@ export function useUnsavedChanges(changed: boolean, texts: LeavingTexts = {}) {
   );
   return {
     dialog,
-    release: () => {
+    /**
+     * `steps`: how many of them are left behind, for what is made in several ones. Going back
+     * never leads to them again. It is done at once, before anything shows what was made:
+     * afterwards, it would cancel the address that someone opens then.
+     */
+    release: (steps = 0) => {
       released.current = true;
       // Asked to leave before the answer came: nothing is lost any more.
       proceed();
+      if (steps === 0 || leaving.current || unloading.current) return;
+      const here = window.location.pathname + window.location.search;
+      const { key, usr } = window.history.state as { key?: string; usr?: unknown };
+      steppingBack.current = new Promise((done) => {
+        // The page stays as it is, in the place of that step.
+        backOnFirst = () => {
+          window.history.replaceState({ ...window.history.state, key, usr }, "", here);
+          // Once the router knows it too.
+          setTimeout(() => {
+            steppingBack.current = null;
+            done();
+          });
+        };
+        void navigate(-steps);
+      });
     },
-    leave: (to: string, options?: NavigateOptions) => {
-      if (!leaving.current) void navigate(to, options);
+    kept: () => {
+      if (saving) proceed();
+    },
+    leave: (to: string, options: NavigateOptions = {}) => {
+      const go = () => {
+        if (!leaving.current) void navigate(to, options);
+      };
+      if (steppingBack.current) void steppingBack.current.then(go);
+      else go();
     },
   };
 }
@@ -530,8 +739,9 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
   );
 }
 
-export function usePageTitle(title: string) {
+/** `null`: what is around has one. */
+export function usePageTitle(title: string | null) {
   useEffect(() => {
-    document.title = `${title} · CRM`;
+    if (title !== null) document.title = `${title} · CRM`;
   }, [title]);
 }

@@ -13,11 +13,13 @@ const common: Texts["common"] = {
   member: "Member",
 
   save: "Save",
+  isSaved: "Saved",
   cancel: "Cancel",
   close: "Close",
   edit: "Edit",
   change: "Change",
   delete: "Delete",
+  actions: "Actions",
   remove: "Remove",
   add: "Add",
   archive: "Archive",
@@ -27,6 +29,7 @@ const common: Texts["common"] = {
   editThis: (name) => `Edit ${name}`,
   removeThis: (name) => `Remove ${name}`,
   editing: (name) => `Edit “${name}”`,
+  deleteNamed: (name) => `Delete “${name}”`,
   deleting: (name) => `Delete “${name}”?`,
   noWayBack: "This cannot be undone.",
 
@@ -43,6 +46,7 @@ const common: Texts["common"] = {
 
   leaving: "Leave without saving?",
   leavingLoses: "Your changes will be lost.",
+  saveAndLeave: "Save and leave",
   keepTyping: "Keep editing",
   leave: "Leave without saving",
 

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::{BATCH, CLOSE, lines, open};
+use crate::batches::{BATCH, CLOSE, hold, lines, open};
 use crate::common::{Client, db, inside};
 use crate::copies::count;
 use crate::modules::{MODULES, change, files, module, refusal, why};
@@ -12,7 +12,7 @@ use crate::objects::{DEALS, add as add_object, close, field, id, object, ready, 
 use crate::updates::update_of;
 
 const LINES: &str = "m_sales.deal__lines";
-const CONTRACTS: &str = "m_sales.base__accounts__contracts";
+pub const CONTRACTS: &str = "m_sales.base__accounts__contracts";
 
 fn table(object: &str, key: &str, name: &str) -> Value {
     json!({ "object": object, "key": key, "labels": { "fr": name } })
@@ -23,7 +23,7 @@ fn tables(module: &str) -> String {
 }
 
 /// « Lignes » of an opportunity, and « Contrats » of an account.
-async fn both(recette: &Client) -> (String, String) {
+pub async fn both(recette: &Client) -> (String, String) {
     let needs = change("Ventes", &["base"]);
     recette.ok("PUT", &format!("{MODULES}/sales"), needs).await;
     let path = tables("sales");
@@ -71,6 +71,68 @@ async fn history(client: &Client, record: &str) -> Vec<Value> {
     events.as_array().unwrap().clone()
 }
 
+/// What is asked at this address: the key of the action, then of each parameter.
+async fn asked(client: &Client, path: &str) -> (String, Vec<String>, Value) {
+    let form = client.ok("GET", path, Value::Null).await;
+    let text = |value: &Value| value["key"].as_str().unwrap().to_owned();
+    let parameters = form["parameters"].as_array().unwrap();
+    let keys = parameters.iter().map(text).collect();
+    (text(&form["action"]), keys, form["parameters"].clone())
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_server_tells_what_objects_tables_and_lists_ask(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, _, recette) = ready(&db).await;
+    let of_lines = "/schemas/tables/m_sales.deal/new-linked-table/form";
+    let of_contracts = "/schemas/tables/accounts/new-linked-table/form";
+    let (_, _, parameters) = asked(&recette, of_contracts).await;
+    let module = parameters.as_array().unwrap().last().unwrap().clone();
+    assert_eq!(module["key"], "module");
+    // No module needs that of the accounts yet.
+    assert_eq!(module["choices"], json!([]));
+
+    both(&recette).await;
+    let (action, _, parameters) = asked(&recette, of_contracts).await;
+    assert_eq!(action, "add_linked_table");
+    let module = parameters.as_array().unwrap().last().unwrap().clone();
+    assert_eq!(module["choices"][0]["value"], "sales");
+    // It can only be in the module of its object.
+    let (_, keys, _) = asked(&recette, of_lines).await;
+    assert_eq!(keys, ["labels.fr", "labels.en", "key"]);
+
+    let new = format!("{MODULES}/sales/new-object/form");
+    let (action, keys, _) = asked(&recette, &new).await;
+    assert_eq!(action, "add_table");
+    // The name in English only makes the key: the company does not speak it.
+    assert_eq!(keys, ["labels.fr", "plurals.fr", "labels.en", "key"]);
+    for path in ["objects/deal", "linked_tables/accounts/contracts"] {
+        let path = format!("{MODULES}/sales/{path}/form");
+        assert_eq!(asked(&recette, &path).await.0, "update");
+    }
+
+    let (action, keys, _) = asked(&recette, "/schemas/new-list/form").await;
+    assert_eq!(action, "add_list");
+    assert_eq!(keys, ["labels.fr", "labels.en", "key", "tree"]);
+    let levels =
+        json!({ "list": { "key": "levels", "labels": { "fr": "Niveaux" }, "tree": false } });
+    recette.ok("POST", "/schemas/lists", levels).await;
+    let (action, keys, _) = asked(&recette, "/schemas/lists/levels/form").await;
+    assert_eq!(action, "update");
+    assert_eq!(keys, ["labels.fr", "key"]);
+
+    for path in [
+        // The CRM supplies it: its name stays.
+        "/schemas/lists/accounts.industries/form".to_owned(),
+        format!("{MODULES}/ghost/new-object/form"),
+        format!("{MODULES}/sales/objects/ghost/form"),
+        format!("{MODULES}/sales/linked_tables/accounts/ghost/form"),
+        "/schemas/tables/ghost/new-linked-table/form".to_owned(),
+    ] {
+        assert_eq!(recette.send("GET", &path, Value::Null).await.0, 404);
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
     let db = db(&pool).await;
@@ -101,7 +163,9 @@ async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
     assert_eq!(
         all[1],
         json!({ "module": "sales", "object": "accounts", "key": "contracts",
-                "labels": { "fr": "Contrats" }, "table": CONTRACTS })
+                "labels": { "fr": "Contrats" }, "table": CONTRACTS,
+                "kind": "lines", "guard": null, "host": null,
+                "own_rights": false, "can_read": true, "can_write": true })
     );
 
     for (object, key, name, status, field, reason) in [
@@ -250,6 +314,7 @@ async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
         assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
     }
     close(&recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in [
         ("POST", &path, table("accounts", "notes", "Notes")),
         ("PUT", &one, renamed),
@@ -492,6 +557,16 @@ async fn it_goes_to_production_and_back(pool: PgPool) {
     assert_eq!(all.as_array().unwrap().len(), 2);
 }
 
+/// The lines of a record of a module, as the record tells them: it also has what only some of
+/// them have.
+fn as_rows(lines: &Value) -> Value {
+    let mut rows = lines.clone();
+    for row in rows.as_array_mut().unwrap() {
+        row["specializations"] = json!([]);
+    }
+    rows
+}
+
 #[sqlx::test(migrations = false)]
 async fn a_module_brings_records_with_their_lines(pool: PgPool) {
     let db = db(&pool).await;
@@ -532,11 +607,12 @@ async fn a_module_brings_records_with_their_lines(pool: PgPool) {
     // There at once, with the same lines.
     let of = |one: &Value| format!("/linked/{LINES}/{}", one["record_id"].as_str().unwrap());
     let there = recette.ok("GET", &of(&pack), Value::Null).await;
-    assert_eq!(there, pack["linked"]["lines"]);
+    let lines = as_rows(&pack["linked"]["lines"]);
+    assert_eq!(there, lines);
     close(&recette).await;
     put(claire, &copy, 2).await;
     let there = claire.ok("GET", &of(&pack), Value::Null).await;
-    assert_eq!(there, pack["linked"]["lines"]);
+    assert_eq!(there, lines);
 
     // One of them changes a line, and keeps it.
     let mine = format!("{}/{}", of(&kit), id(&kit["linked"]["lines"][0]));
@@ -576,7 +652,7 @@ async fn a_module_brings_records_with_their_lines(pool: PgPool) {
     assert_eq!(delivery["kept"][0]["name"], "Kit", "{shown}");
     put(claire, &copy, 3).await;
     let there = claire.ok("GET", &of(&pack), Value::Null).await;
-    assert_eq!(&there, lines);
+    assert_eq!(there, as_rows(lines));
     let there = claire.ok("GET", &of(&kit), Value::Null).await;
     assert_eq!(there.as_array().unwrap().len(), 1);
     assert_eq!(there[0]["extended"]["quantity"], 3);

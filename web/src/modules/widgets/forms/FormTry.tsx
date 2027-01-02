@@ -10,7 +10,7 @@ import { useTenant } from "../../../core/tenant.ts";
 import { t } from "../../../i18n/index.ts";
 import { messageOf, textOf } from "../../../i18n/messages.ts";
 import { named } from "../../../i18n/names.ts";
-import { fullName, serviceAddress } from "../../services/queries.ts";
+import { fullName, serviceAddress, useServiceList } from "../../services/queries.ts";
 import { choicesFor } from "./draft.ts";
 import { type Asked, FormFrame } from "./FormFrame.tsx";
 import { readPosition } from "./position.ts";
@@ -42,7 +42,8 @@ const said = (right: FormRight) => {
 export function FormTry(props: Props) {
   const { name, places, objects, object, plugged, onObject, onPlug, rights, services, shown, why } =
     props;
-  const { api } = useTenant();
+  const { perform } = useTenant();
+  const list = useServiceList();
   const [told, setTold] = useState<{ text: string; refused: boolean } | null>(null);
   const data = shown?.data.type === "rows" ? shown.data : null;
 
@@ -55,7 +56,12 @@ export function FormTry(props: Props) {
       }
       try {
         const address = `${serviceAddress(service.id)}/try`;
-        const { failure, example, results } = await api<ServiceTrial>("POST", address, asked.inputs);
+        // As whoever fills in this form would call it.
+        const { trouble, unread, example, results } = await perform<ServiceTrial>(list.data!.try_out, "POST", address, {
+          inputs: asked.inputs,
+          call: true,
+        });
+        const failure = (trouble ?? unread)?.failure;
         const text = failure && textOf(failure);
         setTold(
           text

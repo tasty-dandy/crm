@@ -1,23 +1,36 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { type ReactNode, useContext, useId, useState } from "react";
+import { Fragment, type ReactNode, useContext, useId, useState } from "react";
 import { Link, NavLink, useParams, useSearchParams } from "react-router";
 import type { Author } from "../api/types/Author.ts";
 import type { EventObject } from "../api/types/EventObject.ts";
 import type { Handling } from "../api/types/Handling.ts";
+import type { IncomingSource } from "../api/types/IncomingSource.ts";
+import type { IncomingTold } from "../api/types/IncomingTold.ts";
 import type { JournalDetail } from "../api/types/JournalDetail.ts";
 import type { JournalEvent } from "../api/types/JournalEvent.ts";
+import type { PersonalTold } from "../api/types/PersonalTold.ts";
+import type { RetentionTold } from "../api/types/RetentionTold.ts";
+import type { JsonValue } from "../api/types/serde_json/JsonValue.ts";
+import type { SentEvent } from "../api/types/SentEvent.ts";
 import { ApiError } from "../api/error.ts";
 import { t } from "../i18n/index.ts";
-import { ownName, titleText } from "../i18n/names.ts";
+import { named, ownName, titleText } from "../i18n/names.ts";
 import { actorName, authorOf, originOf } from "../modules/records/changes.ts";
+import { useApplicationEvents } from "../modules/events/queries.ts";
+import { servicePage } from "../modules/webhooks/queries.ts";
 import { useSchemas } from "../modules/schemas/queries.ts";
 import { valueText } from "../modules/schemas/values.ts";
 import { BackLink, Button, LoadFailure, Loading, usePageTitle } from "../ui/controls.tsx";
-import { moment, timeOf, wholeDayOf } from "../ui/format.ts";
+import { dayOf, moment, timeOf, wholeDayOf } from "../ui/format.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { capital } from "../i18n/words.ts";
 import { IconTile } from "../ui/tiles.tsx";
+import { BLOCKAGES, useBlockageSummary } from "./blockages.ts";
+import { whenOf } from "./outcomes.ts";
+import { IncomingProblem, IncomingWarnings } from "./IncomingProblem.tsx";
 import { eventName, lookOf, nameOr, told } from "./events.ts";
 import { Modules, useTellingModules } from "./module.ts";
+import { SentValues } from "./SentValues.tsx";
 import { useTenant } from "./tenant.ts";
 
 const PAGE = 50;
@@ -26,6 +39,20 @@ const USUAL = "7";
 const ALWAYS = "tout";
 /** Name of each filter in the address, and on the server. */
 const FILTERS = { objet: "object", evenement: "event", auteur: "actor" } as const;
+/** What other programs send. */
+export const INCOMING = "incoming";
+/** The same, for these only. */
+const INCOMING_FILTERS = {
+  expediteur: "sender",
+  contrat: "contract",
+  version: "version",
+  methode: "method",
+  avertissement: "warned",
+} as const;
+/** The same for what is about people: its values in the address, and on the server. */
+const PERSONAL = "rgpd";
+const PERSONAL_FILTERS = { tous: "personal", "a-traiter": "waiting", bientot: "expiring" } as const;
+const EXPIRING = `reglages/evenements?${new URLSearchParams({ objet: INCOMING, [PERSONAL]: "bientot", periode: ALWAYS })}`;
 
 export function useEventCatalogue() {
   const { tenant, api } = useTenant();
@@ -41,6 +68,7 @@ export function useEventCatalogue() {
 export function EventViews({ children }: { children: ReactNode }) {
   usePageTitle(t.journal.title);
   const { tenant, path } = useTenant();
+  const blocked = useBlockageSummary().data;
   // The settings around already say whom they are for.
   if (!tenant.is_admin) return null;
   return (
@@ -49,10 +77,24 @@ export function EventViews({ children }: { children: ReactNode }) {
         <NavLink className="chip" to={path("reglages/evenements")} end>
           {t.journal.journal}
         </NavLink>
+        <NavLink className="chip" to={path(BLOCKAGES)}>
+          {t.blockages.tab(blocked?.count ?? 0)}
+        </NavLink>
         <NavLink className="chip" to={path("reglages/evenements/possibles")}>
           {t.journal.possible}
         </NavLink>
+        <NavLink className="chip" to={path("reglages/evenements/a-venir")}>
+          {t.coming.tab}
+        </NavLink>
       </nav>
+      {blocked && blocked.expiring_at && (
+        <p className="banner warm">
+          <span>
+            {t.journal.retention.warning(blocked.expiring, dayOf(blocked.expiring_at))}{" "}
+            <Link to={path(EXPIRING)}>{t.journal.retention.see}</Link>
+          </span>
+        </p>
+      )}
       {children}
     </>
   );
@@ -78,10 +120,15 @@ function Events() {
   const asked = params.get("periode") ?? USUAL;
   const period = asked === ALWAYS || PERIODS.includes(asked) ? asked : USUAL;
   const query = new URLSearchParams({ limit: String(PAGE) });
-  for (const [name, server] of Object.entries(FILTERS)) {
+  const ofMessages = Object.entries(INCOMING_FILTERS);
+  const personal = PERSONAL_FILTERS[params.get(PERSONAL) as keyof typeof PERSONAL_FILTERS];
+  const messages =
+    params.get("objet") === INCOMING || personal !== undefined || ofMessages.some(([name]) => params.has(name));
+  for (const [name, server] of [...Object.entries(FILTERS), ...ofMessages]) {
     const value = params.get(name);
     if (value) query.set(server, value);
   }
+  if (personal) query.set(personal, "true");
   if (period !== ALWAYS) query.set("days", period);
   const events = useInfiniteQuery({
     queryKey: [tenant.id, "events", query.toString()],
@@ -91,8 +138,25 @@ function Events() {
       return api<JournalEvent[]>("GET", `/events?${page}`);
     },
     initialPageParam: null as string | null,
+    // What they are about is known a moment after they are received.
+    refetchInterval: ({ state }) =>
+      state.data?.pages.flat().some(isMoving) ? 2000 : false,
     getNextPageParam: (page) => (page.length === PAGE ? page.at(-1)!.id : null),
   });
+
+  const sources =
+    useQuery({
+      queryKey: [tenant.id, "events", "incoming"],
+      queryFn: () => api<IncomingSource[]>("GET", "/events/incoming"),
+      enabled: messages,
+    }).data ?? [];
+  const known = (values: (string | null)[]) =>
+    [...new Set(values)]
+      .filter((value) => value !== null)
+      .toSorted((a, b) => a.localeCompare(b))
+      .map((value): [string, string] => [value, value]);
+
+  const own = useApplicationEvents().data?.own ?? [];
 
   const object = params.get("objet") ?? "";
   const shown = object ? catalogue.filter(({ name }) => name === object) : catalogue;
@@ -101,8 +165,12 @@ function Events() {
       if (value) current.set(name, value);
       else current.delete(name);
       const event = current.get("evenement");
-      if (name === "objet" && value && event && !event.startsWith(`${value}.`)) {
+      if (name === "objet" && value && event && !event.startsWith("event.") && !event.startsWith(`${value}.`)) {
         current.delete("evenement");
+      }
+      if (name === "objet" && value !== INCOMING) {
+        for (const [filter] of ofMessages) current.delete(filter);
+        current.delete(PERSONAL);
       }
       return current;
     });
@@ -130,18 +198,25 @@ function Events() {
           "objet",
           t.journal.object,
           t.journal.anyObject,
-          catalogue.map(({ name, names }) => [name, ownName(names)]),
+          [
+            ...catalogue.map(({ name, names }): [string, string] => [name, ownName(names)]),
+            [INCOMING, t.journal.incoming],
+          ],
         )}
         {select(
           "evenement",
           t.journal.event,
           t.journal.anyEvent,
-          shown.flatMap((of) =>
-            of.events.map(({ name, names }): [string, string] => [
-              name,
-              object ? ownName(names) : `${ownName(of.names)}${t.common.colon}${ownName(names)}`,
-            ]),
-          ),
+          [
+            // They can be about any record.
+            ...own.map(({ key, labels }): [string, string] => [`event.${key}`, named(labels)]),
+            ...shown.flatMap((of) =>
+              of.events.map(({ name, names }): [string, string] => [
+                name,
+                object ? ownName(names) : `${ownName(of.names)}${t.common.colon}${ownName(names)}`,
+              ]),
+            ),
+          ],
         )}
         {select(
           "auteur",
@@ -161,6 +236,40 @@ function Events() {
           ))}
           <option value={ALWAYS}>{t.journal.always}</option>
         </select>
+        {messages && (
+          <>
+            {select(
+              "expediteur",
+              t.journal.sender,
+              t.journal.anySender,
+              known(sources.map(({ sender }) => sender)),
+            )}
+            {select(
+              "contrat",
+              t.journal.contract,
+              t.journal.anyContract,
+              known(sources.map(({ contract_id }) => contract_id)),
+            )}
+            {select(
+              "version",
+              t.journal.version,
+              t.journal.anyVersion,
+              known(sources.map(({ contract_version }) => contract_version)),
+            )}
+            {select(
+              "methode",
+              t.journal.method,
+              t.journal.anyMethod,
+              known(sources.map(({ method }) => method)),
+            )}
+            {select("avertissement", t.journal.warned, t.journal.anyWarned, [["true", t.journal.onlyWarned]])}
+            {select(PERSONAL, t.journal.retention.filter, t.journal.retention.any, [
+              ["tous", t.journal.retention.all],
+              ["a-traiter", t.journal.retention.waiting],
+              ["bientot", t.journal.retention.expiring],
+            ])}
+          </>
+        )}
       </search>
       {!all ? (
         events.error ? (
@@ -210,6 +319,86 @@ function State({ of }: { of: Handling | null }) {
   return <span className={`chip ${of === "failed" ? "stop" : "prospect"}`}>{t.journal[of]}</span>;
 }
 
+/** What it is about, or what is done with it, is known in a moment. One that waits for another stays so. */
+const isMoving = ({ incoming, waits_for }: JournalEvent) =>
+  Boolean(incoming && (incoming.identifying || (incoming.processing && !waits_for)));
+
+/** « sera anonymisé le 12 mars », or what was done, and when. */
+function fateOf({ due_at, action, done, done_at }: RetentionTold): string {
+  const texts = t.journal.retention;
+  return done && done_at ? texts.done[done](dayOf(done_at)) : texts.will[action](dayOf(due_at));
+}
+
+/** What is about people in a message, and what becomes of it. */
+function PersonalData({ retention, personal }: { retention: RetentionTold; personal: PersonalTold }) {
+  const texts = t.journal.retention;
+  const { marked, undescribed, whole } = personal;
+  const names = (title: string, all: string[]) =>
+    all.length > 0 && (
+      <li>
+        {title}
+        {t.common.colon}
+        {all.map((name, index) => (
+          <Fragment key={name}>
+            {index > 0 && ", "}
+            <code>{name}</code>
+          </Fragment>
+        ))}
+      </li>
+    );
+  return (
+    <section>
+      <h3>{texts.title}</h3>
+      <ul>
+        <li>
+          <strong>{capital(fateOf(retention))}</strong>
+        </li>
+        {names(texts.marked, marked)}
+        {names(texts.undescribed, undescribed)}
+        {whole && <li>{texts.whole}</li>}
+        {!retention.done && !whole && marked.length + undescribed.length === 0 && <li>{texts.nothing}</li>}
+        {retention.done && <li>{texts.untouched}</li>}
+      </ul>
+      {retention.soon && <p className="banner warm">{texts.soon}</p>}
+    </section>
+  );
+}
+
+/** What kind of data it is, and whether it can be used. */
+function MessageTags({ event: { incoming: told, waits_for: blocking } }: { event: JournalEvent }) {
+  if (!told) return null;
+  return (
+    <>
+      <span className="chip module">{t.journal.incoming}</span>{" "}
+      {told.abandoned ? (
+        <span className="chip inactive">{t.blockages.states.abandoned}</span>
+      ) : (
+        told.error && !told.processing && <span className="chip stop">{t.journal.inError}</span>
+      )}
+      {told.identifying && <span className="chip inactive">{t.journal.identifying}</span>}
+      {blocking ? (
+        <span className="chip prospect">{t.blockages.waitsFor(whenOf([])(blocking.received_at))}</span>
+      ) : (
+        told.processing && !told.identifying && <span className="chip inactive">{t.journal.processing}</span>
+      )}
+      {told.processed && <span className="chip customer">{t.journal.processed}</span>}
+      {told.warned && !told.processing && (
+        <>
+          {" "}
+          <span className="chip prospect">{t.journal.warned}</span>
+        </>
+      )}
+      {told.retention && (
+        <>
+          {" "}
+          <span className="chip to-change">{t.webhooks.personal}</span>{" "}
+          <span className="muted">{fateOf(told.retention)}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 function EventRow({ event }: { event: JournalEvent }) {
   const [open, setOpen] = useState(false);
   const { path } = useTenant();
@@ -225,9 +414,10 @@ function EventRow({ event }: { event: JournalEvent }) {
         <div className="lines">
           <span>
             <strong>{name}</strong> {event.handling && <State of={event.handling} />}
+            <MessageTags event={event} />
           </span>
           {event.title &&
-            (look.path ? (
+            (look.path && event.object_id ? (
               <Link to={path(look.path(event.object_id))}>{titleText(event.title)}</Link>
             ) : (
               <span>{titleText(event.title)}</span>
@@ -270,6 +460,8 @@ function useDetail(id: string) {
   return useQuery({
     queryKey: [tenant.id, "events", "one", id],
     queryFn: () => api<JournalDetail>("GET", `/events/${encodeURIComponent(id)}`),
+    // What it is about is known a moment after it is received.
+    refetchInterval: ({ state }) => (state.data && isMoving(state.data) ? 2000 : false),
   });
 }
 
@@ -296,8 +488,11 @@ function Entry({ id }: { id: string }) {
         <IconTile icon={look.icon} color={look.color} size="medium" />
         <div className="lines">
           <h2>{eventName(event)}</h2>
+          <span>
+            <MessageTags event={event} />
+          </span>
           {event.title &&
-            (look.path ? (
+            (look.path && event.object_id ? (
               <Link to={path(look.path(event.object_id))}>{titleText(event.title)}</Link>
             ) : (
               <span>{titleText(event.title)}</span>
@@ -313,16 +508,135 @@ function Entry({ id }: { id: string }) {
   );
 }
 
-function Related({ event, state }: { event: JournalEvent; state?: boolean }) {
+function Related({
+  event,
+  state,
+  said = (event) => event,
+}: {
+  event: JournalEvent;
+  state?: boolean;
+  /** What the link says of it. */
+  said?: (event: string) => string;
+}) {
   const { path } = useTenant();
   return (
     <li className="row">
       {state && <State of={event.handling} />}
       <Link to={path(`reglages/evenements/${event.id}`)}>
-        {eventName(event)}
-        {event.title && `, ${titleText(event.title)}`}
+        {said(eventName(event) + (event.title ? `, ${titleText(event.title)}` : ""))}
       </Link>
     </li>
+  );
+}
+
+/** What an event that the company made held, and where it is from. */
+function Sent({ sent }: { sent: SentEvent }) {
+  return (
+    <section>
+      <h3>{t.events.sentWith}</h3>
+      <SentValues sent={sent}>
+        <tr>
+          <th scope="row">{t.events.from}</th>
+          <td>{t.events.module(named(sent.module.labels))}</td>
+        </tr>
+        <tr>
+          <th scope="row">{t.events.sentBy}</th>
+          <td>{t.events.module(named(sent.sent_by.labels))}</td>
+        </tr>
+      </SentValues>
+    </section>
+  );
+}
+
+/** What another program sent, and why nothing can be done with it, if so. */
+function Message({
+  told,
+  content,
+  event,
+}: {
+  told: IncomingTold;
+  content: JsonValue;
+  event: JournalDetail;
+}) {
+  const { path } = useTenant();
+  const { error } = told;
+  const field = (name: string) => {
+    const value = typeof content === "object" && !Array.isArray(content) ? content?.[name] : null;
+    return typeof value === "string" ? value : null;
+  };
+  const identifier = field("_external_id");
+  const full = field("_external_id_full");
+  return (
+    <>
+      {event.warnings && (
+        <section>
+          <h3>{t.journal.warnings}</h3>
+          <ul>
+            <IncomingWarnings warnings={event.warnings} />
+          </ul>
+        </section>
+      )}
+      {error && (
+        <section>
+          <h3>{t.journal.why}</h3>
+          <ul>
+            <IncomingProblem error={error} stuckOn={event.stuck_on} />
+            {error.reason === "step" && <li>{t.journal.nothingKept}</li>}
+            {told.abandoned && <li>{t.blockages.abandonedHelp}</li>}
+          </ul>
+        </section>
+      )}
+      {(event.waits_for || (error && !told.abandoned)) && (
+        <p>
+          <Link to={path(`${BLOCKAGES}/${event.id}`)}>{t.blockages.see}</Link>
+        </p>
+      )}
+      {told.retention && event.personal && (
+        <PersonalData retention={told.retention} personal={event.personal} />
+      )}
+      {told.contract_version && (
+        <section>
+          <h3>{t.journal.contractVersion}</h3>
+          <p>
+            <strong>{told.contract_version}</strong>
+            {told.version_from && ` · ${t.journal.versionFrom[told.version_from]}`}
+          </p>
+        </section>
+      )}
+      {(identifier || full) && (
+        <section>
+          <h3>{t.journal.identifier}</h3>
+          <ul>
+            {identifier && (
+              <li>
+                <code className="event-identifier">{identifier}</code>{" "}
+                {told.identifier_personal && (
+                  <span className="chip to-change">{t.webhooks.personal}</span>
+                )}
+              </li>
+            )}
+            {full && (
+              <li>
+                {t.journal.identifiedFull}
+                {t.common.colon}
+                <code className="event-identifier">{full}</code>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+      <section>
+        <h3>{t.journal.message}</h3>
+        {content === null ? (
+          <p className="muted">{t.journal.erased}</p>
+        ) : (
+          <pre className="event-content">{JSON.stringify(content, null, 2)}</pre>
+        )}
+        <p>
+          <Link to={path(servicePage(told.service_id))}>{t.journal.service}</Link>
+        </p>
+      </section>
+    </>
   );
 }
 
@@ -366,6 +680,21 @@ function Details({ id }: { id: string }) {
           </ul>
         </section>
       )}
+      {event.object_id && (
+        <section>
+          <h3>{t.journal.previous}</h3>
+          {event.previous ? (
+            <ul>
+              <Related event={event.previous} said={t.journal.seePrevious} />
+            </ul>
+          ) : (
+            <p className="muted">{t.journal.firstOne}</p>
+          )}
+        </section>
+      )}
+      {event.incoming && <Message told={event.incoming} content={event.received} event={event} />}
+      {event.sent && <Sent sent={event.sent} />}
+      {((!event.sent && !event.incoming) || changes.length > 0) && (
       <section>
         <h3>{t.journal.changed}</h3>
         {changes.length === 0 ? (
@@ -395,6 +724,7 @@ function Details({ id }: { id: string }) {
           </div>
         )}
       </section>
+      )}
       <section>
         <h3>{t.journal.ledTo}</h3>
         {event.led_to.length + event.reactions.length === 0 ? (

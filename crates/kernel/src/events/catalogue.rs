@@ -50,6 +50,15 @@ impl EventType {
     pub const fn name(&self) -> &'static str {
         self.name
     }
+
+    pub const fn names(&self) -> Names {
+        self.names
+    }
+
+    /// Types of the other objects given with it.
+    pub const fn related(&self) -> &'static [&'static str] {
+        self.related
+    }
 }
 
 /// Declares the events of a type of object: a constant for each, and the list
@@ -115,6 +124,14 @@ pub mod names {
         es: "Restauración",
         de: "Wiederherstellung",
         it: "Ripristino",
+    };
+    /// Of a record with another one: both tell it.
+    pub const MERGED: Names = Names {
+        fr: "Fusion",
+        en: "Merge",
+        es: "Fusión",
+        de: "Zusammenführung",
+        it: "Unione",
     };
     /// Of what is no longer offered, and stays where it is chosen.
     pub const WITHDRAWN: Names = Names {

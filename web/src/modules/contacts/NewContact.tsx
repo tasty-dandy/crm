@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
+import type { ContactDetail } from "../../api/types/ContactDetail.ts";
+import type { ContactInput } from "../../api/types/ContactInput.ts";
 import type { ExtendedContact } from "../../api/types/ExtendedContact.ts";
 import type { NewContact as Body } from "../../api/types/NewContact.ts";
+import type { ReachInput } from "../../api/types/ReachInput.ts";
 import type { ListValueDetail } from "../../api/types/ListValueDetail.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -20,12 +23,21 @@ import {
 import { IconTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { useAccount } from "../accounts/queries.ts";
+import { ArchivedTwins, askedOf, CopiedNote, type Copied } from "../records/ArchivedTwins.tsx";
 import { fieldsOf, readOf } from "../records/kind.ts";
-import { RecordLockNote, useRecordLock } from "../records/lock.tsx";
+import { type New, WithNew } from "../records/actions.tsx";
+import { RecordLockNote } from "../records/lock.tsx";
 import { useOwnerOptions } from "../records/owner.tsx";
 import type { Choice } from "../records/Picker.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { Refusal, useFocusOnRefusal } from "../records/Refusal.tsx";
+import {
+  RowSpecializationParts,
+  SpecializationParts,
+  useNewSpecializations,
+  useRowSpecializations,
+  useSent,
+} from "../records/specializations.tsx";
 import { useIndustryNames } from "../accounts/industries.ts";
 import { useAvailable } from "../presets/queries.ts";
 import { presetsFor, useStart } from "../presets/useStart.tsx";
@@ -33,14 +45,18 @@ import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { activeOnly, valuesOf } from "../schemas/values.ts";
 import { typeOptions, useTypes } from "../schemas/typeLists.ts";
+import { AddingNote } from "../workflows/AddingNote.tsx";
+import { useAdding } from "../workflows/adding.ts";
 import {
   type Channel,
   CHANNELS,
+  completedRows,
   EMAILS,
+  filledRows,
   isTyped,
   newRow,
   PHONES,
-  reachesOf,
+  reachOf,
   type RowKind,
 } from "./channels.ts";
 import { ReachInputs } from "./ReachInputs.tsx";
@@ -85,13 +101,18 @@ function Page({ account }: { account: Choice | null }) {
         <h1>{t.contacts.list.create}</h1>
       </div>
       {schemas.data && emails.data && phones.data && !presets.isPending ? (
-        <Form
-          schemas={schemas.data}
-          types={{ emails: emails.data, phones: phones.data }}
-          presets={presets.data ?? []}
-          from={account}
-          back={back}
-        />
+        <WithNew kind={CONTACTS}>
+          {(made) => (
+            <Form
+              schemas={schemas.data}
+              types={{ emails: emails.data, phones: phones.data }}
+              presets={presets.data ?? []}
+              made={made}
+              from={account}
+              back={back}
+            />
+          )}
+        </WithNew>
       ) : error ? (
         <LoadFailure
           error={error}
@@ -110,24 +131,26 @@ function Form({
   schemas,
   types,
   presets,
+  made: { create: action, usual },
   from,
   back,
 }: {
   schemas: ExtendedSchema[];
   types: Types;
   presets: AvailablePreset[];
+  made: New;
   from: Choice | null;
   back: string;
 }) {
-  const { tenant, user, api, can, path } = useTenant();
+  const { tenant, user, api, perform, can, path } = useTenant();
   const start = useStart({
     target: CONTACTS.name,
     schemas,
     presets: presetsFor(presets, CONTACTS.name),
-    usual: { first_name: "", last_name: "" },
+    usual: { first_name: usual("first_name"), last_name: usual("last_name") },
   });
   const { draft, asked } = start;
-  const [owner, setOwner] = useState(user.id);
+  const [owner, setOwner] = useState(usual("assigned_user_id"));
   const owners = useOwnerOptions(CONTACTS, user.id);
   // Like the other fields, their rows start the same while someone types.
   const [rowKinds] = useState(() => {
@@ -151,21 +174,86 @@ function Form({
     usual: { job_title: "" },
     label: `${t.presets.one} · ${tableName(LINKS)}`,
   });
+  const input: ContactInput = {
+    first_name: draft.first_name || null,
+    last_name: draft.last_name,
+    assigned_user_id: owner || null,
+    extended: valuesOf(start.asked, start.extended, schemas),
+    specializations: {},
+  };
+  const specialized = useNewSpecializations({ kind: CONTACTS, schemas, record: input });
+  const linkInput = {
+    job_title: link.draft.job_title || null,
+    extended: valuesOf(link.asked, link.extended, schemas),
+  };
+  const ofLink = useRowSpecializations({
+    target: LINKS,
+    schemas,
+    record: { ...linkInput, account_id: account?.id, record: input },
+    isAsked: (_, field) => field.required,
+    at: "account.",
+  });
+  const given = useSent();
+  const sentRows = (channel: Channel) => {
+    const of = rowKinds[channel.name];
+    return Promise.all(
+      filledRows(reaches[channel.name]).map(async (row): Promise<ReachInput> => {
+        const reach = reachOf(row, of);
+        const typed = { ...reach, record: input };
+        return {
+          ...reach,
+          specializations: await given(channel.table, typed, row.specializations, schemas),
+        };
+      }),
+    );
+  };
+  const form = useRef<HTMLFormElement>(null);
   const unsaved = useUnsavedChanges(
     start.typed ||
+      specialized.typed ||
       link.typed ||
       CHANNELS.some(({ name }) => reaches[name].some((row) => isTyped(rowKinds[name], row))) ||
       account?.id !== from?.id,
+    form,
   );
+  const adding = useAdding(CONTACTS.one, action);
+  const [copied, setCopied] = useState<Copied | null>(null);
+  // Back where the contact was missing, or on to complete it.
+  const leave = ({ id }: { id: string }, missing = from !== null) =>
+    unsaved.leave(adding.back ?? (missing ? back : path(`contacts/${id}`)), { replace: true });
   const create = useRecordChange(
     CONTACTS,
-    (body: Body) => api<ExtendedContact>("POST", "/contacts", body),
-    // Back where the contact was missing, or on to complete it.
-    (contact) => unsaved.leave(from ? back : path(`contacts/${contact.id}`), { replace: true }),
+    (asked: string) =>
+      adding.create(async () => {
+        const contact = await specialized.sent(input);
+        const [emails, phones] = await Promise.all([sentRows(EMAILS), sentRows(PHONES)]);
+        const body: Body = {
+          contact,
+          emails,
+          phones,
+          account: account && { account_id: account.id, ...(await ofLink.sent(linkInput)) },
+        };
+        return perform<ExtendedContact>(action, "POST", `/contacts${asked}`, body);
+      }),
+    (contact) => leave(contact),
     unsaved.release,
   );
-  const form = useFocusOnRefusal(create.error);
-  const locked = useRecordLock(CONTACTS);
+  /** Its e-mails and its phones too: they are typed here. */
+  async function copy(copied: Copied) {
+    const { emails, phones } = await api<ContactDetail>("GET", `/contacts/${copied.twin.id}`);
+    start.complete({ fields: copied.copy.values, extended: copied.copy.extended });
+    specialized.complete(copied.copy);
+    const offered = ({ name }: Channel) => typeOptions(types[name]).map(({ value }) => value);
+    setReaches((now) => ({
+      emails: completedRows(rowKinds.emails, now.emails, emails, offered(EMAILS)),
+      phones: completedRows(rowKinds.phones, now.phones, phones, offered(PHONES)),
+    }));
+    const typed = CHANNELS.map(({ table }) => table as string);
+    const parts = copied.copy.parts.filter(({ target }) => !typed.includes(target));
+    setCopied({ ...copied, copy: { ...copied.copy, parts } });
+  }
+  useFocusOnRefusal(create.error, form);
+  const locked = action.off !== null;
   return (
     <form
       ref={form}
@@ -174,24 +262,12 @@ function Form({
       onSubmit={(event) => {
         event.preventDefault();
         if (create.isPending || locked) return;
-        create.mutate({
-          contact: {
-            first_name: draft.first_name || null,
-            last_name: draft.last_name,
-            assigned_user_id: owner || null,
-            extended: valuesOf(asked, start.extended, schemas),
-          },
-          emails: reachesOf(reaches.emails, rowKinds.emails),
-          phones: reachesOf(reaches.phones, rowKinds.phones),
-          account: account && {
-            account_id: account.id,
-            job_title: link.draft.job_title || null,
-            extended: valuesOf(link.asked, link.extended, schemas),
-          },
-        });
+        create.mutate(askedOf(copied));
       }}
     >
       {locked && <RecordLockNote what={t.contacts.toCreate} />}
+      <AddingNote adding={adding} />
+      <CopiedNote copied={copied} />
       {start.choice}
       {NAMES.map((key) => (
         <TextInput
@@ -221,6 +297,7 @@ function Form({
           onChange={(rows) => setReaches({ ...reaches, [channel.name]: rows })}
           error={create.error}
           of={rowKinds[channel.name]}
+          contact={input}
         />
       ))}
       {can(readOf(ACCOUNTS)) && (
@@ -251,6 +328,7 @@ function Form({
             error={create.error}
             path="account.extended"
           />
+          <RowSpecializationParts of={ofLink} refused={create.error} />
         </>
       )}
       <ExtendedInput
@@ -262,10 +340,12 @@ function Form({
         path="extended"
         help={t.contacts.askedForEach(tenant.name)}
       />
+      <SpecializationParts of={specialized} refused={create.error} />
       <Refusal
         kind={CONTACTS}
         error={create.error}
         fields={asked}
+        specializations={specialized.all}
         parts={{
           emails: { target: EMAILS.table, fields: rowKinds.emails.properties },
           phones: { target: PHONES.table, fields: rowKinds.phones.properties },
@@ -276,8 +356,21 @@ function Form({
         <Button type="submit" primary locked={locked} busy={create.isPending}>
           {t.contacts.create}
         </Button>
-        <LinkButton to={back}>{t.common.cancel}</LinkButton>
+        <LinkButton to={adding.back ?? back}>{t.common.cancel}</LinkButton>
       </div>
+      <ArchivedTwins
+        kind={CONTACTS}
+        error={create.error}
+        onCreate={() => create.mutate("")}
+        onCopy={copy}
+        restored={adding.create}
+        // Not linked to the account that it was missing from: its own page tells to which ones.
+        onRestored={(contact) => {
+          unsaved.release();
+          leave(contact, false);
+        }}
+        onClose={create.reset}
+      />
       {unsaved.dialog}
     </form>
   );

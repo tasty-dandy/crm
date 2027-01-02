@@ -4,8 +4,8 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::text::required;
-use crm_kernel::uses::{self, Setting};
-use crm_kernel::{Error, Reason as Common, Result, TenantTx, events, history};
+use crm_kernel::uses::{self, Setting, Usage};
+use crm_kernel::{Error, Reason as Common, Result, TenantTx, auth, events, history};
 use futures_util::TryStreamExt;
 use serde::Deserialize;
 use serde_json::Value;
@@ -14,12 +14,18 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::model::{
-    Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_choice,
-    check_multiple,
+    Field, FieldInput, FieldType, FieldUpdate, ListInput, Schema, SchemaInput, check_calculated,
+    check_choice, check_file, check_format, check_link_guards, check_masked, check_norm,
+    check_visible, file_rules, visible_characters,
 };
-use crate::rules::{self, Budget, Rule, When};
+use crate::named::People;
+use crate::one::{self, One};
+use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::structure::{self, Place, Properties};
-use crate::{Definition, Reason, Table, links, lists, modules, norms, objects, reach, reference};
+use crate::{
+    Definition, Reason, Table, approvals, business, calculated, duplicates, links, lists, modules,
+    named, norms, numbers, objects, reach, reference, searchable, sources,
+};
 
 /// The schema extending a type of record, if the tenant defined one.
 pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Definition>> {
@@ -29,7 +35,7 @@ pub async fn for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Defini
     }
 }
 
-async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> {
+pub async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> {
     Ok(
         sqlx::query_scalar("SELECT id FROM schemas.schemas WHERE target = $1")
             .bind(target)
@@ -41,14 +47,19 @@ async fn id_for_target(tx: &mut TenantTx, target: &str) -> Result<Option<Uuid>> 
 /// Returns the schema extending a table, creating it if needed.
 pub async fn ensure(tx: &mut TenantTx, table: &Table) -> Result<Schema> {
     let language = culture::reference(tx).await?.language();
+    ensure_for(tx, table.target, table.names.get(language)).await
+}
+
+/// The same for any target, with the name of the schema.
+pub async fn ensure_for(tx: &mut TenantTx, target: &str, name: &str) -> Result<Schema> {
     let created: Option<Schema> = sqlx::query_as(
         "INSERT INTO schemas.schemas (id, target, name) VALUES ($1, $2, $3)
          ON CONFLICT (target) DO NOTHING
          RETURNING id, target, name, created_at, archived_at",
     )
     .bind(Uuid::now_v7())
-    .bind(table.target)
-    .bind(table.names.get(language))
+    .bind(target)
+    .bind(name)
     .fetch_optional(tx.conn())
     .await?;
     if let Some(schema) = created {
@@ -57,7 +68,7 @@ pub async fn ensure(tx: &mut TenantTx, table: &Table) -> Result<Schema> {
     }
     Ok(
         sqlx::query_as("SELECT * FROM schemas.schemas WHERE target = $1")
-            .bind(table.target)
+            .bind(target)
             .fetch_one(tx.conn())
             .await?,
     )
@@ -285,6 +296,14 @@ pub async fn set_archived(tx: &mut TenantTx, id: Uuid, archived: bool) -> Result
     Ok(schema)
 }
 
+/// A file is in a field of a record, or of one of its lines.
+fn check_place(table: Option<&Table>, field_type: FieldType) -> Result<()> {
+    if field_type == FieldType::File && table.is_none() {
+        return Err(Error::invalid(Reason::FileNotHere).on("type"));
+    }
+    Ok(())
+}
+
 pub async fn add_field(
     tx: &mut TenantTx,
     tables: &[&Table],
@@ -295,7 +314,16 @@ pub async fn add_field(
     let mut input = input.validated(language)?;
     let before = start_change(tx).await?;
     let table = lock(tx, tables, schema_id).await?;
+    let own = target_of(tx, schema_id).await?;
+    business::check_kind(own.as_deref(), input.field_type)?;
+    check_place(table, input.field_type)?;
+    let about_people =
+        table.is_some_and(|table| table.people) || business::is_event(own.as_deref());
     check_labels(tx, table, schema_id, &input.labels, None).await?;
+    let own_target = own.clone().filter(|_| table.is_some());
+    if let Some(own) = own.filter(|_| input.required && !input.confirmed) {
+        business::check_filled(tx, &own, None).await?;
+    }
     if let Some(nested_id) = input.nested_schema_id {
         check_nesting(tx, schema_id, nested_id).await?;
     } else if input.field_type == FieldType::Object {
@@ -305,17 +333,78 @@ pub async fn add_field(
     input.list = choose_list(tx, &before, schema_id, input.list, input.new_list).await?;
     if let Some(target) = &input.target {
         links::check_field(tables, table, target)?;
+        links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
     }
     norms::check(tx, input.norm.as_deref()).await?;
+    let searchable = input.searchable.unwrap_or_default();
+    searchable::check(searchable, input.field_type, own_target.as_deref())?;
+    let mask = Mask {
+        masked: input.masked.unwrap_or_default(),
+        visible: input.visible_characters.unwrap_or(visible_characters()),
+        seen_by: input.seen_by.take().unwrap_or_default(),
+    };
+    let mask = mask.checked(tx, own_target.as_deref()).await?;
+    let approval = Approval {
+        needed: input.needs_approval.unwrap_or_default(),
+        approvers: input.approvers.take().unwrap_or_default(),
+    };
+    let approval = approval
+        .checked(tx, own_target.as_deref(), input.field_type)
+        .await?;
+    let people = People {
+        among: input.among_team,
+        opens: input.opens_record.unwrap_or_default(),
+    };
+    let people = people.checked(tx, input.target.as_deref()).await?;
+    let tells_history = input.tells_history.unwrap_or_default();
+    sources::check(table, input.target.as_deref(), tells_history)?;
+    let one = One {
+        only: input.only_one.unwrap_or_default(),
+        always: input.always_one.unwrap_or_default(),
+    };
+    one.check(tx, table, input.field_type, input.multiple)
+        .await?;
+    let numbering = match input.numbered.unwrap_or(input.numbering.is_some()) {
+        false => None,
+        true => {
+            let (table, target) = table
+                .zip(own_target.as_deref())
+                .filter(|(_, target)| !business::is_event(Some(target)))
+                .ok_or_else(|| Error::invalid(Reason::NumberNotHere).on("numbering"))?;
+            numbers::check_fits(
+                input.field_type,
+                input.format,
+                &[
+                    (input.multiple, "multiple"),
+                    (input.required, "required"),
+                    (approval.needed, "needs_approval"),
+                    (mask.masked, "masked"),
+                    (input.norm.is_some(), "norm"),
+                    (!input.formula.is_empty(), "formula"),
+                ],
+            )?;
+            let asked = input.numbering.take().unwrap_or_default();
+            let name = table.one.get(language);
+            let key = (None, input.key.as_str());
+            Some(numbers::checked(tx, (target, name), key, None, asked).await?)
+        }
+    };
     let column_name = match table {
         Some(_) => Some(new_column(tx, &input.key).await?),
         None => None,
     };
+    let (accepts, max_size) = file_rules(input.field_type, input.accepts, input.max_size);
     let field: Field = sqlx::query_as(
         "INSERT INTO schemas.fields
              (id, schema_id, key, labels, type, multiple, required, list, nested_schema_id,
-              column_name, norm, minimum, maximum, target, position)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, COALESCE($10,
+              column_name, norm, minimum, maximum, target, guard, search_guard,
+              format, personal, masked, visible_characters, seen_by, needs_approval, approvers,
+              among_team, opens_record, accepts, max_size, only_one, always_one, formula,
+              tells_history, searchable, numbering, position)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+             $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30,
+             $31, $32, $33, $34,
+             COALESCE($10,
              (SELECT LEAST(max(position)::bigint + 1, 2147483647)::int
               FROM schemas.fields WHERE schema_id = $2), 0))
          ON CONFLICT (schema_id, key) DO NOTHING RETURNING *",
@@ -335,13 +424,134 @@ pub async fn add_field(
     .bind(&input.minimum)
     .bind(&input.maximum)
     .bind(&input.target)
+    .bind(&input.guard)
+    .bind(&input.search_guard)
+    .bind(input.format)
+    .bind(input.personal.unwrap_or(about_people))
+    .bind(mask.masked)
+    .bind(mask.visible)
+    .bind(&mask.seen_by)
+    .bind(approval.needed)
+    .bind(&approval.approvers)
+    .bind(people.among)
+    .bind(people.opens)
+    .bind(accepts)
+    .bind(max_size)
+    .bind(one.only)
+    .bind(one.always)
+    .bind((!input.formula.is_empty()).then_some(Json(&input.formula)))
+    .bind(tells_history)
+    .bind(searchable)
+    .bind(numbering.as_ref().map(Json))
     .fetch_optional(tx.conn())
     .await?
     .ok_or_else(|| Error::conflict(Reason::KeyTaken { key: input.key }).on("key"))?;
     restructure(tx, tables, &before).await?;
     modules::check_reach(tx).await?;
+    let field = check_formula(tx, own_target.as_deref(), field).await?;
     events::record(tx, objects::FIELD_ADDED, schema_id).await?;
     Ok(field)
+}
+
+/// Refuses a formula that does not hold. What it gives is as personal as what it reads.
+/// `target`: the table that has the field right in it, if one does.
+async fn check_formula(tx: &mut TenantTx, target: Option<&str>, field: Field) -> Result<Field> {
+    if !field.is_calculated() {
+        return Ok(field);
+    }
+    let Some(target) = target.filter(|target| !business::is_event(Some(target))) else {
+        return Err(Error::invalid(Reason::FormulaNotHere).on("formula"));
+    };
+    let personal = calculated::check_field(tx, target, &field).await?;
+    if personal != field.personal {
+        sqlx::query("UPDATE schemas.fields SET personal = $2 WHERE id = $1")
+            .bind(field.id)
+            .bind(personal)
+            .execute(tx.conn())
+            .await?;
+    }
+    Ok(Field { personal, ..field })
+}
+
+/// What is told of the values of a field.
+struct Mask {
+    masked: bool,
+    visible: i32,
+    seen_by: Vec<Uuid>,
+}
+
+impl Mask {
+    /// `target`: the table that has the field right in it, if one does.
+    async fn checked(mut self, tx: &mut TenantTx, target: Option<&str>) -> Result<Self> {
+        check_visible(self.visible)?;
+        if self.masked && target.is_none_or(|target| business::is_event(Some(target))) {
+            return Err(Error::invalid(Reason::NotMaskable).on("masked"));
+        }
+        self.seen_by.sort_unstable();
+        self.seen_by.dedup();
+        // None goes away before the field is saved.
+        uses::lock(tx).await?;
+        let known = auth::check_roles(tx, &self.seen_by).await;
+        known.map_err(|error| error.on("seen_by"))?;
+        Ok(self)
+    }
+}
+
+/// Whether someone else accepts what changes in a field, and who can.
+struct Approval {
+    needed: bool,
+    approvers: Vec<Uuid>,
+}
+
+impl Approval {
+    /// As [`Mask::checked`].
+    async fn checked(
+        mut self,
+        tx: &mut TenantTx,
+        target: Option<&str>,
+        field_type: FieldType,
+    ) -> Result<Self> {
+        let on_record = target.is_some_and(|target| !business::is_event(Some(target)));
+        if self.needed && (!on_record || field_type == FieldType::Object) {
+            return Err(Error::invalid(Reason::NotApprovable).on("needs_approval"));
+        }
+        self.approvers.sort_unstable();
+        self.approvers.dedup();
+        uses::lock(tx).await?;
+        let known = auth::check_roles(tx, &self.approvers).await;
+        known.map_err(|error| error.on("approvers"))?;
+        Ok(self)
+    }
+}
+
+/// The fields that this role can see whole, or whose changes it can accept. For a team,
+/// those whose people it gives.
+pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
+    let Some(role) = setting
+        .key
+        .parse::<Uuid>()
+        .ok()
+        .filter(|_| [auth::ROLE, auth::TEAM].contains(&setting.kind))
+    else {
+        return Ok(Vec::new());
+    };
+    let fields: Vec<(Uuid, Json<Labels>)> = sqlx::query_as(
+        "SELECT id, labels FROM schemas.fields WHERE (masked AND $1 = ANY (seen_by))
+             OR (needs_approval AND $1 = ANY (approvers)) OR among_team = $1 ORDER BY id",
+    )
+    .bind(role)
+    .fetch_all(tx.conn())
+    .await?;
+    let usage = |(id, Json(labels))| Usage {
+        object: links::FIELD,
+        id,
+        labels,
+    };
+    let mut uses: Vec<_> = fields.into_iter().map(usage).collect();
+    if setting.kind == auth::ROLE {
+        uses.extend(business::with_role(tx, role).await?);
+    }
+    Ok(uses)
 }
 
 /// The key of the list that a field is to have, made now if it is a new one.
@@ -359,7 +569,8 @@ async fn choose_list(
             [module] if module != reach::BASE => Some(module),
             _ => None,
         };
-        return Ok(Some(lists::create(tx, new_list, module).await?));
+        let made = lists::create(tx, new_list, module).await;
+        return Ok(Some(made.map_err(|error| error.within("new_list"))?));
     }
     if let Some(list) = &list {
         check_list(tx, list).await?;
@@ -372,11 +583,11 @@ async fn choose_list(
 /// apart from the columns of the modules, present and to come.
 async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
     Ok(sqlx::query_scalar(
-        // At most 63 bytes, all of them ASCII.
+        // At most 63 bytes, all of them ASCII. One more than those of the history: one is free.
         "SELECT candidate FROM (
              SELECT i, 'x_' || left($1, 54) || CASE WHEN i > 1 THEN '_' || i ELSE '' END
                  AS candidate
-             FROM generate_series(1, 100000) i
+             FROM generate_series(1, 1 + (SELECT count(*) FROM schemas.fields_history)) i
          ) candidates
          WHERE NOT EXISTS (SELECT FROM schemas.fields_history
                            WHERE data ->> 'column_name' = candidate)
@@ -390,7 +601,7 @@ async fn new_column(tx: &mut TenantTx, key: &str) -> Result<String> {
 /// Every property as it is, once the other changes of their structure are over:
 /// each one looks at all the properties. Two additions could also form a loop
 /// together.
-async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
+pub async fn start_change(tx: &mut TenantTx) -> Result<Properties> {
     lock_structure(tx).await?;
     properties(tx).await
 }
@@ -427,8 +638,8 @@ async fn restructure(tx: &mut TenantTx, tables: &[&Table], before: &Properties) 
 /// Changes the tables themselves.
 pub async fn run(tx: &mut TenantTx, changes: &[String]) -> Result<()> {
     wait_shortly(tx).await?;
-    // The records cannot be changed while the settings are. Here, their values
-    // only go from one place to another.
+    drop_reports(tx).await?;
+    // Nobody changes a record here: their values only go from one place to another.
     let moving = async |tx: &mut TenantTx, what: &str| {
         sqlx::query("SELECT set_config('app.settings_version', $1, true)")
             .bind(what)
@@ -451,6 +662,7 @@ pub async fn run(tx: &mut TenantTx, changes: &[String]) -> Result<()> {
 /// From now on, nobody can store anything in the records of this table.
 async fn lock_records(tx: &mut TenantTx, table: &Table) -> Result<()> {
     wait_shortly(tx).await?;
+    drop_reports(tx).await?;
     sqlx::query(AssertSqlSafe(format!(
         "LOCK TABLE {} IN ACCESS EXCLUSIVE MODE",
         table.name
@@ -458,6 +670,16 @@ async fn lock_records(tx: &mut TenantTx, table: &Table) -> Result<()> {
     .execute(tx.conn())
     .await
     .map_err(busy)?;
+    Ok(())
+}
+
+/// The views for reports read the tables: see `kernel.drop_reports`. They are made again when
+/// this is saved.
+async fn drop_reports(tx: &mut TenantTx) -> Result<()> {
+    sqlx::query("SELECT kernel.drop_reports()")
+        .execute(tx.conn())
+        .await
+        .map_err(busy)?;
     Ok(())
 }
 
@@ -493,6 +715,10 @@ async fn lock<'a>(
             .ok_or(Error::NotFound)?;
     let mut tables = tables.iter().copied();
     Ok(tables.find(|table| Some(table.target) == target.as_deref()))
+}
+
+pub async fn target_of(tx: &mut TenantTx, schema: Uuid) -> Result<Option<String>> {
+    Ok(get(tx, schema).await?.target)
 }
 
 /// Refuses a name already borne, in the same language, by the table itself or by another property,
@@ -650,6 +876,17 @@ pub async fn off_rule(
     field: Uuid,
     archived: bool,
 ) -> Result<(HashSet<Uuid>, bool)> {
+    off_norm(tx, tables, field, archived, None).await
+}
+
+/// The same with another norm than that of the field, if there is one.
+pub async fn off_norm(
+    tx: &mut TenantTx,
+    tables: &[&Table],
+    field: Uuid,
+    archived: bool,
+    instead: Option<&Norm>,
+) -> Result<(HashSet<Uuid>, bool)> {
     let mut found = HashSet::new();
     for table in tables {
         table.hold(tx).await?;
@@ -660,10 +897,10 @@ pub async fn off_rule(
         return Ok((found, false));
     };
     let norms = match &field.norm {
-        Some(norm) => norms::find(tx, std::slice::from_ref(norm)).await?,
-        None => Vec::new(),
+        Some(norm) if instead.is_none() => norms::find(tx, std::slice::from_ref(norm)).await?,
+        _ => Vec::new(),
     };
-    let Some(rule) = Rule::of(field, norms.first()) else {
+    let Some(rule) = Rule::of(field, instead.or(norms.first())) else {
         return Ok((found, false));
     };
     let mut budget = Budget::new(MAX_TIME);
@@ -703,7 +940,8 @@ pub async fn delete_field(
     id: Uuid,
 ) -> Result<()> {
     let before = start_change(tx).await?;
-    let target = lock(tx, tables, schema_id).await?.map(|table| table.target);
+    lock(tx, tables, schema_id).await?;
+    let target = target_of(tx, schema_id).await?;
     for table in tables {
         if !before.places(table, id).is_empty() {
             lock_records(tx, table).await?;
@@ -719,7 +957,7 @@ pub async fn delete_field(
     if let Some(target) = target {
         let property = Setting {
             kind: "schema.field",
-            within: target,
+            within: &target,
             key: &field.key,
         };
         uses::check_none(tx, property).await?;
@@ -810,10 +1048,10 @@ async fn change_kind(
             lock_records(tx, table).await?;
         }
     }
-    if let Some(table) = table {
+    if let Some(target) = target_of(tx, before.schema_id).await? {
         let property = Setting {
             kind: "schema.field",
-            within: table.target,
+            within: &target,
             key: &before.key,
         };
         uses::check_none(tx, property).await?;
@@ -822,6 +1060,7 @@ async fn change_kind(
     if referred || !used_fields(tx, tables, Some(before.id)).await?.is_empty() {
         return Err(Error::conflict(Reason::TypeInUse).on("type"));
     }
+    check_place(table, kind.field_type)?;
     if let Some(target) = &kind.target {
         links::check_field(tables, table, target)?;
     }
@@ -857,11 +1096,13 @@ pub async fn update_field(
     let field_type = kind
         .as_ref()
         .map_or(before.field_type, |kind| kind.field_type);
-    check_multiple(field_type, input.multiple)?;
     let (norm, mut minimum, mut maximum) = (input.norm, input.minimum, input.maximum);
-    if norm.is_some() && field_type != FieldType::Text {
-        return Err(Error::invalid(Reason::RuleMismatch).on("norm"));
-    }
+    let format = match field_type == before.field_type {
+        true => input.format.or(before.format),
+        false => input.format.or(field_type.formats().first().copied()),
+    };
+    check_format(field_type, format)?;
+    check_norm(field_type, format, &norm)?;
     norms::check(tx, norm.as_deref()).await?;
     rules::clean_limits(field_type, &mut minimum, &mut maximum)?;
     // A day to come when it was set may be over: the rest can still be changed.
@@ -874,15 +1115,179 @@ pub async fn update_field(
         let table = lock(tx, tables, schema_id).await?;
         check_labels(tx, table, schema_id, &changed, Some(id)).await?;
     }
+    let formula = match input.formula {
+        Some(formula) => Some(formula).filter(|formula| !formula.is_empty()),
+        None => before.formula.clone(),
+    };
+    if formula.is_some() {
+        check_calculated(
+            field_type,
+            [
+                (input.multiple, "multiple"),
+                (input.required, "required"),
+                (
+                    input.needs_approval.unwrap_or(before.needs_approval),
+                    "needs_approval",
+                ),
+                (input.only_one.unwrap_or(before.only_one), "only_one"),
+                (norm.is_some(), "norm"),
+                (minimum.is_some(), "minimum"),
+                (maximum.is_some(), "maximum"),
+            ],
+        )?;
+    }
     let now = match kind {
         Some(kind) => change_kind(tx, tables, &properties, before, kind, input.new_list).await?,
         None => before.clone(),
     };
+    if input.required
+        && !before.required
+        && !input.confirmed
+        && let Some(target) = target_of(tx, schema_id).await?
+    {
+        business::check_filled(tx, &target, Some(&before.key)).await?;
+    }
+    let usual = before.masked && field_type == before.field_type;
+    let mask = Mask {
+        masked: input.masked.unwrap_or(usual),
+        visible: input
+            .visible_characters
+            .unwrap_or(before.visible_characters),
+        seen_by: input.seen_by.unwrap_or_else(|| before.seen_by.clone()),
+    };
+    check_masked(mask.masked, field_type, format, input.multiple)?;
+    let target = target_of(tx, schema_id).await?;
+    let target = target.filter(|_| before.column_name.is_some());
+    let mask = mask.checked(tx, target.as_deref()).await?;
+    if mask.masked && !before.masked && reference::uses_of_field(tx, id).await?.any > 0 {
+        return Err(Error::conflict(Reason::MaskedInReference).on("masked"));
+    }
+    // Another type leaves it, unless it is asked for.
+    let searchable =
+        (input.searchable).unwrap_or(before.searchable && searchable::can_be(field_type));
+    searchable::check(searchable, field_type, target.as_deref())?;
+    let approval = Approval {
+        needed: input.needs_approval.unwrap_or(before.needs_approval),
+        approvers: input.approvers.unwrap_or_else(|| before.approvers.clone()),
+    };
+    let approval = approval.checked(tx, target.as_deref(), field_type).await?;
+    if before.needs_approval && !approval.needed {
+        // While it still has its former type and its column.
+        approvals::settle_field(tx, tables, before, input.waiting_changes).await?;
+    }
+    let same = now.target == before.target;
+    let people = People {
+        among: input.among_team,
+        opens: input.opens_record.unwrap_or(before.opens_record && same),
+    };
+    let people = people.checked(tx, now.target.as_deref()).await?;
+    let tells_history = input.tells_history.unwrap_or(before.tells_history && same);
+    if people.opens && !before.opens_record && same && !input.confirmed {
+        let count = named::count(tx, tables, before).await?;
+        if count > 0 {
+            return Err(Error::conflict(Reason::OpensRecords { count }).on("opens_record"));
+        }
+    }
+    let yes_or_no = field_type == FieldType::Boolean;
+    let only = input.only_one.unwrap_or(before.only_one && yes_or_no);
+    let one = One {
+        only,
+        always: input.always_one.unwrap_or(before.always_one && only),
+    };
+    let table = target.as_deref();
+    let table = table.and_then(|target| tables.iter().copied().find(|t| t.target == target));
+    one.check(tx, table, field_type, input.multiple).await?;
+    sources::check(table, now.target.as_deref(), tells_history)?;
+    if one.only && !before.only_one && field_type == before.field_type && !input.confirmed {
+        let count = one::several(tx, table, before).await?;
+        if count > 0 {
+            return Err(Error::conflict(Reason::SeveralTicked { count }).on("only_one"));
+        }
+    }
+    if let Some(target) = target.as_deref()
+        && formula.is_some()
+        && !before.is_calculated()
+        && !input.confirmed
+    {
+        let after = Field {
+            formula: formula.clone(),
+            ..now.clone()
+        };
+        calculated::check_field(tx, target, &after).await?;
+        let count = calculated::replaced(tx, target, &after).await?;
+        if count > 0 {
+            return Err(Error::conflict(Reason::ValuesReplaced { count }).on("formula"));
+        }
+    }
+    let is_numbered = before.is_numbered() && field_type == before.field_type;
+    let numbering = match input
+        .numbered
+        .unwrap_or(input.numbering.is_some() || is_numbered)
+    {
+        false => {
+            numbers::check_free(tx, before).await?;
+            None
+        }
+        true => {
+            let (table, target) = table
+                .zip(target.as_deref())
+                .filter(|(_, target)| !business::is_event(Some(target)))
+                .ok_or_else(|| Error::invalid(Reason::NumberNotHere).on("numbering"))?;
+            numbers::check_fits(
+                field_type,
+                format,
+                &[
+                    (input.multiple, "multiple"),
+                    (input.required, "required"),
+                    (approval.needed, "needs_approval"),
+                    (mask.masked, "masked"),
+                    (norm.is_some(), "norm"),
+                    (formula.is_some(), "formula"),
+                ],
+            )?;
+            let asked = input.numbering.unwrap_or_default();
+            let (name, key) = (table.one.get(language), (Some(id), before.key.as_str()));
+            let was = before.numbering.as_ref();
+            let now = numbers::checked(tx, (target, name), key, was, asked).await?;
+            if !before.is_numbered() && field_type == before.field_type {
+                // Nobody gives the same one twice meanwhile.
+                lock_records(tx, table).await?;
+                if let Some(duplicates) = numbers::twice(tx, table, before).await? {
+                    return Err(
+                        Error::conflict(Reason::DuplicatesExist { duplicates }).on("numbering")
+                    );
+                }
+            }
+            if !before.is_numbered() && !input.confirmed {
+                let count = numbers::without(tx, table.name, before).await?;
+                if count > 0 {
+                    return Err(Error::conflict(Reason::RecordsNumbered { count }).on("numbering"));
+                }
+            }
+            Some(now)
+        }
+    };
+    check_link_guards(field_type, &input.guard, &input.search_guard)?;
+    if let Some(target) = &now.target {
+        links::check_guards(tx, target, &input.guard, &input.search_guard).await?;
+    }
+    check_file(field_type, input.accepts, input.max_size)?;
+    let (accepts, max_size) = file_rules(
+        field_type,
+        input.accepts.or(before.accepts),
+        input.max_size.or(before.max_size),
+    );
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET labels = $2, required = $3, position = $4, multiple = $5,
              norm = $6, minimum = $7, maximum = $8,
-             type = $9, list = $10, target = $11, column_name = $12
+             type = $9, list = $10, target = $11, column_name = $12,
+             guard = $13, search_guard = $14, format = $15, personal = $16,
+             masked = $17, visible_characters = $18, seen_by = $19,
+             needs_approval = $20, approvers = $21, among_team = $22, opens_record = $23,
+             accepts = $24, max_size = $25, only_one = $26, always_one = $27,
+             formula = $28, tells_history = $29, searchable = $30,
+             numbering = $31
          WHERE id = $1 RETURNING *",
     )
     .bind(id)
@@ -897,8 +1302,31 @@ pub async fn update_field(
     .bind(&now.list)
     .bind(&now.target)
     .bind(&now.column_name)
+    .bind(&input.guard)
+    .bind(&input.search_guard)
+    .bind(format)
+    .bind(input.personal.unwrap_or(before.personal))
+    .bind(mask.masked)
+    .bind(mask.visible)
+    .bind(&mask.seen_by)
+    .bind(approval.needed)
+    .bind(&approval.approvers)
+    .bind(people.among)
+    .bind(people.opens)
+    .bind(accepts)
+    .bind(max_size)
+    .bind(one.only)
+    .bind(one.always)
+    .bind(formula.as_ref().map(Json))
+    .bind(tells_history)
+    .bind(searchable)
+    .bind(numbering.as_ref().map(Json))
     .fetch_one(tx.conn())
     .await?;
+    numbers::keep_going(tx, before, &field).await?;
+    if input.multiple && !before.multiple {
+        duplicates::check_free(tx, before).await?;
+    }
     if !input.multiple {
         check_single(tx, tables, &properties, id).await?;
     }
@@ -906,6 +1334,7 @@ pub async fn update_field(
     if !before.keeps_values(&field) {
         modules::check_reach(tx).await?;
     }
+    let field = check_formula(tx, target.as_deref(), field).await?;
     events::record(tx, objects::FIELD_UPDATED, schema_id).await?;
     Ok(field)
 }
@@ -941,10 +1370,22 @@ async fn check_single(
 /// Archives or restores a field. Stored values are kept in both cases.
 pub async fn set_field_archived(
     tx: &mut TenantTx,
+    tables: &[&Table],
     schema_id: Uuid,
     id: Uuid,
     archived: bool,
 ) -> Result<Field> {
+    if archived {
+        // Nobody would see what keeps two records from being saved.
+        let before: Option<Field> =
+            sqlx::query_as("SELECT * FROM schemas.fields WHERE id = $1 AND schema_id = $2")
+                .bind(id)
+                .bind(schema_id)
+                .fetch_optional(tx.conn())
+                .await?;
+        duplicates::check_free(tx, &before.ok_or(Error::NotFound)?).await?;
+    }
+    let before = properties(tx).await?;
     let field: Field = sqlx::query_as(
         "UPDATE schemas.fields
          SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, now()) END
@@ -956,6 +1397,10 @@ pub async fn set_field_archived(
     .fetch_optional(tx.conn())
     .await?
     .ok_or(Error::NotFound)?;
+    if field.always_one {
+        // Nobody saw what it was meanwhile.
+        restructure(tx, tables, &before).await?;
+    }
     let kind = if archived {
         objects::FIELD_ARCHIVED
     } else {

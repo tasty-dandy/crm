@@ -1,0 +1,19 @@
+[package]
+name = "crm-openapi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+crm-kernel.workspace = true
+indexmap.workspace = true
+serde.workspace = true
+serde-saphyr.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+ts-rs.workspace = true

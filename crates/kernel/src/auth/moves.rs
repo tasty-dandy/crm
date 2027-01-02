@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::members::{admins, has_admin};
 use super::new_tenant::{LIMIT, PRODUCTION, address_of};
 use super::profiles::{self, BuiltinProfile};
-use super::{Permission, objects, tenant_database};
+use super::{Permission, connections, objects, tenant_database};
 use crate::db::{Address, SystemTx};
 use crate::{Context, Db, Error, RegistryError, Result, TenantTx, events};
 
@@ -99,6 +99,7 @@ pub(crate) async fn bring_up(
     .bind(&members)
     .execute(tx.conn())
     .await?;
+    connections::carry(former, &mut tx).await?;
     // The profiles are those of then. If nobody could administer any more, those
     // who do now still can.
     if !has_admin(&mut tx).await? {
@@ -114,7 +115,7 @@ pub(crate) async fn bring_up(
     let kept: bool = sqlx::query_scalar("SELECT kept FROM kernel.settings_lock")
         .fetch_one(former.conn())
         .await?;
-    // It was saved while its records waited.
+    // Its records may have been waiting when it was saved.
     sqlx::query(
         "UPDATE kernel.settings_lock SET update_id = NULL, locked = true, kept = kept OR $1",
     )

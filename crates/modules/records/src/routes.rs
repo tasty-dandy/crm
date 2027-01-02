@@ -1,17 +1,20 @@
+use std::collections::BTreeMap;
+
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
-use crm_kernel::events::{self, Event};
+use crm_guards::Narrowing;
+use crm_kernel::events::Event;
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Permission, Reason, Result, TenantTx};
-use crm_schemas::Own;
+use crm_schemas::{Creating, Own};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::model::{Extended, Input, Record};
+use crate::model::{Detail, Extended, Input, Record};
 use crate::store::{self, Sort};
 
 pub fn routes() -> Router<Db> {
@@ -44,7 +47,7 @@ async fn begin(
 ) -> Result<(TenantTx, &'static Own)> {
     let mut tx = db.begin(ctx, Permission::Member).await?;
     let own = store::object(&mut tx, module, object).await?;
-    let [read, write, archive] = own.object.permissions;
+    let [read, write, archive, _] = own.object.permissions;
     ctx.require(match to {
         To::Read => read,
         To::Write => write,
@@ -59,13 +62,16 @@ struct ListQuery {
     assigned_user_id: Option<Uuid>,
     /// Only those with a value that does not respect what this property asks.
     off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: the field, then its record.
+    counted_by: Option<String>,
     /// Key of a guard that they meet.
     guard: Option<String>,
     /// `true` lists archived records instead of active ones.
     #[serde(default)]
     archived: bool,
-    #[serde(default)]
-    sort: Sort,
+    /// `name`, `created_at`, `updated_at`, a calculated field: `extended.revenue`, or a measure:
+    /// see [`Narrowing`].
+    sort: Option<String>,
     #[serde(default)]
     descending: bool,
     limit: Option<i64>,
@@ -85,6 +91,7 @@ async fn list(
     ctx: Context,
     Path((module, object)): Path<Of>,
     Query(query): Query<ListQuery>,
+    Query(all): Query<BTreeMap<String, String>>,
 ) -> Result<Json<Page>> {
     let limit = query.limit.unwrap_or(50);
     if !(1..=200).contains(&limit) || query.offset < 0 {
@@ -94,13 +101,20 @@ async fn list(
     if search.as_ref().is_some_and(|s| s.contains('\0')) {
         return Err(Error::invalid(Reason::ForbiddenCharacter).on("search"));
     }
+    let by = crm_schemas::by_field(query.sort.as_deref(), query.descending);
     let filter = store::Filter {
         search: search.filter(|s| !s.is_empty()),
         assigned_user_id: query.assigned_user_id,
         off_rule: query.off_rule,
-        guard: query.guard,
+        counted_by: query.counted_by,
+        sort: match &by {
+            Some(_) => Sort::Name,
+            None => Sort::read(query.sort.as_deref())?,
+        },
+        by,
+        narrowing: Narrowing::read(query.guard, &all),
+        people: crm_schemas::people_asked(&all),
         archived: query.archived,
-        sort: query.sort,
         descending: query.descending,
         limit,
         offset: query.offset,
@@ -114,10 +128,12 @@ async fn create(
     State(db): State<Db>,
     ctx: Context,
     Path((module, object)): Path<Of>,
+    Query(creating): Query<Creating>,
     Json(input): Json<Input>,
 ) -> Result<(StatusCode, Json<Extended>)> {
     let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Write).await?;
     let record = store::create(&mut tx, own, input).await?;
+    crm_schemas::created(&mut tx, own.table.name, record.record.id, creating, &[]).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -133,11 +149,21 @@ async fn detail(
     ctx: Context,
     Path((module, object, id)): Path<One>,
     Query(query): Query<DetailQuery>,
-) -> Result<Json<Extended>> {
+) -> Result<Json<Detail>> {
     let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Read).await?;
-    Ok(Json(match query.at {
-        Some(at) => store::get_at(&mut tx, own, id, at).await?,
-        None => store::get_extended(&mut tx, own, id).await?,
+    let (record, specializations) = match query.at {
+        Some(at) => (
+            store::get_at(&mut tx, own, id, at).await?,
+            crm_schemas::specializations_at(&mut tx, &own.table, id, at).await?,
+        ),
+        None => (
+            store::get_extended(&mut tx, own, id).await?,
+            crm_schemas::specializations(&mut tx, &own.table, id).await?,
+        ),
+    };
+    Ok(Json(Detail {
+        record,
+        specializations,
     }))
 }
 
@@ -155,8 +181,11 @@ async fn update(
     Path((module, object, id)): Path<One>,
     Json(body): Json<UpdateBody>,
 ) -> Result<Json<Extended>> {
-    let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Write).await?;
-    let record = store::update(&mut tx, own, id, body.version, body.record).await?;
+    let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Read).await?;
+    let [_, write, ..] = own.object.permissions;
+    ctx.require(crm_schemas::edit_needs(&mut tx, own.table.target, write).await?)?;
+    let needs = Some(write);
+    let record = store::update(&mut tx, own, id, body.version, body.record, needs).await?;
     tx.commit().await?;
     Ok(Json(record))
 }
@@ -201,26 +230,14 @@ async fn set_archived(
     Ok(Json(record))
 }
 
-#[derive(Deserialize)]
-struct HistoryQuery {
-    /// Id of the last event already read.
-    before: Option<i64>,
-    limit: Option<i64>,
-}
-
 async fn history(
     State(db): State<Db>,
     ctx: Context,
     Path((module, object, id)): Path<One>,
-    Query(query): Query<HistoryQuery>,
+    Query(query): Query<crm_schemas::HistoryQuery>,
 ) -> Result<Json<Vec<Event>>> {
-    let limit = query.limit.unwrap_or(100);
-    if !(1..=100).contains(&limit) {
-        return Err(Error::invalid(Reason::OutOfRange { min: 1, max: 100 }).on("limit"));
-    }
     let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Read).await?;
     store::get(&mut tx, own, id).await?;
-    Ok(Json(
-        events::history(&mut tx, id, query.before, limit).await?,
-    ))
+    let name = own.object.object.name;
+    Ok(Json(crm_schemas::history(&mut tx, name, id, &query).await?))
 }

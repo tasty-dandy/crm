@@ -35,6 +35,13 @@ crate::declare_events! { USER_EVENTS:
         "Sprachauswahl",
         "Scelta della lingua",
     );
+    USER_ABSENCE_CHANGED = "user.absence_changed", Names::new(
+        "Réception de nouvelles fiches",
+        "Receiving new records",
+        "Recepción de fichas nuevas",
+        "Erhalt neuer Einträge",
+        "Ricezione di nuove schede",
+    );
 }
 
 crate::declare_events! { SETTINGS_EVENTS:
@@ -45,6 +52,20 @@ crate::declare_events! { SETTINGS_EVENTS:
         "Cambio de idiomas",
         "Änderung der Sprachen",
         "Cambio di lingue",
+    );
+    SETTINGS_TIMEZONE_CHANGED = "settings.timezone_changed", Names::new(
+        "Changement de fuseau horaire",
+        "Change of time zone",
+        "Cambio de zona horaria",
+        "Änderung der Zeitzone",
+        "Cambio di fuso orario",
+    );
+    SETTINGS_CURRENCIES_CHANGED = "settings.currencies_changed", Names::new(
+        "Changement de devises",
+        "Change of currencies",
+        "Cambio de monedas",
+        "Änderung der Währungen",
+        "Cambio di valute",
     );
     // Written by the files of the versions.
     _SETTINGS_APPLIED = "settings.applied", Names::new(
@@ -123,6 +144,20 @@ crate::declare_events! { TENANT_EVENTS:
         "Wechsel des Landes",
         "Cambio di paese",
     );
+    TENANT_ENTRANCE_CHANGED = "tenant.entrance_changed", Names::new(
+        "Changement des règles de connexion",
+        "Change of the sign-in rules",
+        "Cambio de las reglas de conexión",
+        "Änderung der Anmelderegeln",
+        "Cambio delle regole di accesso",
+    );
+    TENANT_RETENTION_CHANGED = "tenant.retention_changed", Names::new(
+        "Changement de la durée de conservation",
+        "Change of how long people are kept",
+        "Cambio del plazo de conservación",
+        "Änderung der Aufbewahrungsdauer",
+        "Cambio della durata di conservazione",
+    );
 }
 
 crate::declare_events! { ACCESS_EVENTS:
@@ -147,6 +182,13 @@ crate::declare_events! { ACCESS_EVENTS:
         "Anmeldedienst hinzugefügt",
         "Servizio di accesso aggiunto",
     );
+    ACCESS_RESCUED = "access.rescued", Names::new(
+        "Entrée de secours, avec mot de passe et code",
+        "Emergency entry, with password and code",
+        "Entrada de emergencia, con contraseña y código",
+        "Notzugang mit Passwort und Code",
+        "Accesso di emergenza, con password e codice",
+    );
 }
 
 crate::declare_events! { ROLE_EVENTS:
@@ -167,6 +209,28 @@ crate::declare_events! { TEAM_EVENTS:
     TEAM_DELETED = "team.deleted", DELETED;
 }
 
+crate::declare_events! { ACCESS_PROFILE_EVENTS:
+    ACCESS_PROFILE_CREATED = "access_profile.created", CREATED;
+    ACCESS_PROFILE_UPDATED = "access_profile.updated", UPDATED;
+    ACCESS_PROFILE_DELETED = "access_profile.deleted", DELETED;
+}
+
+crate::declare_events! { CONNECTION_EVENTS:
+    CONNECTION_CREATED = "connection.created", CREATED;
+    CONNECTION_UPDATED = "connection.updated", UPDATED;
+    CONNECTION_CUT = "connection.cut", Names::new(
+        "Coupure",
+        "Cut off",
+        "Corte",
+        "Trennung",
+        "Interruzione",
+    );
+}
+
+crate::declare_events! { API_LIMIT_EVENTS:
+    API_LIMIT_UPDATED = "api_limit.updated", UPDATED;
+}
+
 crate::declare_events! { INVITATION_EVENTS:
     INVITATION_CREATED = "invitation.created", CREATED;
     INVITATION_UPDATED = "invitation.updated", UPDATED;
@@ -176,6 +240,22 @@ crate::declare_events! { INVITATION_EVENTS:
 crate::declare_events! { TOKEN_EVENTS:
     TOKEN_CREATED = "token.created", CREATED;
     TOKEN_REVOKED = "token.revoked", REVOKED;
+}
+
+crate::declare_events! { EMAIL_TEXT_EVENTS:
+    EMAIL_TEXT_CREATED = "email_text.created", CREATED;
+    EMAIL_TEXT_UPDATED = "email_text.updated", UPDATED;
+    EMAIL_TEXT_DELETED = "email_text.deleted", Names::new(
+        "Retour au texte du CRM",
+        "Back to the text of the CRM",
+        "Vuelta al texto del CRM",
+        "Zurück zum Text des CRM",
+        "Ritorno al testo del CRM",
+    );
+}
+
+crate::declare_events! { EMAIL_LOOK_EVENTS:
+    EMAIL_LOOK_UPDATED = "email_look.updated", UPDATED;
 }
 
 crate::declare_events! { PROVIDER_EVENTS:
@@ -198,9 +278,49 @@ const CULTURE: Column = Column {
     key: "culture",
     names: Names::new("Langue", "Language", "Idioma", "Sprache", "Lingua"),
 };
+const AWAY_UNTIL: Column = Column {
+    key: "away_until",
+    names: Names::new(
+        "Pas de nouvelle fiche jusqu'au",
+        "No new record until",
+        "Sin fichas nuevas hasta el",
+        "Keine neuen Einträge bis",
+        "Nessuna nuova scheda fino al",
+    ),
+};
 const CULTURES: Column = Column {
     key: "cultures",
     names: Names::new("Langues", "Languages", "Idiomas", "Sprachen", "Lingue"),
+};
+const CURRENCIES: Column = Column {
+    key: "currencies",
+    names: Names::new(
+        "Devises acceptées",
+        "Accepted currencies",
+        "Monedas aceptadas",
+        "Akzeptierte Währungen",
+        "Valute accettate",
+    ),
+};
+const CURRENCY: Column = Column {
+    key: "currency",
+    names: Names::new(
+        "Devise de référence",
+        "Reference currency",
+        "Moneda de referencia",
+        "Referenzwährung",
+        "Valuta di riferimento",
+    ),
+};
+const TIMEZONE: Column = Column {
+    key: "timezone",
+    names: Names::new(
+        "Fuseau horaire",
+        "Time zone",
+        "Zona horaria",
+        "Zeitzone",
+        "Fuso orario",
+    ),
 };
 const SLUG: Column = Column {
     key: "slug",
@@ -209,6 +329,36 @@ const SLUG: Column = Column {
 const COUNTRY: Column = Column {
     key: "country",
     names: Names::new("Pays", "Country", "País", "Land", "Paese"),
+};
+const REQUIRES_CODE: Column = Column {
+    key: "requires_code",
+    names: Names::new(
+        "Code exigé",
+        "Code required",
+        "Código obligatorio",
+        "Code erforderlich",
+        "Codice obbligatorio",
+    ),
+};
+const RETENTION: Column = Column {
+    key: "retention_years",
+    names: Names::new(
+        "Années sans activité avant d'anonymiser un contact",
+        "Years without activity before a contact is anonymised",
+        "Años sin actividad antes de anonimizar un contacto",
+        "Jahre ohne Aktivität, bevor ein Kontakt anonymisiert wird",
+        "Anni senza attività prima di anonimizzare un contatto",
+    ),
+};
+const ONLY_PROVIDER: Column = Column {
+    key: "only_provider_id",
+    names: Names::new(
+        "Seul service de connexion",
+        "Only sign-in service",
+        "Único servicio de conexión",
+        "Einziger Anmeldedienst",
+        "Unico servizio di accesso",
+    ),
 };
 const ACTIVE: Column = Column {
     key: "active",
@@ -225,6 +375,50 @@ const PROFILE: Column = Column {
 const TEAM: Column = Column {
     key: "team_id",
     names: Names::new("Équipe", "Team", "Equipo", "Team", "Team"),
+};
+const OWNER: Column = Column {
+    key: "user_id",
+    names: Names::new(
+        "Propriétaire",
+        "Owner",
+        "Propietario",
+        "Eigentümer",
+        "Proprietario",
+    ),
+};
+const ACCESS_PROFILE: Column = Column {
+    key: "access_profile_id",
+    names: Names::new(
+        "Profil d'accès",
+        "Access profile",
+        "Perfil de acceso",
+        "Zugriffsprofil",
+        "Profilo di accesso",
+    ),
+};
+const LAST_DAY: Column = Column {
+    key: "last_day",
+    names: Names::new("Fin", "End", "Fin", "Ende", "Fine"),
+};
+const CUT_AT: Column = Column {
+    key: "cut_at",
+    names: Names::new(
+        "Coupée le",
+        "Cut off on",
+        "Cortada el",
+        "Getrennt am",
+        "Interrotta il",
+    ),
+};
+const CALLS_PER_MINUTE: Column = Column {
+    key: "calls_per_minute",
+    names: Names::new(
+        "Appels par minute",
+        "Calls per minute",
+        "Llamadas por minuto",
+        "Aufrufe pro Minute",
+        "Chiamate al minuto",
+    ),
 };
 const PERMISSIONS: Column = Column {
     key: "permissions",
@@ -268,6 +462,36 @@ const CLIENT_ID: Column = Column {
         "ID client",
     ),
 };
+const LANGUAGE: Column = Column {
+    key: "language",
+    names: Names::new("Langue", "Language", "Idioma", "Sprache", "Lingua"),
+};
+const SUBJECT: Column = Column {
+    key: "subject",
+    names: Names::new("Objet", "Subject", "Asunto", "Betreff", "Oggetto"),
+};
+const BODY: Column = Column {
+    key: "body",
+    names: Names::new("Texte", "Text", "Texto", "Text", "Testo"),
+};
+const BUTTON: Column = Column {
+    key: "button",
+    names: Names::new(
+        "Texte du bouton",
+        "Button text",
+        "Texto del botón",
+        "Text der Schaltfläche",
+        "Testo del pulsante",
+    ),
+};
+const COLOR: Column = Column {
+    key: "color",
+    names: Names::new("Couleur", "Color", "Color", "Farbe", "Colore"),
+};
+const LOGO: Column = Column {
+    key: "logo_id",
+    names: Names::new("Logo", "Logo", "Logotipo", "Logo", "Logo"),
+};
 const IDENTITIES: Column = Column {
     key: "identities",
     names: Names::new(
@@ -291,7 +515,7 @@ const REVOKED_AT: Column = Column {
 
 /// The first ones are in the database of each tenant, the others in the system
 /// one.
-pub(crate) static OBJECTS: [ObjectType; 10] = [
+pub(crate) static OBJECTS: [ObjectType; 15] = [
     ObjectType {
         name: "user",
         names: Names::new("Membre", "Member", "Miembro", "Mitglied", "Membro"),
@@ -301,7 +525,7 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         title: &["name"],
         // They had a role of their own before the profiles: it is in the history.
         links: &[("profile_id", "profile"), ("role_id", "role")],
-        fields: &[NAME, PROFILE, ROLE, ACTIVE, CULTURE],
+        fields: &[NAME, PROFILE, ROLE, ACTIVE, CULTURE, AWAY_UNTIL],
         archivable: false,
         parts: &[],
         properties: None,
@@ -321,7 +545,7 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         id: "id",
         title: &[],
         links: &[],
-        fields: &[CULTURE, CULTURES],
+        fields: &[CULTURE, CULTURES, TIMEZONE, CURRENCIES, CURRENCY],
         archivable: false,
         parts: &[],
         properties: None,
@@ -369,6 +593,67 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         properties: None,
         events: TEAM_EVENTS,
     },
+    // What an application may do for a person, not what a member gets: not a profile.
+    ObjectType {
+        name: "access_profile",
+        names: Names::new(
+            "Profil d'accès",
+            "Access profile",
+            "Perfil de acceso",
+            "Zugriffsprofil",
+            "Profilo di accesso",
+        ),
+        table: "kernel.access_profiles",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("user_id", "user")],
+        fields: &[NAME, OWNER, PERMISSIONS],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: ACCESS_PROFILE_EVENTS,
+    },
+    ObjectType {
+        name: "connection",
+        names: Names::new(
+            "Connexion API",
+            "API connection",
+            "Conexión API",
+            "API-Verbindung",
+            "Connessione API",
+        ),
+        table: "kernel.connections",
+        list: None,
+        id: "id",
+        title: &["name"],
+        links: &[("user_id", "user"), ("access_profile_id", "access_profile")],
+        fields: &[NAME, OWNER, ACCESS_PROFILE, LAST_DAY, CUT_AT],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: CONNECTION_EVENTS,
+    },
+    ObjectType {
+        name: "api_limit",
+        names: Names::new(
+            "Seuil d'appels API",
+            "API call limit",
+            "Límite de llamadas API",
+            "Grenze der API-Aufrufe",
+            "Limite di chiamate API",
+        ),
+        table: "kernel.api_limit",
+        list: None,
+        id: "id",
+        title: &[],
+        links: &[],
+        fields: &[CALLS_PER_MINUTE],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: API_LIMIT_EVENTS,
+    },
     ObjectType {
         name: "tenant",
         names: Names::new("Entreprise", "Company", "Empresa", "Unternehmen", "Azienda"),
@@ -376,8 +661,8 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         list: None,
         id: "id",
         title: &["name"],
-        links: &[],
-        fields: &[NAME, SLUG, COUNTRY],
+        links: &[("only_provider_id", "oidc_provider")],
+        fields: &[NAME, SLUG, COUNTRY, REQUIRES_CODE, ONLY_PROVIDER, RETENTION],
         archivable: false,
         parts: &[],
         properties: None,
@@ -448,6 +733,46 @@ pub(crate) static OBJECTS: [ObjectType; 10] = [
         parts: &[],
         properties: None,
         events: TOKEN_EVENTS,
+    },
+    ObjectType {
+        name: "email_text",
+        names: Names::new(
+            "Texte d'un e-mail",
+            "Text of an email",
+            "Texto de un correo",
+            "Text einer E-Mail",
+            "Testo di un'e-mail",
+        ),
+        table: "system.email_texts",
+        list: None,
+        id: "id",
+        title: &["subject"],
+        links: &[],
+        fields: &[LANGUAGE, SUBJECT, BODY, BUTTON],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: EMAIL_TEXT_EVENTS,
+    },
+    ObjectType {
+        name: "email_look",
+        names: Names::new(
+            "Apparence des e-mails",
+            "Look of the emails",
+            "Apariencia de los correos",
+            "Aussehen der E-Mails",
+            "Aspetto delle e-mail",
+        ),
+        table: "system.email_looks",
+        list: None,
+        id: "id",
+        title: &[],
+        links: &[],
+        fields: &[COLOR, LOGO],
+        archivable: false,
+        parts: &[],
+        properties: None,
+        events: EMAIL_LOOK_EVENTS,
     },
     ObjectType {
         name: "oidc_provider",

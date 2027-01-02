@@ -4,12 +4,21 @@ import { plural } from "../words.ts";
 export default {
   title: "Modules",
   module: "Module",
-  itsObjects: "Ses objets",
-  /** Those that the tenant made. */
-  ownLists: (tenant: string) => `Listes de ${tenant}`,
+  objects: "Objets",
+  lists: "Listes de valeurs",
+  /** What a module has, by theme. */
+  groups: {
+    data: "Données",
+    screens: "Écrans",
+    automation: "Automatismes",
+    company: "Commun à toute l'entreprise",
+  },
+  seeAll: "Voir la liste",
+  /** Back to the module where someone was. */
+  backTo: (module: string) => `Vers ${module}`,
   diagramOf: (object: string) => `Diagramme de l'objet ${object}`,
   diagramOfList: (list: string) => `Diagramme de la liste ${list}`,
-  tableHelp: "Flèches haut et bas pour parcourir ses champs.",
+  tableHelp: "Flèches haut et bas pour parcourir ses champs. F2 pour renommer.",
   linkHelp: "Entrée pour voir la liaison.",
   zoomIn: "Agrandir",
   zoomOut: "Réduire",
@@ -50,6 +59,7 @@ export default {
     url: "Lien",
     country: "Pays",
     value: "Liste",
+    file: "Fichier",
     group: "Groupe",
   },
 
@@ -80,6 +90,8 @@ export default {
   nowhere: "Aucune fiche",
   unused: "Inutilisée",
   usedBy: "Utilisée par",
+  /** Under a family of the menu that has nothing. */
+  noneYet: "Rien pour l'instant",
   noUser: "Aucun champ",
   archivedUser: (user: string) => `${user} (archivé)`,
   tree: "Hiérarchie",
@@ -104,13 +116,24 @@ export default {
   keptThere: "Elle reste, avec « À changer »",
   open: (name: string) => `Ouvrir ${name}`,
 
+  newFieldName: "Nom du nouveau champ",
+  rename: "Double-cliquez pour renommer",
+  addFieldTo: (table: string) => `Nouveau champ dans « ${table} »`,
+  singularName: "Nom au singulier",
+  englishMissing: "Ajoutez le nom en anglais : il sert à créer la clé.",
   addField: "Ajouter un champ",
   newField: "Nouveau champ",
   createField: "Créer le champ",
+  createFieldAndAnother: "Créer et ajouter un autre",
   fieldCreated: (name: string) => `Le champ « ${name} » est créé.`,
   fieldDeleted: (name: string) => `Le champ « ${name} » est supprimé.`,
   deleteField: "Supprimer le champ",
   fieldUnused: "Aucune fiche ne l'utilise.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Fond du diagramme",
+  },
   fieldArchived: "Champ archivé : il n'apparaît plus dans les fiches, mais ses valeurs sont gardées.",
   noField: "Aucun champ pour le moment.",
 
@@ -153,6 +176,8 @@ export default {
   /** One of a list. */
   oneValue: "valeur",
   newList: "Nouvelle liste",
+  createList: "Créer la liste",
+  listMade: "La liste est créée. Ajoutez maintenant ses valeurs.",
   listName: "Nom de la liste",
   listExample: "Exemple : Origines du contact",
   treeHelp: "Une valeur peut faire partie d'une autre.",
@@ -164,6 +189,7 @@ export default {
   /** Asked when something is created, when the company has another language. */
   englishName: "Nom en anglais",
   englishHelp: "Sert à créer la clé.",
+  proposed: "Traduit automatiquement : corrigez-le si besoin.",
   englishListName: "Nom de la liste en anglais",
   listKey: "Clé de la liste",
   keyHelp: "Créée à partir du nom en anglais. Elle ne changera plus.",
@@ -172,7 +198,6 @@ export default {
   addInCopy: "Ajoutez la valeur dans un environnement de test, puis appliquez-la en production.",
   changeInCopy:
     "Les réglages de la production sont verrouillés. Changez la liste dans un environnement de test, puis appliquez-la en production.",
-  renameListHelp: "Les fiches ne changent pas.",
   listNameTaken: (name: string) => `« ${name} » existe déjà : choisissez un autre nom.`,
   listStays: (fields: number): string =>
     fields === 1
@@ -185,6 +210,6 @@ export default {
   },
   listDeleted: (name: string) => `La liste « ${name} » est supprimée.`,
   /** After its last field is deleted. */
-  listKept: (name: string, tenant: string) => `Sa liste « ${name} » reste dans « Listes de ${tenant} ».`,
+  listKept: (name: string) => `Sa liste « ${name} » reste dans « Listes de valeurs ».`,
   saved: "Modifications enregistrées.",
 };

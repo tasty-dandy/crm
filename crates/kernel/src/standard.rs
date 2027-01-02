@@ -1,10 +1,12 @@
-//! The two standards that every table of records follows. Its place in the
+//! The standards that every table of records follows. Its place in the
 //! [`structure`](crate::structure) of its module tells which: an object of its
-//! own, or a part of one. The values of lists, and the inner tables of the
-//! properties, are not records and follow none.
+//! own, or a part of one. [`Follower`] is the third. The values of lists, and the inner
+//! tables of the properties, are not records and follow none.
 //!
 //! What the code tells is checked when the program starts, and the columns
 //! when a database is opened.
+
+use std::sync::Arc;
 
 use sqlx::PgConnection;
 
@@ -14,6 +16,21 @@ use crate::{Module, RegistryError};
 
 /// Of every object, besides its name and the person in charge.
 const DATES: [&str; 3] = ["created_at", "updated_at", "archived_at"];
+
+/// A table whose rows each follow a record of any type, that of a tenant included: no
+/// key of the database can lead there. They have no page, no name and nobody in charge:
+/// the history of the record tells their events, which name it among what they are
+/// about.
+#[derive(Clone, Copy, Debug)]
+pub struct Follower {
+    /// Type of object of its rows.
+    pub object: &'static str,
+    /// Full name of the table.
+    pub table: &'static str,
+    /// The columns with the type of the record, and its id: several for what follows
+    /// more than one.
+    pub to: &'static [(&'static str, &'static str)],
+}
 
 enum Standard {
     /// Exists on its own, with a page and a list. It has a name, someone in
@@ -28,6 +45,7 @@ enum Standard {
         /// Table of the record.
         to: &'static str,
     },
+    Follower(&'static Follower),
 }
 
 /// The tables of records that a module declares, each with its standard. Fails
@@ -40,6 +58,11 @@ fn declared(module: &dyn Module) -> Result<Vec<(&'static str, Standard)>, Regist
             continue;
         }
         if module.unlocked().contains(&object.table) {
+            continue;
+        }
+        let mut followers = module.followers().iter();
+        if let Some(follower) = followers.find(|follower| follower.table == object.table) {
+            tables.push((object.table, Standard::Follower(follower)));
             continue;
         }
         let place = shown.iter().find(|table| table.object == object.name);
@@ -86,9 +109,99 @@ impl ObjectTable {
     }
 }
 
-/// Refuses a module whose tables do not say their standard.
-pub(crate) fn check(module: &dyn Module) -> Result<(), RegistryError> {
-    declared(module).map(|_| ())
+/// Refuses a module whose tables do not say their standard, or that does not say what a merge
+/// does to them. `modules`: all of them.
+pub(crate) fn check(module: &dyn Module, modules: &[Arc<dyn Module>]) -> Result<(), RegistryError> {
+    let declared = declared(module)?;
+    let objects = objects(modules)?;
+    let of_name = |name: &str| {
+        let mut all = modules.iter().flat_map(|module| module.objects());
+        all.any(|object| object.name == name && objects.contains(&object.table))
+    };
+    let mut leading: Vec<(&str, &str)> = Vec::new();
+    for (table, standard) in &declared {
+        match standard {
+            Standard::Object { .. } => {}
+            Standard::Linked { owner, .. } => leading.push((table, owner)),
+            Standard::Follower(follower) => {
+                leading.extend(follower.to.iter().map(|(_, id)| (*table, *id)));
+            }
+        }
+    }
+    for object in module.objects() {
+        let parts = object.parts.iter().map(|part| (part.table, part.links));
+        for (table, links) in parts.chain([(object.table, object.links)]) {
+            let links = links.iter().filter(|(_, to)| of_name(to));
+            leading.extend(links.map(|(column, _)| (table, *column)));
+        }
+    }
+    match leading.into_iter().find(|one| !holds(module, *one)) {
+        Some((table, column)) => Err(RegistryError::UntoldHolding {
+            table: table.to_owned(),
+            column: column.to_owned(),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The tables of all the types of record of the program.
+fn objects(modules: &[Arc<dyn Module>]) -> Result<Vec<&'static str>, RegistryError> {
+    let mut all = Vec::new();
+    for module in modules {
+        let declared = declared(module.as_ref())?.into_iter();
+        let objects = declared.filter(|(_, one)| matches!(one, Standard::Object { .. }));
+        all.extend(objects.map(|(table, _)| table));
+    }
+    Ok(all)
+}
+
+/// The module says what becomes of this column when two records are merged.
+fn holds(module: &dyn Module, (table, column): (&str, &str)) -> bool {
+    let mut all = module.holdings().iter();
+    all.any(|one| one.table == table && one.column == column)
+}
+
+/// The same once its tables are there: a column that leads to a type of record, or that is
+/// called as if it did. What a tenant adds is not its own: the schemas see to it.
+pub(crate) async fn check_holdings(
+    tx: &mut PgConnection,
+    module: &dyn Module,
+    modules: &[Arc<dyn Module>],
+) -> Result<(), RegistryError> {
+    let found: Vec<(String, String)> = sqlx::query_as(
+        "SELECT n.nspname || '.' || c.relname, a.attname::text
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.atttypid = 'uuid'::regtype
+           -- What tells the past does not change.
+           AND NOT EXISTS (SELECT FROM pg_trigger t
+                           WHERE t.tgrelid = c.oid AND t.tgname = 'append_only')
+           -- Nor the settings, where a record is something else.
+           AND NOT EXISTS (SELECT FROM pg_trigger t
+                           WHERE t.tgrelid = c.oid
+                             AND t.tgfoid = 'kernel.refuse_locked_settings'::regproc)
+           -- Nor the columns and the tables of values that a tenant adds.
+           AND NOT starts_with(a.attname::text, 'x_')
+           AND NOT EXISTS (SELECT FROM pg_trigger t
+                           WHERE t.tgrelid = c.oid
+                             AND t.tgfoid = 'kernel.track_inner'::regproc)
+           AND (a.attname IN ('record_id', 'object_id') OR EXISTS (
+               SELECT FROM pg_constraint k
+                   JOIN pg_class t ON t.oid = k.confrelid
+                   JOIN pg_namespace tn ON tn.oid = t.relnamespace
+               WHERE k.conrelid = c.oid AND k.contype = 'f' AND a.attnum = ANY (k.conkey)
+                 AND tn.nspname || '.' || t.relname = ANY ($2)))
+         ORDER BY 1, 2",
+    )
+    .bind(module.name())
+    .bind(objects(modules)?)
+    .fetch_all(tx)
+    .await?;
+    let mut found = found.into_iter();
+    match found.find(|(table, column)| !holds(module, (table, column))) {
+        Some((table, column)) => Err(RegistryError::UntoldHolding { table, column }),
+        None => Ok(()),
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -164,6 +277,17 @@ impl Table {
                     return Err(lacks(format!(
                         "the choice of nobody: {in_charge} is NOT NULL"
                     )));
+                }
+            }
+            Standard::Follower(Follower { to, .. }) => {
+                for column in to.iter().flat_map(|to| [to.0, to.1]) {
+                    if !has(&self.required, column) {
+                        return Err(RegistryError::Substandard {
+                            table,
+                            standard: "a follower",
+                            lacks: format!("what it follows: {column} must be NOT NULL"),
+                        });
+                    }
                 }
             }
             Standard::Linked { owner, to } => {

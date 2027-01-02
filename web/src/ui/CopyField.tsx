@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 import { t } from "../i18n/index.ts";
 import { Button, Labeled } from "./controls.tsx";
 
-/** A value to take elsewhere. */
-export function CopyField({ label, value }: { label: string; value: string }) {
-  const input = useRef<HTMLInputElement>(null);
+/** A value to take elsewhere. `rows`: how many of its lines are seen, when it has several. */
+export function CopyField({ label, value, rows }: { label: string; value: string; rows?: number }) {
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -20,7 +20,11 @@ export function CopyField({ label, value }: { label: string; value: string }) {
       <Labeled label={label}>
         {(attributes) => (
           <span className="reach-row">
-            <input {...attributes} ref={input} readOnly value={value} />
+            {rows ? (
+              <textarea {...attributes} ref={input} readOnly rows={rows} value={value} spellCheck={false} />
+            ) : (
+              <input {...attributes} ref={input} readOnly value={value} />
+            )}
             <Button onClick={() => void copy()}>{t.providers.copy}</Button>
           </span>
         )}

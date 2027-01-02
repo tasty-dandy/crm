@@ -7,6 +7,13 @@ const links: typeof fr = {
   pick: "Im Diagramm auswählen",
   picking: "Klicken Sie im Diagramm auf das Objekt, zu dem dieses Feld führt.",
   missing: "Fehlt ein Objekt? Sein Modul ist unter „Benötigt“ nicht angekreuzt.",
+  /** The guards of a link. */
+  constraint: "Bedingung",
+  constraintHelp: "Der gewählte Eintrag muss diesen Guard erfüllen. Sonst wird nichts gespeichert.",
+  noConstraint: "Keine",
+  searchFilter: "Suchfilter",
+  searchFilterHelp: "Die Suche schlägt nur Einträge vor, die diesen Guard erfüllen. Nichts wird abgelehnt.",
+  noSearchFilter: "Keiner",
   chooseModules: "Benötigte Module auswählen",
   saveAndReturn: "Speichern und zurück zum Feld",
   modulesSaved: "Die benötigten Module sind gespeichert. Machen Sie mit Ihrem Feld weiter.",

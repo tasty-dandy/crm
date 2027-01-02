@@ -13,11 +13,13 @@ const common: Texts["common"] = {
   member: "Miembro",
 
   save: "Guardar",
+  isSaved: "Guardado",
   cancel: "Cancelar",
   close: "Cerrar",
   edit: "Modificar",
   change: "Cambiar",
   delete: "Eliminar",
+  actions: "Acciones",
   remove: "Quitar",
   add: "Añadir",
   archive: "Archivar",
@@ -27,6 +29,7 @@ const common: Texts["common"] = {
   editThis: (name) => `Modificar ${name}`,
   removeThis: (name) => `Quitar ${name}`,
   editing: (name) => `Modificar «${name}»`,
+  deleteNamed: (name) => `Eliminar «${name}»`,
   deleting: (name) => `¿Eliminar «${name}»?`,
   noWayBack: "Esta acción no se puede deshacer.",
 
@@ -43,6 +46,7 @@ const common: Texts["common"] = {
 
   leaving: "¿Salir sin guardar?",
   leavingLoses: "Se perderán sus cambios.",
+  saveAndLeave: "Guardar y salir",
   keepTyping: "Seguir escribiendo",
   leave: "Salir sin guardar",
 

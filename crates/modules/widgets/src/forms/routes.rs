@@ -7,7 +7,7 @@ use axum::{Extension, Router};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::services::Caller;
 use crm_kernel::{Context, Db, Permission, Result, culture};
-use crm_schemas::{CREATE_MODULES, WRITE, begin_module};
+use crm_schemas::{CREATE_MODULES, ToldAction, WRITE, begin_module};
 use crm_services::Found;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::code::Script;
 use super::model::{Form, FormDetail, FormDraft, FormInput, check_files, check_key, check_places};
 use super::rights::{self, Action, Call, Right};
-use super::store;
+use super::{building, store};
 use crate::data::Data;
 use crate::model::{Definition, WidgetDraft};
 use crate::page;
@@ -24,6 +24,7 @@ use crate::page;
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(all).post(create))
+        .route("/new", get(new))
         .route("/preview", post(preview))
         .route("/{id}", get(detail).put(update).delete(delete))
         .route("/{id}/code", get(code))
@@ -34,6 +35,12 @@ pub fn routes() -> Router<Db> {
 async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Form>>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
     Ok(Json(store::all(&mut tx).await?))
+}
+
+/// The action that makes one.
+async fn new(State(db): State<Db>, ctx: Context) -> Result<Json<ToldAction>> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    Ok(Json(building::adding(&mut tx).await?))
 }
 
 async fn detail(

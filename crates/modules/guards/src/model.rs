@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crm_kernel::culture::Labels;
 use crm_kernel::uses::Usage;
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,37 @@ pub struct Guard {
     pub labels: Labels,
     #[ts(as = "Group")]
     pub definition: Json<Group>,
+}
+
+impl Guard {
+    /// What it looks at on the record itself: its fields, and the relations that start from it.
+    pub fn looks_at(&self) -> (BTreeSet<&str>, BTreeSet<&str>) {
+        let mut found = (BTreeSet::new(), BTreeSet::new());
+        let mut left: Vec<&Condition> = self.definition.conditions.iter().collect();
+        while let Some(condition) = left.pop() {
+            match condition {
+                Condition::Field { field, .. } => drop(found.0.insert(field.as_str())),
+                Condition::Group { conditions, .. } => left.extend(conditions),
+                Condition::Related { relation, .. } => drop(found.1.insert(relation.as_str())),
+            }
+        }
+        found
+    }
+
+    /// Whether the same record can meet it for someone, and not for someone else: « est moi ».
+    pub fn depends_on_who_looks(&self) -> bool {
+        let mut left: Vec<&Condition> = self.definition.conditions.iter().collect();
+        while let Some(condition) = left.pop() {
+            match condition {
+                Condition::Field { is, .. } if *is == Comparison::Me => return true,
+                Condition::Field { .. } => (),
+                Condition::Group { conditions, .. } | Condition::Related { conditions, .. } => {
+                    left.extend(conditions);
+                }
+            }
+        }
+        false
+    }
 }
 
 /// A guard for the screens.
@@ -156,4 +189,34 @@ pub enum Comparison {
     Me,
     Empty,
     Filled,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_guard_about_me_is_found_wherever_it_says_so() {
+        let guard = |conditions: Value| Guard {
+            id: Uuid::nil(),
+            key: "mine".to_owned(),
+            object: "account".to_owned(),
+            other: None,
+            labels: Labels::default(),
+            definition: Json(
+                serde_json::from_value(json!({ "matching": "all", "conditions": conditions }))
+                    .unwrap(),
+            ),
+        };
+        let me = json!({ "type": "field", "field": "owner_id", "is": "me" });
+        let filled = json!({ "type": "field", "field": "owner_id", "is": "filled" });
+        let related = json!({ "type": "related", "relation": "contacts", "quantity": "some",
+                              "matching": "all", "conditions": [me] });
+        let inside = json!({ "type": "group", "matching": "any", "conditions": [filled, related] });
+        assert!(guard(json!([me])).depends_on_who_looks());
+        assert!(guard(json!([inside])).depends_on_who_looks());
+        assert!(!guard(json!([filled])).depends_on_who_looks());
+    }
 }

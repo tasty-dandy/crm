@@ -1,8 +1,10 @@
 import { type ComponentType, lazy, Suspense, useMemo } from "react";
 import type { OwnPage } from "../../api/types/OwnPage.ts";
 import type { ObjectLook, ScreenModule } from "../../core/module.ts";
+import { t } from "../../i18n/index.ts";
 import { named, ownName } from "../../i18n/names.ts";
-import { LoadFailure, Loading } from "../../ui/controls.tsx";
+import { Loading } from "../../ui/controls.tsx";
+import { missingScreen } from "../../ui/outdated.tsx";
 import { objectsOf } from "../schemas/objects/model.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
 import { pageAt, pathToPage } from "../widgets/address.ts";
@@ -11,12 +13,9 @@ import { SeenPage } from "../widgets/pages/SeenPage.tsx";
 
 /** They only come when someone composes a page. */
 const load = () => import("../widgets/pages/PagesPage.tsx");
-/** The program may have changed since this page was opened. */
-const failed = (error: unknown) => ({
-  default: () => <LoadFailure error={error} retry={() => location.reload()} />,
-});
-const Compose = lazy(() => load().then((page) => ({ default: page.ComposePage }), failed));
-const New = lazy(() => load().then((page) => ({ default: page.NewPage }), failed));
+const Compose = lazy(() => load().then((page) => ({ default: page.ComposePage }), missingScreen));
+const New = lazy(() => load().then((page) => ({ default: page.NewPage }), missingScreen));
+const NewTitle = lazy(() => load().then((page) => ({ default: page.NewTitle }), missingScreen));
 
 const shown = (Page: ComponentType) => (
   <Suspense fallback={<Loading />}>
@@ -44,13 +43,14 @@ export const pages: ScreenModule = {
       () => ({
         waiting: isPending,
         menu: () =>
-          data.map(({ module, key, labels, screen, read, follows, in_menu }) => ({
+          data.map(({ module, key, labels, kind, screen, read, under, follows, in_menu }) => ({
             path: pageAt(module, key),
             label: named(labels),
             icon: "page",
             color: "purple",
-            permission: read,
+            ...(kind === "title" ? { title: true } : { permission: read }),
             name: screen,
+            ...(under && { under }),
             ...(follows && { follows }),
             hidden: !in_menu,
           })),
@@ -69,13 +69,21 @@ export const pages: ScreenModule = {
       return table && ownName(table.names);
     };
     return {
-      page: { ...look(data), value: (field, value) => (field === "follows" ? nameOf(value) : undefined) },
+      page: {
+        ...look(data),
+        value: (field, value) => {
+          // A page could be a list, before a list was placed on it.
+          if (field === "kind") return t.pages.kinds[value as keyof typeof t.pages.kinds];
+          return ["object", "under", "follows"].includes(field) ? nameOf(value) : undefined;
+        },
+      },
     };
   },
   routes: [
     { path: "pages/:module/:page", element: <SeenPage /> },
     // Under « Modules ».
     { path: "objets/nos-modules/:module/nouvelle-page", element: shown(New) },
+    { path: "objets/nos-modules/:module/nouveau-titre", element: shown(NewTitle) },
     { path: "objets/nos-modules/:module/pages/:page", element: shown(Compose) },
   ],
 };

@@ -105,6 +105,42 @@ pub fn moment_of(path: &str) -> Option<&str> {
 /// Saves a whole database, as it is, in a new folder. Nothing remains there
 /// after a failure.
 pub async fn back_up(database: &PgConnectOptions, place: &Path) -> Result<()> {
+    dump(database, place, &[], &[]).await
+}
+
+/// The same for the system database, where the rows of each tenant are hidden from those who
+/// do not ask for all of them: Greenmask would leave them out without a word.
+pub async fn back_up_system(database: &PgConnectOptions, place: &Path) -> Result<()> {
+    let everything = [("PGOPTIONS", "-c app.whole_backup=on")];
+    // Under such a policy, PostgreSQL also gives the columns that it computes itself, and
+    // then refuses them when they are put back: the others are named.
+    let mut connection = database.connect().await?;
+    let tables: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT n.nspname::text, c.relname::text,
+                format('SELECT %s FROM %I.%I',
+                       string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum)
+                           FILTER (WHERE a.attgenerated = ''), n.nspname, c.relname)
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE c.relkind = 'r' AND c.relrowsecurity
+         GROUP BY n.nspname, c.relname HAVING bool_or(a.attgenerated <> '')",
+    )
+    .fetch_all(&mut connection)
+    .await?;
+    connection.close().await?;
+    let tables = tables
+        .into_iter()
+        .map(|(schema, name, query)| json!({ "schema": schema, "name": name, "query": query }));
+    dump(database, place, &everything, &tables.collect::<Vec<_>>()).await
+}
+
+/// `tables` are those to read in their own way.
+async fn dump(
+    database: &PgConnectOptions,
+    place: &Path,
+    session: &[(&str, &str)],
+    tables: &[Value],
+) -> Result<()> {
     let folder = Folder::new()?;
     let target = Target::new(database)?;
     let place = std::path::absolute(place).map_err(file_error)?;
@@ -112,7 +148,10 @@ pub async fn back_up(database: &PgConnectOptions, place: &Path) -> Result<()> {
         "common": { "pg_bin_path": programs(&[database]).await?, "tmp_dir": "." },
         "log": { "level": "warn" },
         "storage": { "type": "directory", "directory": { "path": place } },
-        "dump": { "pg_dump_options": { "dbname": target.url } },
+        "dump": {
+            "pg_dump_options": { "dbname": target.url },
+            "transformation": tables,
+        },
     });
     let settings = serde_json::to_vec_pretty(&settings)?;
     fs::write(folder.0.join(GREENMASK), settings).map_err(file_error)?;
@@ -121,7 +160,7 @@ pub async fn back_up(database: &PgConnectOptions, place: &Path) -> Result<()> {
     builder.create(&place).map_err(file_error)?;
     let place = Unfinished(Some(place));
     let arguments = ["--config", GREENMASK, "dump"];
-    run("greenmask", &arguments, &folder, &target, &[]).await?;
+    run("greenmask", &arguments, &folder, &target, session).await?;
     place.keep();
     Ok(())
 }
@@ -162,23 +201,6 @@ pub fn size_of(folder: &Path) -> Option<u64> {
         };
     }
     Some(total)
-}
-
-/// The oldest backups of a folder, whose names follow the order of time: all
-/// but the last `count` ones.
-pub fn old_backups(folder: &Path, count: usize) -> Result<Vec<PathBuf>> {
-    let entries = fs::read_dir(folder).map_err(file_error)?;
-    let mut backups = entries
-        .map(|entry| Ok(entry?.path()))
-        .collect::<io::Result<Vec<_>>>()
-        .map_err(file_error)?;
-    backups.sort();
-    backups.truncate(backups.len().saturating_sub(count));
-    Ok(backups)
-}
-
-pub fn remove(backup: &Path) -> Result<()> {
-    fs::remove_dir_all(backup).map_err(file_error)
 }
 
 /// A backup, that goes away unless it is whole.
@@ -225,9 +247,9 @@ pub async fn copy(
     )
     .await?;
     // Rows put there without an event, as by a migration. The history of the
-    // copy starts with them.
+    // copy starts with them. The values made up for it can be the same by chance.
     let session = format!(
-        "-c app.actor=migration -c app.operation_id={}",
+        "-c app.actor=migration -c app.made_up=on -c app.operation_id={}",
         Uuid::now_v7()
     );
     let arguments = [&settings[..], &["restore", "latest"]].concat();
@@ -418,7 +440,7 @@ impl Drop for Folder {
     }
 }
 
-fn file_error(error: io::Error) -> Error {
+pub fn file_error(error: io::Error) -> Error {
     Error::Internal(format!("files: {error}"))
 }
 
@@ -447,16 +469,6 @@ mod tests {
         assert_eq!(closest(found(), 17), Some("new".into()));
         assert_eq!(closest(found(), 15), Some("old".into()));
         assert_eq!(closest(found(), 18), None);
-    }
-
-    #[test]
-    fn all_but_the_latest_backups_are_old() {
-        let folder = Folder::new().unwrap();
-        for name in ["3", "1", "2"] {
-            fs::create_dir(folder.0.join(name)).unwrap();
-        }
-        assert_eq!(old_backups(&folder.0, 2).unwrap(), [folder.0.join("1")]);
-        assert_eq!(old_backups(&folder.0, 5).unwrap(), [] as [PathBuf; 0]);
     }
 
     #[test]

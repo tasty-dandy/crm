@@ -1,17 +1,19 @@
 //! Cultures: a language and the customs of a country. Each tenant opens some
 //! of them, one being its reference; each member picks one of these.
 //!
-//! The server speaks no language: it gives reasons, and the names that tenants
-//! typed in each language. Screens put them into words.
+//! The server gives reasons, and the names that tenants typed in each language:
+//! screens put them into words. It only speaks itself in [e-mails](crate::emails).
 
 use std::collections::BTreeMap;
 
+use axum::http::HeaderMap;
+use axum::http::header::ACCEPT_LANGUAGE;
 use serde::{Deserialize, Serialize};
 use sqlx::postgres::{PgHasArrayType, PgTypeInfo};
 use ts_rs::TS;
 
 use crate::text::optional;
-use crate::{Error, Reason, Result, TenantTx};
+use crate::{Context, Error, Reason, Result, TenantTx};
 
 /// Languages in which the screens exist.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
@@ -26,6 +28,26 @@ pub enum Language {
 }
 
 impl Language {
+    pub const ALL: [Self; 5] = [Self::Fr, Self::En, Self::Es, Self::De, Self::It];
+
+    /// As written in a sentence.
+    pub const fn names(self) -> Names {
+        match self {
+            Self::Fr => Names::new("français", "French", "francés", "Französisch", "francese"),
+            Self::En => Names::new("anglais", "English", "inglés", "Englisch", "inglese"),
+            Self::Es => Names::new("espagnol", "Spanish", "español", "Spanisch", "spagnolo"),
+            Self::De => Names::new("allemand", "German", "alemán", "Deutsch", "tedesco"),
+            Self::It => Names::new("italien", "Italian", "italiano", "Italienisch", "italiano"),
+        }
+    }
+
+    /// The one of a code that was kept.
+    pub fn coded(code: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|language| language.code() == code)
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Self::Fr => "fr",
@@ -108,6 +130,60 @@ pub async fn reference(tx: &mut TenantTx) -> Result<Culture> {
         .await?)
 }
 
+/// The language to answer in: the one that the program asks for, else that of the person,
+/// else that of the tenant.
+pub async fn asked(tx: &mut TenantTx, ctx: &Context, headers: &HeaderMap) -> Result<Language> {
+    let asked = headers.get(ACCEPT_LANGUAGE);
+    let asked = asked.and_then(|header| preferred(header.to_str().ok()?));
+    if let Some(language) = asked {
+        return Ok(language);
+    }
+    let own: Option<Option<Culture>> =
+        sqlx::query_scalar("SELECT culture FROM kernel.members WHERE user_id = $1")
+            .bind(ctx.user_id())
+            .fetch_optional(tx.conn())
+            .await?;
+    match own.flatten() {
+        Some(own) => Ok(own.language()),
+        None => Ok(reference(tx).await?.language()),
+    }
+}
+
+/// The language of the program that comes first in an `Accept-Language`.
+fn preferred(header: &str) -> Option<Language> {
+    let mut best: Option<(f32, Language)> = None;
+    for one in header.split(',') {
+        let mut parts = one.split(';').map(str::trim);
+        let tag = parts.next().unwrap_or_default();
+        let code = tag.split('-').next().unwrap_or_default();
+        let code = code.to_ascii_lowercase();
+        let known = Language::ALL.into_iter().find(|one| one.code() == code);
+        let weight = parts.find_map(|part| part.strip_prefix("q="));
+        let weight = weight.map_or(Some(1.0), |weight| weight.parse().ok());
+        if let (Some(language), Some(weight)) = (known, weight)
+            && weight > best.map_or(0.0, |(weight, _)| weight)
+        {
+            best = Some((weight, language));
+        }
+    }
+    best.map(|(_, language)| language)
+}
+
+/// The languages in which a tenant names things: that of its culture, then the others.
+pub async fn languages(tx: &mut TenantTx) -> Result<Vec<Language>> {
+    let (own, others): (Culture, Vec<Culture>) =
+        sqlx::query_as("SELECT culture, cultures FROM kernel.settings")
+            .fetch_one(tx.conn())
+            .await?;
+    let mut all = vec![own.language()];
+    for culture in others {
+        if !all.contains(&culture.language()) {
+            all.push(culture.language());
+        }
+    }
+    Ok(all)
+}
+
 /// A name typed by a tenant, in one or several languages.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -119,23 +195,35 @@ impl FromIterator<(Language, String)> for Labels {
     }
 }
 
-impl From<Names> for Labels {
-    fn from(names: Names) -> Self {
-        let languages = [
+impl Labels {
+    /// A name that nobody translates, such as that of a file.
+    pub fn in_every_language(name: &str) -> Self {
+        let all = [
             Language::Fr,
             Language::En,
             Language::Es,
             Language::De,
             Language::It,
         ];
-        languages
-            .map(|language| (language, names.get(language).to_owned()))
+        all.map(|language| (language, name.to_owned()))
             .into_iter()
             .collect()
     }
 }
 
+impl From<Names> for Labels {
+    fn from(names: Names) -> Self {
+        Self::in_each(|language| names.get(language).to_owned())
+    }
+}
+
 impl Labels {
+    /// Made in every language of the program.
+    pub fn in_each(name: impl Fn(Language) -> String) -> Self {
+        let languages = Language::ALL.into_iter();
+        languages.map(|one| (one, name(one))).collect()
+    }
+
     pub fn get(&self, language: Language) -> Option<&str> {
         self.0.get(&language).map(String::as_str)
     }
@@ -221,6 +309,21 @@ mod tests {
         let clean = given.clone().validated("labels", Language::Fr).unwrap();
         assert_eq!(clean, labels(&[(Language::Fr, "Nom")]));
         assert!(given.validated("labels", Language::En).is_err());
+    }
+
+    #[test]
+    fn the_language_is_the_first_known_one() {
+        for (header, language) in [
+            ("fr", Some(Language::Fr)),
+            ("de-CH, de;q=0.9, en;q=0.8", Some(Language::De)),
+            ("pt, es;q=0.4, it;q=0.7", Some(Language::It)),
+            ("pt-BR", None),
+            ("fr;q=0", None),
+            ("*", None),
+            ("", None),
+        ] {
+            assert_eq!(preferred(header), language, "{header}");
+        }
     }
 
     #[test]

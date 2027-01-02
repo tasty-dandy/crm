@@ -1,6 +1,15 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
+import { FieldText } from "./FieldText.tsx";
+import { PeopleValue } from "./People.tsx";
+import { FilesShown } from "./files/Files.tsx";
+import { CalculatedMark } from "./formula/Live.tsx";
+import { CalculatedFrom } from "./formula/States.tsx";
+import { isCalculated } from "./formula/pieces.ts";
+import { leadsToPeople } from "./people.ts";
+import { Pending } from "./Pending.tsx";
+import { isWide } from "./types.ts";
 import { isObject, nestedFields, type Values, valueText, withdrawnIn } from "./values.ts";
 import { MarkedText, ToChoose, WithMark } from "./Withdrawn.tsx";
 import { t } from "../../i18n/index.ts";
@@ -21,8 +30,16 @@ export function ExtendedValues({ fields, values, schemas, onChoose }: Props) {
       {fields
         .filter((field) => !field.archived_at || values[field.key] !== undefined)
         .map((field) => (
-          <div key={field.id} className={field.type === "object" ? "full" : undefined}>
-            <dt>{named(field.labels)}</dt>
+          <div key={field.id} className={isWide(field) ? "full" : undefined}>
+            <dt>
+              {named(field.labels)}
+              {isCalculated(field) && (
+                <>
+                  {" "}
+                  <CalculatedMark />
+                </>
+              )}
+            </dt>
             <dd>
               <Value field={field} value={values[field.key]} schemas={schemas} />
               <ToChoose
@@ -30,6 +47,8 @@ export function ExtendedValues({ fields, values, schemas, onChoose }: Props) {
                 label={named(field.labels)}
                 onChoose={onChoose && (() => onChoose(field))}
               />
+              {isCalculated(field) && <CalculatedFrom field={field} />}
+              <Pending field={field} schemas={schemas} />
             </dd>
           </div>
         ))}
@@ -47,6 +66,10 @@ function Value({
   schemas: ExtendedSchema[];
 }) {
   if (value === undefined || value === null) return <span className="plain muted">{t.common.notFilled}</span>;
+  if (field.type === "link" && leadsToPeople(field) && !field.masked) {
+    return <PeopleValue {...{ field, value, schemas }} />;
+  }
+  if (field.type === "file") return <FilesShown {...{ field, value, schemas }} />;
   if (field.type !== "object") {
     return (
       <span className="pre">
@@ -83,7 +106,11 @@ function Value({
                       "–"
                     ) : (
                       <WithMark field={column} value={cell} schemas={schemas}>
-                        {valueText(column, cell, schemas)}
+                        {column.format === "mermaid" ? (
+                          <FieldText field={column} value={cell} schemas={schemas} />
+                        ) : (
+                          valueText(column, cell, schemas)
+                        )}
                       </WithMark>
                     )}
                   </td>

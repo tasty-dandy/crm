@@ -6,14 +6,10 @@ const modules: Texts["modules"] = {
   created: "Das Modul ist angelegt.",
   oneOf: (tenant) => `Modul von ${tenant}`,
   testEnvironment: (name) => `Testumgebung „${name}“`,
-  description: "Beschreibung",
-  descriptionIn: (language) => `Beschreibung (${language})`,
 
   needs: "Benötigt",
-  needsHelp: "Sie können nur die Objekte, Listen und Formen der angekreuzten Module verwenden.",
   neededBy: "Benötigt von",
   none: "Kein Modul",
-  noObjectYet: "Kein Objekt",
 
   empty: "Dieses Modul hat noch kein Objekt.",
   emptyHelp: "Ein Objekt hat seine eigene Seite und seine eigene Liste, wie eine Firma.",
@@ -22,8 +18,7 @@ const modules: Texts["modules"] = {
   addObject: "Objekt hinzufügen",
   createObject: "Objekt anlegen",
   objectCreated: "Das Objekt ist angelegt. Nur der Administrator sieht es und kann es für ausgewählte Rollen freigeben.",
-  plural: "Im Plural",
-  pluralIn: (language) => `${language}, im Plural`,
+  seeRecords: "Einträge ansehen",
   supplied: "Vom CRM bereitgestellt",
   suppliedFields: "Name, Verantwortlich, Erstellungs- und Änderungsdatum",
   functions: "Funktionen",
@@ -33,7 +28,5 @@ const modules: Texts["modules"] = {
   toEdit: "Um ein Modul anzulegen oder zu ändern",
   elsewhere:
     "Ein Modul wird in einer Testumgebung angelegt und geändert und dann in die Produktion übernommen.",
-  notOpen:
-    "Um ein Modul anzulegen oder zu ändern, beginnen Sie zuerst, die Einstellungen dieser Umgebung zu ändern.",
 };
 export default modules;

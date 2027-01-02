@@ -7,8 +7,9 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::events::{Column, ObjectType, Part};
 use crate::records::RecordType;
-use crate::screens::{Screen, ScreenType, Supplied};
-use crate::structure::{ObjectTable, PartLook, PartTable};
+use crate::screens::{LINKED, Screen, ScreenType, Supplied};
+use crate::structure::{ObjectTable, PartTable};
+use crate::views::Shows;
 use crate::{Assignment, Permission, Result, TenantTx};
 
 /// Starts the name of the database schema of each module of a tenant, and no
@@ -27,8 +28,8 @@ pub struct OwnObject {
     pub object: ObjectType,
     pub table: ObjectTable,
     pub assignment: Assignment,
-    /// To see its records, then to change them and to archive them.
-    pub permissions: [Permission; 3],
+    /// To see its records, then to change them, to archive them and to merge them.
+    pub permissions: [Permission; 4],
     /// Its page.
     pub screen: Screen,
     pub supplied: Vec<Supplied>,
@@ -40,6 +41,8 @@ impl OwnObject {
             object: &self.object,
             table: &self.table,
             write: Some(self.permissions[1]),
+            archive: Some(self.permissions[2]),
+            merge: Some(self.permissions[3]),
             lists: Vec::new(),
             in_charge: Some(&self.assignment),
             relations: Vec::new(),
@@ -87,10 +90,25 @@ pub struct OwnPart {
     pub to: &'static str,
     pub part: Part,
     pub table: PartTable,
+    /// When it does not follow the rights of the record: whoever lacks the first one never
+    /// learns that it is there.
+    pub rights: Option<OwnRights>,
 }
 
-/// Start of the keys of the widgets that show these tables.
-const SUPPLIED: &str = "linked.";
+/// What lets people see and change a table linked to a type of record, apart from the record.
+#[derive(Clone, Copy, Debug)]
+pub struct OwnRights {
+    /// It needs the one that lets see the record.
+    pub read: Permission,
+    pub write: Permission,
+}
+
+impl OwnPart {
+    /// Whether whoever asks may know of it.
+    pub fn is_seen(&self, tx: &TenantTx) -> bool {
+        self.rights.is_none_or(|rights| tx.allows(rights.read))
+    }
+}
 
 /// What tells a type of record, then the tables that a tenant linked to it, by
 /// where they are: all of them stay until the program stops.
@@ -139,9 +157,7 @@ pub(crate) fn object_with(
         let mut fields = object.fields.to_vec();
         fields.extend(parts.iter().map(|one| Column {
             key: one.part.field,
-            names: match one.table.look {
-                PartLook::Table(names) | PartLook::Relation { names, .. } => names,
-            },
+            names: one.table.look.names(),
         }));
         let mut all = object.parts.to_vec();
         all.extend(parts.iter().map(|one| one.part));
@@ -187,29 +203,34 @@ pub(crate) fn screen_with(
     let Some(to) = record.map(|record| record.object.table) else {
         return screen;
     };
-    for part in parts.iter().copied().filter(|part| part.to == to) {
+    // What only some rows have is shown with them.
+    let on_page = |part: &&OwnPart| part.to == to && part.table.look.host().is_none();
+    for part in parts.iter().copied().filter(on_page) {
         let key = (place(part), vec![place(screen.screen)]);
         screen.supplied.push(once(&WIDGETS, key, || Supplied {
-            key: Box::leak(format!("{SUPPLIED}{}", part.part.table).into_boxed_str()),
-            names: match part.table.look {
-                PartLook::Table(names) | PartLook::Relation { names, .. } => names,
-            },
+            key: Box::leak(format!("{LINKED}{}", part.part.table).into_boxed_str()),
+            names: part.table.look.names(),
             screen: screen.screen.key,
             read: None,
             aside: false,
             past: true,
+            shows: Shows::Part,
+            fields: Some(part.part.table),
         }));
     }
     screen
 }
 
-/// The tables that the tenant linked to objects, as they are now.
+/// The tables that the tenant linked to objects, as they are now: those that whoever asks
+/// may know of. What has to know them all reads with every right: see
+/// [`look_as_them`](crate::events::look_as_them).
 pub(crate) async fn parts(tx: &mut TenantTx) -> Result<Vec<&'static OwnPart>> {
     let settings = tx.settings();
     let mut own = Vec::new();
     for module in settings.modules() {
         own.extend(module.own_parts(tx).await?);
     }
+    own.retain(|part| part.is_seen(tx));
     Ok(own)
 }
 

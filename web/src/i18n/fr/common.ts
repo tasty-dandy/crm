@@ -12,11 +12,14 @@ export default {
   member: "Membre",
 
   save: "Enregistrer",
+  /** On the button itself, while there is nothing to save. */
+  isSaved: "Enregistré",
   cancel: "Annuler",
   close: "Fermer",
   edit: "Modifier",
   change: "Changer",
   delete: "Supprimer",
+  actions: "Actions",
   remove: "Retirer",
   add: "Ajouter",
   archive: "Archiver",
@@ -26,6 +29,7 @@ export default {
   editThis: (name: string) => `Modifier ${name}`,
   removeThis: (name: string) => `Retirer ${name}`,
   editing: (name: string) => `Modifier « ${name} »`,
+  deleteNamed: (name: string) => `Supprimer « ${name} »`,
   deleting: (name: string) => `Supprimer « ${name} » ?`,
   noWayBack: "On ne pourra pas revenir en arrière.",
 
@@ -43,6 +47,7 @@ export default {
 
   leaving: "Quitter sans enregistrer ?",
   leavingLoses: "Vos changements seront perdus.",
+  saveAndLeave: "Enregistrer et quitter",
   keepTyping: "Continuer la saisie",
   leave: "Quitter sans enregistrer",
 

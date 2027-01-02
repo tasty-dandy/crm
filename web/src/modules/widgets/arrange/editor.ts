@@ -6,25 +6,31 @@ import type { PlacedWidget } from "../../../api/types/PlacedWidget.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
 import { languagesOf } from "../../../core/languages.ts";
 import { culture, t } from "../../../i18n/index.ts";
+import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
+import { isOwnTarget } from "../../schemas/keys.ts";
 import { type Node, rootOf, type Way } from "../tree/paths.ts";
 import type { Draft } from "./draft.ts";
 import type { Arrangement } from "./queries.ts";
 import type { Container, Direction } from "./sections.ts";
 import { blockOf, formSuits, isOfProgram, reaches } from "../blocks.ts";
 import type { Shown } from "../queries.ts";
+import type { GuardPlace, Settings } from "../definition.ts";
 import type { PageEditor } from "./pageDraft.ts";
+import { REPORTS } from "../address.ts";
 
-/** What the grid is about: an element, the widgets that can be added, or a path. */
+/** What the grid is about: an element, the widgets that cannot be added, or a path. */
 export type Panel =
   /** `key`: `null` for the whole screen. */
   | { type: "element"; key: string | null }
-  | { type: "form"; container: string; choice: Choice | null }
+  | { type: "refused"; container: string }
+  /** The page that a new link leads to. */
+  | { type: "link"; container: string; page: string | null }
   /** Of a widget that is there, before it is changed. */
   | { type: "path"; key: string; way: Way };
 
-/** One that is set in « Modules », or one that a module supplies. */
-export type Choice = { widget: string } | { supplied: string };
+/** One that is set in « Modules », one that a module supplies, or the list of a type of record. */
+export type Choice = { widget: string } | { supplied: string } | { list: string };
 
 /** What the grids need to know, and to do. */
 export interface Editor {
@@ -48,6 +54,10 @@ export interface Editor {
   remove: (key: string) => void;
   /** Goes to the page of a guard, which leads back to this place. */
   toGuard: (path: string, key: string) => void;
+  /** The same for a guard of what the widget placed there shows. */
+  toWidgetGuard: (path: string, key: string, place: GuardPlace) => void;
+  /** What a widget is and shows, wherever it is placed. `key`: that of the widget. */
+  setWidget: (key: string, settings: Settings) => void;
   /** The same for a new widget, which is then placed in this section. */
   toNewWidget: (container: string, name: string) => void;
   /** The same for the settings of a widget. */
@@ -76,6 +86,14 @@ export function homeOf(data: Pick<Arrangement, "modules" | "structure"> & {
   return blockOf(data.structure, object) ?? null;
 }
 
+/** The module that has a screen, of the program or of the tenant. */
+export const moduleOf = (
+  data: Pick<Arrangement, "modules" | "structure"> & {
+    screen: Pick<ArrangedScreen, "module" | "object">;
+  },
+): string | null =>
+  data.screen.module ?? (data.screen.object && blockOf(data.structure, data.screen.object)) ?? null;
+
 /**
  * Whether a screen can show the records of a type. One that comes with a module of the tenant only
  * shows those of this module, and of the ones that it needs.
@@ -88,6 +106,31 @@ export function inReach(
   return home === null || reaches(data, home, blockOf(data.structure, object) ?? "");
 }
 
+/** The other pages of the tenant that a link can lead to. */
+export const pagesFrom = (data: Pick<Arrangement, "screen" | "screens" | "modules" | "structure">) => {
+  if (data.screen.key === REPORTS) return [];
+  const home = homeOf(data);
+  return data.screens
+    .filter(
+      ({ key, module }) =>
+        module !== null &&
+        key !== data.screen.key &&
+        (home === null || reaches(data, home, module)),
+    )
+    .map(({ key, names }) => ({ value: key, label: named(names) }))
+    .toSorted((a, b) => byName(a.label, b.label));
+};
+
+/** The types of record that a page can list: those that the tenant made. */
+export const listedOn = (
+  data: Pick<Arrangement, "screen" | "objects" | "modules" | "structure">,
+) =>
+  data.screen.module === null
+    ? []
+    : data.objects
+        .filter(({ object }) => isOwnTarget(object) && inReach(data, object))
+        .toSorted((a, b) => byName(named(a.names), named(b.names)));
+
 /** The types of record, without the ways to those that a screen cannot show. */
 export const objectsOn = (
   data: Pick<Arrangement, "screen" | "objects" | "modules" | "structure">,
@@ -96,6 +139,10 @@ export const objectsOn = (
     ...one,
     relations: one.relations.filter(({ to }) => inReach(data, to)),
   }));
+
+/** A report is a table: the page of the reports takes nothing else. */
+export const goesOn = (screen: Pick<ArrangedScreen, "key"> | null, component: string) =>
+  screen?.key !== REPORTS || component === "table";
 
 /**
  * Whether a widget can have a form, on this screen if there is one. On the objects of the program,
@@ -106,16 +153,19 @@ export function formInReach(
   component: WidgetComponent,
   object: string,
 ): boolean {
-  if (!formSuits(data, component, object)) return false;
+  if (!goesOn(data.screen, component.key) || !formSuits(data, component, object)) return false;
   const { form } = component;
   const module = homeOf(data);
   if (!form || module === null || !isOfProgram(data, object)) return true;
   return reaches(data, module, form.module);
 }
 
-/** The words about a screen: a page that the tenant made shows no record. */
-export const textsOf = ({ screen }: Pick<Arrangement, "screen">) =>
-  screen.module === null ? t.arrange : { ...t.arrange, ...t.pages.arrange };
+/** The words about a screen: a page that the tenant made shows no record, as that of the reports. */
+export const textsOf = ({ screen }: Pick<Arrangement, "screen">) => ({
+  ...t.arrange,
+  ...(screen.module !== null && t.pages.arrange),
+  ...(screen.key === REPORTS && t.reports.arrange),
+});
 
 /** Where paths start: the record of the screen, or every type of record. */
 export function rootsOf(

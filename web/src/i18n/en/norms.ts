@@ -1,11 +1,12 @@
 import type { Texts } from "../index.ts";
 
 const norms: Texts["norms"] = {
+  title: "Formats",
+  intro: "A format tells what a text must look like, such as a contract number.",
   norm: "Format",
   none: "None",
   ofCrm: "Of the CRM",
   ofTenant: (tenant) => `Of ${tenant}`,
-  own: (tenant) => `Formats of ${tenant}`,
   oneOf: (tenant) => `Format of ${tenant}`,
 
   rule: "Rule",
@@ -25,10 +26,8 @@ const norms: Texts["norms"] = {
   refused: "✕ Refused",
 
   add: "New format",
-  create: "Create the format",
   created: (name) => `The format “${name}” is created and chosen. Now save the field.`,
   createdAlone: (name) => `The format “${name}” is created. Choose it in a “Text” field.`,
-  delete: "Delete the format",
   deleted: (name) => `The format “${name}” is deleted.`,
   unused: "No field uses it.",
   stays: (fields) =>

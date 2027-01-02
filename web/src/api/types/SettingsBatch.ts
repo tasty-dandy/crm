@@ -4,4 +4,8 @@ export type SettingsBatch = {
 /**
  * Who started, if a person did.
  */
-author: string | null, opened_at: string, };
+author: string | null, 
+/**
+ * Name of the program that did it for them.
+ */
+connection: string | null, opened_at: string, };

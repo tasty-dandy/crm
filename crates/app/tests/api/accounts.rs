@@ -212,8 +212,27 @@ async fn access_requires_a_live_token(pool: PgPool) {
         (
             StatusCode::OK,
             json!([
-                "schemas", "guards", "presets", "services", "widgets", "records", "linked",
-                "accounts", "contacts"
+                "schemas",
+                "guards",
+                "presets",
+                "services",
+                "widgets",
+                "webhooks",
+                "agenda",
+                "workflows",
+                "relations",
+                "refusals",
+                "records",
+                "linked",
+                "territories",
+                "accounts",
+                "contacts",
+                "transactions",
+                "imports",
+                "public_forms",
+                "feed",
+                "views",
+                "search"
             ])
         )
     );

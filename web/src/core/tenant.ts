@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
-import { request } from "../api/client.ts";
+import { request, sendFile } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
+import { checkOffered } from "../api/perform.ts";
+import type { Action } from "../api/types/Action.ts";
 import type { Production } from "../api/types/Production.ts";
-import type { MemberProfile } from "../api/types/MemberProfile.ts";
-import type { Role } from "../api/types/Role.ts";
+import type { ReadView } from "../api/types/ReadView.ts";
+import type { Similar } from "../api/types/Similar.ts";
 import type { TenantAccess } from "../api/types/TenantAccess.ts";
 import type { User } from "../api/types/User.ts";
-import { t } from "../i18n/index.ts";
+import { profileName, roleName } from "./names.ts";
 
 export interface TenantContext {
   tenant: TenantAccess;
@@ -18,14 +20,31 @@ export interface TenantContext {
   base: string;
 }
 
+/** Refusals that concern more than what was asked. */
+const TOLD_EVERYWHERE = [
+  "entry_blocked",
+  "settings_locked",
+  "other_batch_open",
+  "copy_behind",
+  "copy_in_progress",
+  "update_in_progress",
+  "records_paused",
+  "no_access",
+];
+
 export const CurrentTenant = createContext<TenantContext | null>(null);
 
-/** The CRM names itself the two roles that every tenant has, and their profiles. */
-export const roleName = ({ is_admin, is_default, name }: Role) =>
-  is_admin ? t.common.administrator : is_default ? t.common.member : name;
+/** Asks whether to go on with what takes something from the views that connections read. */
+export const AskAboutViews = createContext<(views: ReadView[]) => Promise<boolean>>(() =>
+  Promise.resolve(false),
+);
 
-export const profileName = ({ builtin, name }: Pick<MemberProfile, "builtin" | "name">) =>
-  builtin === "admin" ? t.common.administrator : builtin === "default" ? t.common.member : name;
+/** Asks whether what is being saved is another record than those that look like it. */
+export const AskAboutSimilar = createContext<(similar: Similar) => Promise<boolean>>(() =>
+  Promise.resolve(false),
+);
+
+export { profileName, roleName };
 
 /** That of someone who enters a tenant. */
 export const profileOf = ({
@@ -33,6 +52,12 @@ export const profileOf = ({
   profile_name,
 }: Pick<TenantAccess, "profile_builtin" | "profile_name">) =>
   profileName({ builtin: profile_builtin, name: profile_name });
+
+const viewsRead = (error: unknown) =>
+  error instanceof ApiError && error.reason?.reason === "views_read" ? error.reason.views : null;
+
+const similarTo = (error: unknown) =>
+  error instanceof ApiError && error.reason?.reason === "similar_records" ? error.reason : null;
 
 /** For display only: the server checks again. */
 export function isAllowed(tenant: TenantAccess, permission: string) {
@@ -45,19 +70,54 @@ export function useTenant() {
   if (!context) throw new Error("useTenant is only available inside a tenant");
   const { tenant, user, production, base } = context;
   const queryClient = useQueryClient();
-  async function api<T>(method: string, path: string, body?: unknown) {
+  const askAboutViews = useContext(AskAboutViews);
+  const askAboutSimilar = useContext(AskAboutSimilar);
+  async function api<T>(method: string, path: string, body?: unknown, { file = false } = {}) {
+    const send = (agreed: { accepted?: boolean; another?: boolean }): Promise<T> =>
+      request<T>(method, path, { body, tenant: tenant.id, file, ...agreed }).catch(
+        async (error: unknown) => {
+          // Nothing is saved yet, whatever it changes.
+          const views = viewsRead(error);
+          if (views && !agreed.accepted && (await askAboutViews(views))) {
+            return send({ ...agreed, accepted: true });
+          }
+          const similar = similarTo(error);
+          if (similar && !agreed.another && (await askAboutSimilar(similar))) {
+            return send({ ...agreed, another: true });
+          }
+          throw error;
+        },
+      );
+    const lookAgain = () =>
+      void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
     try {
-      return await request<T>(method, path, { body, tenant: tenant.id });
+      const answer = await send({});
+      // The band of a copy counts what changed in its settings.
+      if (production && method !== "GET") lookAgain();
+      return answer;
     } catch (error) {
       // Blocked or gone meanwhile: every screen must tell it.
-      if (
-        error instanceof ApiError &&
-        ["entry_blocked", "settings_locked", "records_locked", "records_paused", "no_access"].includes(error.reason?.reason ?? "")
-      ) {
-        void queryClient.invalidateQueries({ queryKey: ["access", tenant.id] });
+      if (error instanceof ApiError && TOLD_EVERYWHERE.includes(error.reason?.reason ?? "")) {
+        lookAgain();
       }
       throw error;
     }
+  }
+  /** For an action that the server told: see « Boutons et actions » in the README. */
+  function perform<T>(
+    action: Pick<Action<unknown>, "key" | "off">,
+    method: string,
+    path: string,
+    body?: unknown,
+    /** `file`: the answer is one, as a `Blob`. */
+    answer?: { file?: boolean },
+  ) {
+    checkOffered(action);
+    return api<T>(method, path, body, answer);
+  }
+  /** Sends a file, and tells how far it is. */
+  function send<T>(path: string, file: File, onProgress: (part: number) => void, signal: AbortSignal) {
+    return sendFile<T>(path, file, { tenant: tenant.id, onProgress, signal });
   }
   return {
     tenant,
@@ -66,5 +126,7 @@ export function useTenant() {
     can: (permission: string) => isAllowed(tenant, permission),
     path: (path: string) => `${base}/${path}`,
     api,
+    send,
+    perform,
   };
 }

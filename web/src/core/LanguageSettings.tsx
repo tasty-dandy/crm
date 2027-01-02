@@ -7,10 +7,11 @@ import { useAction } from "../api/useAction.ts";
 import * as i18n from "../i18n/index.ts";
 import { t } from "../i18n/index.ts";
 import { cultureName } from "../i18n/words.ts";
-import { Button, Checkbox, ErrorNote, Select } from "../ui/controls.tsx";
+import { Button, Checkbox, ErrorNote, SaveButton, Select } from "../ui/controls.tsx";
+import { useTyping } from "../ui/typing.ts";
 import { cultureIn } from "./culture.ts";
 import { accessQuery } from "./queries.ts";
-import { SettingsLockNote, useSettingsLock } from "./SettingsLock.tsx";
+import { useSettingsLock } from "./SettingsLock.tsx";
 import { useTenant } from "./tenant.ts";
 
 /** The languages of the tenant: those its members can choose, and its own one. */
@@ -33,15 +34,23 @@ export function LanguageSettings({
     cultures.length !== tenant.cultures.length ||
     cultures.some((culture) => !tenant.cultures.includes(culture));
   useEffect(() => onChanged(changed), [changed, onChanged]);
+  const opened = useTyping(cultures, setCultures);
+  const chosen = useTyping(reference, setReference);
   const save = useAction({
-    mutationFn: (body: TenantCultures) => api<TenantCultures>("PUT", "/tenant/cultures", body),
+    mutationFn: (body: TenantCultures) => {
+      opened.sends(cultures);
+      chosen.sends(reference);
+      return api<TenantCultures>("PUT", "/tenant/cultures", body);
+    },
     onSuccess: (kept) => {
-      setCultures(kept.cultures);
-      setReference(kept.culture);
+      opened.keeps(kept.cultures);
+      chosen.keeps(kept.culture);
       queryClient.setQueryData(
         accessQuery(tenant.id).queryKey,
         (access) => access && { ...access, ...kept },
       );
+      // The country of reference may follow the language, and its currency is then proposed.
+      void queryClient.invalidateQueries({ queryKey: [tenant.id, "currencies"] });
       const shown = cultureIn({ ...tenant, ...kept }, navigator.languages);
       if (shown !== i18n.culture || kept.culture !== i18n.reference) reload();
     },
@@ -59,7 +68,6 @@ export function LanguageSettings({
     >
       <h2 id="languages">{t.core.languages}</h2>
       <p className="muted">{t.core.languagesHelp}</p>
-      {tenant.is_admin && <SettingsLockNote />}
       <fieldset>
         <legend>{t.core.openLanguages}</legend>
         <div className="languages">
@@ -94,9 +102,7 @@ export function LanguageSettings({
         <output className="banner good">{t.core.settingsSaved}</output>
       )}
       <div className="row">
-        <Button type="submit" primary locked={locked} busy={save.isPending} idle={!changed}>
-          {t.common.save}
-        </Button>
+        <SaveButton changed={changed} busy={save.isPending} locked={locked} />
         <Button
           idle={!changed}
           onClick={() => {

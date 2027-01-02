@@ -14,9 +14,6 @@ export default {
   on: "Le",
   by: "Par",
   kept: "Données gardées",
-  restore: "Rétablir",
-  erase: "Supprimer pour de bon",
-  openFirst: "Pour le rétablir, commencez à modifier les réglages de cet environnement.",
   elsewhere: "Un module se rétablit dans un environnement de test, puis s'applique en production.",
   withModule: "Le module est archivé : rétablissez-le d'abord.",
   restoring: (name: string) => `Rétablir « ${name} » ?`,
@@ -41,6 +38,7 @@ export default {
   contains: (held: string) => `La production contient ${held} : que faire ?`,
   archiveHelp: "Il disparaît des écrans. Les données restent et peuvent revenir.",
   eraseHelp: "Les données sont effacées. Une sauvegarde est faite juste avant.",
+  neverErased: "Des fiches ont des informations dedans : elles sont gardées. Vous pouvez seulement l'archiver.",
   alreadyArchived:
     "Il est déjà archivé. Pour le garder, rétablissez-le dans l'environnement de test, ou abandonnez ce changement.",
   comesBack: (held: string) =>

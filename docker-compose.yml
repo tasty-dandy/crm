@@ -35,20 +35,46 @@ services:
       CRM_SECRET_KEY: ${SECRET_KEY:?à poser dans le .env}
       # Dev et uat sont toujours derrière Cloudflare, qui y écrit l'adresse du visiteur.
       CRM_CLIENT_ADDRESS_HEADER: CF-Connecting-IP
+      # Sans adresse, le CRM se passe de Superset.
+      CRM_REPORTS_URL: ${REPORTS_URL:-}
+      CRM_REPORTS_SECRET: ${REPORTS_SECRET:-}
     volumes:
       - backups_v2:/var/lib/crm/backups
+      - files_v1:/var/lib/crm/files
     ports:
       - "${APP_PORT:?à poser dans le .env}:3000"
+
+  # L'outil où l'on crée des rapports. Il ne démarre que si COMPOSE_PROFILES contient
+  # « reports » : voir « Superset » dans le README.
+  superset:
+    image: ghcr.io/tasty-dandy/crm-superset:${IMAGE_TAG:?à poser dans le .env}
+    profiles: [reports]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      CRM_PUBLIC_URL: ${PUBLIC_URL:?à poser dans le .env}
+      CRM_INTERNAL_URL: http://app:3000
+      # Le même que celui du CRM. Sans lui, Superset refuse de démarrer.
+      CRM_REPORTS_SECRET: ${REPORTS_SECRET:-}
+    # Un rapport trop lourd l'arrête, lui, et jamais la base ni le CRM.
+    mem_limit: 1500m
+    ports:
+      - "${REPORTS_PORT:-8531}:8088"
 
 configs:
   # Joué une seule fois, à la création de la base. Le CRM a son propre compte :
   # un superutilisateur passerait outre la séparation entre les entreprises.
-  # CREATEDB : il crée une base pour chacune.
+  # CREATEDB : il crée une base pour chacune. CREATEROLE : il crée un compte à chaque
+  # personne qui fait des rapports, qui n'entre que dans la base de son entreprise.
   create_database:
     content: |
       psql -v ON_ERROR_STOP=1 -v password="$$CRM_DATABASE_PASSWORD" -U postgres <<'SQL'
-      CREATE ROLE crm LOGIN PASSWORD :'password' CREATEDB;
+      CREATE ROLE crm LOGIN PASSWORD :'password' CREATEDB CREATEROLE;
       CREATE DATABASE crm OWNER crm;
+      REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
+      GRANT CONNECT ON DATABASE postgres TO crm;
       SQL
 
 volumes:
@@ -57,3 +83,5 @@ volumes:
   databases_v2:
   # Les 5 dernières sauvegardes de chaque entreprise.
   backups_v2:
+  # Les fichiers déposés dans les fiches. La sauvegarde de la nuit les contient aussi.
+  files_v1:

@@ -8,14 +8,16 @@ use std::collections::BTreeSet;
 
 use crm_guards::way_back_from;
 use crm_kernel::screens::ScreenType;
-use crm_kernel::{Error, OWN_PREFIX, Result, SettingsState, TenantTx, Whole};
+use crm_kernel::{
+    Error, OWN_PREFIX, Result, SettingsState, TenantTx, Whole, grant_permissions_again,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::check::{self, Element};
 use crate::component::Component;
 use crate::model::{Arrangement, Aside, Item, Kept, Section, Spot, Width};
-use crate::{LAYOUTS, WIDGETS, layout, model, pages, store};
+use crate::{LAYOUTS, PAGES, WIDGETS, layout, model, pages, reach, store};
 
 /// Starts the key of the widget that the program supplies for a linked table.
 const LINKED: &str = "linked.";
@@ -25,6 +27,8 @@ pub struct Gone<'a> {
     whole: &'a Whole,
     /// Keys of its widgets.
     widgets: BTreeSet<String>,
+    /// Screens of its pages.
+    pages: BTreeSet<String>,
 }
 
 impl<'a> Gone<'a> {
@@ -32,7 +36,11 @@ impl<'a> Gone<'a> {
         let mut gone = Self {
             whole,
             widgets: BTreeSet::new(),
+            pages: BTreeSet::new(),
         };
+        let pages = state.get(PAGES).into_iter().flatten();
+        let pages = pages.filter(|page| pages::is_gone(page, whole));
+        gone.pages = pages.map(pages::screen_of).collect();
         let widgets = state.get(WIDGETS).into_iter().flatten();
         let widgets = widgets.filter(|widget| gone.is_widget(widget));
         let keys = widgets.filter_map(|widget| widget["key"].as_str().map(str::to_owned));
@@ -40,10 +48,12 @@ impl<'a> Gone<'a> {
         gone
     }
 
-    /// Whether the widget with this row goes with it: by its records, or its form.
+    /// Whether the widget with this row goes with it: by its records, its form,
+    /// or the event that it sends.
     pub fn is_widget(&self, widget: &Value) -> bool {
-        let mut names = ["object", "component"].into_iter();
-        names.any(|name| widget[name].as_str().is_some_and(|n| self.whole.has(n)))
+        let names = [widget["object"].as_str(), widget["component"].as_str()];
+        let mut names = names.into_iter().chain([reach::event_of(widget)]).flatten();
+        names.any(|name| self.whole.has(name))
     }
 
     fn has(&self, item: &Item) -> bool {
@@ -56,7 +66,9 @@ impl<'a> Gone<'a> {
                         .filter_map(|key| way_back_from(key))
                         .any(|object| self.whole.has(object))
             }
-            Item::Supplied { key, .. } => self.has_supplied(key),
+            Item::Supplied(block) => self.has_supplied(&block.key),
+            Item::Link(link) => self.pages.contains(&link.page),
+            Item::List(list) => self.whole.has(&list.object),
             Item::Section(_) => false,
         }
     }
@@ -64,6 +76,12 @@ impl<'a> Gone<'a> {
     fn has_supplied(&self, key: &str) -> bool {
         let table = key.strip_prefix(LINKED);
         table.is_some_and(|table| self.whole.has(table))
+    }
+
+    /// Whether a permission opens one of its pages.
+    pub fn opens(&self, permission: &str) -> bool {
+        let page = permission.strip_suffix(".read");
+        page.is_some_and(|page| self.pages.contains(page))
     }
 
     /// Takes it off a screen. Tells what it was, with its place.
@@ -78,10 +96,10 @@ impl<'a> Gone<'a> {
         screen.removed = stay;
         let gone: Vec<String> = gone;
         left.extend(gone.into_iter().map(|key| Aside {
-            item: Item::Supplied {
+            item: Item::Supplied(model::Block {
                 key,
-                size: model::Size::default(),
-            },
+                ..Default::default()
+            }),
             spot: None,
         }));
         left
@@ -151,6 +169,7 @@ pub fn take_away(state: &mut SettingsState, gone: &Gone<'_>) {
 /// was still there.
 pub fn put_aside(state: &mut SettingsState, before: &SettingsState, whole: &Whole) {
     let gone = Gone::of(before, whole);
+    grant_permissions_again(state, before, |permission| gone.opens(permission));
     for layout in before.get(LAYOUTS).into_iter().flatten() {
         let screen = screen_of(layout);
         if whole.has(screen) {
@@ -202,7 +221,9 @@ fn add(layout: &mut Value, left: Vec<Aside>) {
         screen.sections.as_deref().unwrap_or_default(),
         &mut |element, _| match element {
             Element::Widget(placed) => there.push(placed.key.clone()),
-            Element::Supplied(key) => there.push(key.to_owned()),
+            Element::Supplied(block) => there.push(block.key.clone()),
+            Element::Link(link) => there.push(link.key.clone()),
+            Element::List(list) => there.push(list.key.clone()),
             Element::Tab(_) => {}
         },
     );
@@ -211,7 +232,7 @@ fn add(layout: &mut Value, left: Vec<Aside>) {
         items.any(|item| *item == aside.item)
     };
     for aside in left {
-        let shown = matches!(aside.item, Item::Supplied { .. })
+        let shown = matches!(aside.item, Item::Supplied(_))
             && there.iter().any(|key| key == aside.item.key());
         if !shown && !known(&aside, &screen.aside) {
             screen.aside.push(aside);
@@ -254,7 +275,11 @@ pub async fn come_back(tx: &mut TenantTx, components: &[Component]) -> Result<()
                         .chain(through)
                         .all(|object| catalogue.record(object).is_ok())
             }
-            Item::Supplied { key, .. } => screen.supplied.iter().any(|one| one.key == key),
+            Item::Supplied(block) => screen.supplied.iter().any(|one| one.key == block.key),
+            Item::Link(link) => screens
+                .iter()
+                .any(|one| one.page.is_some() && one.screen.key == link.page),
+            Item::List(list) => catalogue.record(&list.object).is_ok(),
             Item::Section(_) => false,
         };
         let (back, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut whole.aside)
@@ -268,7 +293,7 @@ pub async fn come_back(tx: &mut TenantTx, components: &[Component]) -> Result<()
             let mut now = match (&whole.sections, &item) {
                 (Some(sections), _) => sections.clone(),
                 // As it comes, it has what the modules supply already.
-                (None, Item::Supplied { .. }) => continue,
+                (None, Item::Supplied(_)) => continue,
                 (None, _) => layout::original(screen),
             };
             let Some(spot) = spot else {
@@ -315,9 +340,14 @@ fn put_back(sections: &mut Vec<Section>, mut item: Item, spot: &Spot) {
     let mut tabs = BTreeSet::new();
     let mut open = Vec::new();
     survey(sections, &mut keys, &mut tabs, &mut open);
-    if let Item::Widget(placed) = &mut item {
-        placed.key = free(&placed.key, &keys);
-        placed.tabs.retain(|_, tab| tabs.contains(tab));
+    match &mut item {
+        Item::Widget(placed) => {
+            placed.key = free(&placed.key, &keys);
+            placed.tabs.retain(|_, tab| tabs.contains(tab));
+        }
+        Item::Link(link) => link.key = free(&link.key, &keys),
+        Item::List(list) => list.key = free(&list.key, &keys),
+        Item::Section(_) | Item::Supplied(_) => {}
     }
     let around = |section: &(String, Vec<String>)| {
         let mut around = spot.before.iter().chain(&spot.after);
@@ -328,7 +358,7 @@ fn put_back(sections: &mut Vec<Section>, mut item: Item, spot: &Spot) {
     let Some((key, _)) = found.or(open.first()) else {
         sections.push(Section {
             key: free("section", &keys),
-            name: None,
+            labels: None,
             width: Width::Full,
             arrangement: Arrangement::Top,
             content: vec![item],

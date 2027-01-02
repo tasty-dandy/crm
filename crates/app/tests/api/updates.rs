@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::batches::{
-    BATCH, CLOSE, add_field, lines, locks, norelia, open, schema, schema_of, settings,
+    BATCH, CLOSE, add_field, hold, lines, locks, norelia, open, schema, schema_of, settings,
 };
 use crate::common::{Client, as_tenant, db, inside};
 use crate::copies::{Company, ENVIRONMENTS, count, named, reason};
@@ -338,6 +338,96 @@ async fn a_failure_changes_nothing(pool: PgPool) {
     );
 }
 
+/// Waits until the update that runs is there.
+async fn reaches(claire: &Client, step: &str) {
+    for _ in 0..600 {
+        let shown = claire.ok("GET", ENVIRONMENTS, Value::Null).await;
+        assert!(shown["update"]["ended_at"].is_null(), "{shown}");
+        if shown["update"]["step"] == step {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the update never gets there");
+}
+
+#[sqlx::test(migrations = false)]
+async fn people_work_during_the_backup(pool: PgPool) {
+    let db = db(&pool).await;
+    let (norelia, copy) = prepared(&db).await;
+    let claire = &norelia.client;
+    let update = update_of(&copy);
+    let base = copy["version"]["number"].as_i64().unwrap();
+    change(&pool, &norelia.within(&copy)).await;
+    let input = json!({ "version": base + 1, "choices": {} });
+    let production = inside(&pool, "Norélia").await;
+    // A backup waits for whoever keeps a table for themselves.
+    sqlx::raw_sql("CREATE TABLE public.kept ()")
+        .execute(&production)
+        .await
+        .unwrap();
+    let keep = async || {
+        let mut kept = production.begin().await.unwrap();
+        sqlx::query("LOCK TABLE public.kept IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *kept)
+            .await
+            .unwrap();
+        kept
+    };
+
+    // Someone writes what is going away: nothing is applied.
+    let kept = keep().await;
+    claire.ok("POST", &update, input.clone()).await;
+    reaches(claire, "backup").await;
+    durand(claire).await;
+    kept.rollback().await.unwrap();
+    let shown = ended(claire).await;
+    assert_eq!(shown["update"]["failure"], "used", "{shown}");
+    assert_eq!(named(&shown, "Norélia")["version"]["number"], base);
+    let shown = claire.ok("GET", &update, Value::Null).await;
+    let choices: serde_json::Map<_, _> = used(&shown)
+        .into_iter()
+        .map(|(_, _, id)| (id.as_str().unwrap().to_owned(), json!("erase")))
+        .collect();
+    let input = json!({ "version": base + 1, "choices": choices });
+
+    let kept = keep().await;
+    claire.ok("POST", &update, input).await;
+    reaches(claire, "backup").await;
+    claire.create("Forges", None).await;
+    // Someone reads the accounts: the version waits for them.
+    let mut reads = production.begin().await.unwrap();
+    sqlx::query("SELECT FROM accounts.accounts")
+        .execute(&mut *reads)
+        .await
+        .unwrap();
+    kept.rollback().await.unwrap();
+    reaches(claire, "apply").await;
+    let account = json!({ "name": "Verrier", "status": "customer", "extended": {} });
+    let mut answer = claire.send("POST", "/accounts", account.clone()).await;
+    if answer.0 == 201 {
+        // Just before it began to wait.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        answer = claire.send("POST", "/accounts", account).await;
+    }
+    assert_eq!(reason(&answer), (409, "records_paused"));
+    reads.rollback().await.unwrap();
+    let shown = ended(claire).await;
+    assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
+    assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 1);
+    let kept = "accounts.accounts WHERE name = 'Forges'";
+    assert_eq!(count(&production, kept).await, 1);
+
+    // It is not in the backup.
+    let backups = claire.ok("GET", "/environments/backups", Value::Null).await;
+    let path = format!(
+        "/environments/backups/{}",
+        backups[0]["id"].as_str().unwrap()
+    );
+    let shown = claire.ok("GET", &path, Value::Null).await;
+    assert_eq!(shown["lost"][0]["object_type"], "account", "{shown}");
+}
+
 #[sqlx::test(migrations = false)]
 async fn those_who_lose_their_profile_get_the_default_one(pool: PgPool) {
     let db = db(&pool).await;
@@ -486,7 +576,7 @@ async fn a_copy_left_behind_takes_the_last_version(pool: PgPool) {
     assert_eq!(account["industry"], Value::Null);
     assert_eq!(account["addresses"], json!([]));
     assert_eq!(account["extended"], json!({ "site": { "city": "Lyon" } }));
-    assert_eq!(locks(&late).await, (json!(true), json!(false)));
+    assert_eq!(locks(&late).await, (json!(false), json!(false)));
     late.create("Forges", None).await;
     // The production was not touched, and does not tell it as its own.
     let shown = claire.ok("GET", ENVIRONMENTS, Value::Null).await;
@@ -504,6 +594,8 @@ async fn a_copy_left_behind_takes_the_last_version(pool: PgPool) {
     let shown = ended(claire).await;
     assert_eq!(shown["update"]["failure"], Value::Null, "{shown}");
     assert_eq!(named(&shown, "Norélia")["version"]["number"], base + 2);
+    // What is off in one is off in the other.
+    hold(&pool, "Essais").await;
     assert_eq!(settings(claire).await, settings(&late).await);
 }
 

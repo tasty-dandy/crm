@@ -7,33 +7,46 @@
 //! column of `accounts.accounts` or of `accounts.addresses`, or a table of its
 //! own.
 
+mod deeds;
+mod merging;
 mod model;
 mod objects;
 mod reason;
 mod routes;
 mod store;
 mod structure;
+mod views;
 
 use axum::Router;
 use crm_kernel::culture::Names;
-use crm_kernel::events::{Column, ObjectType};
-use crm_kernel::records::Relation;
+use crm_kernel::deeds::{Asks, Deed, Done, Place};
+use crm_kernel::events::{BoxFuture, Column, ObjectType};
+use crm_kernel::merging::{Holding, Merge, Moved};
+use crm_kernel::records::{Relation, Values};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::Structure;
+use crm_kernel::timezone::Located;
+use crm_kernel::views::{Asked, Lines, Listing, Page, Part, Sheet};
 use crm_kernel::{
     Assignment, CopiedTable, Db, Held, IN_CHARGE, Mask, Migration, Module, Permission, Removal,
-    SettingsState,
+    Result, SettingsState, TenantTx,
 };
 use crm_schemas::{Table, ValueList, value_events};
+use uuid::Uuid;
 
-pub use model::{Account, Status};
+pub use model::{Account, AccountInput, AddressInput, Status};
 pub use reason::Reason;
-pub use store::{find, names};
+// Whoever writes with these checked that the person may.
+pub use store::{
+    add_address_as, create_as, find, get, names, remove_address, set_archived, update_address,
+    write,
+};
 pub use structure::BASE;
 
 pub const READ: Permission = Permission::new("accounts.read");
 pub const WRITE: Permission = Permission::needing("accounts.write", READ);
 pub const ARCHIVE: Permission = Permission::needing("accounts.archive", READ);
+pub const MERGE: Permission = Permission::needing("accounts.merge", READ);
 
 /// What addresses are used for.
 static ADDRESS_TYPES: ValueList = ValueList {
@@ -41,6 +54,15 @@ static ADDRESS_TYPES: ValueList = ValueList {
     column: "kind",
     never_empty: true,
     events: value_events!("address_type"),
+    read: READ,
+};
+
+/// The words that the duplicate rules can ignore in the names of companies. No record has one.
+static LEGAL_FORMS: ValueList = ValueList {
+    list: "accounts.legal_forms",
+    column: "",
+    never_empty: false,
+    events: value_events!("legal_form"),
     read: READ,
 };
 
@@ -156,6 +178,7 @@ pub const TABLE: Table = Table {
     object: "accounts.accounts",
     read: READ,
     owner: None,
+    people: false,
 };
 
 const COUNTRY: Names = Names::new("Pays", "Country", "País", "Land", "Paese");
@@ -209,6 +232,56 @@ pub const ADDRESSES: Table = Table {
             key: "country",
             names: COUNTRY,
         },
+        Column {
+            key: "is_primary",
+            names: Names::new(
+                "Adresse principale",
+                "Main address",
+                "Dirección principal",
+                "Hauptadresse",
+                "Indirizzo principale",
+            ),
+        },
+        Column {
+            key: "is_verified",
+            names: Names::new(
+                "Adresse vérifiée",
+                "Verified address",
+                "Dirección verificada",
+                "Geprüfte Adresse",
+                "Indirizzo verificato",
+            ),
+        },
+        Column {
+            key: "latitude",
+            names: Names::new(
+                "Latitude",
+                "Latitude",
+                "Latitud",
+                "Breitengrad",
+                "Latitudine",
+            ),
+        },
+        Column {
+            key: "longitude",
+            names: Names::new(
+                "Longitude",
+                "Longitude",
+                "Longitud",
+                "Längengrad",
+                "Longitudine",
+            ),
+        },
+        Column {
+            key: "is_position_outdated",
+            names: Names::new(
+                "Position à revoir",
+                "Position to review",
+                "Posición por revisar",
+                "Position zu prüfen",
+                "Posizione da rivedere",
+            ),
+        },
     ],
     name: "accounts.addresses",
     object: "accounts.accounts",
@@ -217,6 +290,7 @@ pub const ADDRESSES: Table = Table {
         key: "account_id",
         names: ACCOUNT,
     }),
+    people: false,
 };
 
 /// The accounts that a copy of a tenant has: the latest ones, never without
@@ -233,6 +307,11 @@ const COPIED: &str = "\
         FROM accounts.accounts a JOIN tree t ON a.parent_id = t.id
     )
     SELECT id FROM (SELECT id FROM tree ORDER BY path, id LIMIT 1000) chosen";
+
+/// What an account is for the events.
+pub fn object() -> &'static ObjectType {
+    &objects::OBJECTS[0]
+}
 
 pub struct Accounts;
 
@@ -275,11 +354,27 @@ impl Module for Accounts {
                 version: 7,
                 sql: include_str!("../migrations/0007_country.sql"),
             },
+            Migration {
+                version: 8,
+                sql: include_str!("../migrations/0008_primary_address.sql"),
+            },
+            Migration {
+                version: 9,
+                sql: include_str!("../migrations/0009_legal_forms.sql"),
+            },
+            Migration {
+                version: 10,
+                sql: include_str!("../migrations/0010_verified_addresses.sql"),
+            },
+            Migration {
+                version: 11,
+                sql: include_str!("../migrations/0011_position_by_hand.sql"),
+            },
         ]
     }
 
     fn permissions(&self) -> &'static [Permission] {
-        &[READ, WRITE, ARCHIVE]
+        &[READ, WRITE, ARCHIVE, MERGE]
     }
 
     fn objects(&self) -> &'static [ObjectType] {
@@ -292,6 +387,152 @@ impl Module for Accounts {
 
     fn relations(&self) -> &'static [Relation] {
         structure::RELATIONS
+    }
+
+    /// Where its main address is.
+    fn located(&self) -> &'static [Located] {
+        &[Located {
+            object: "account",
+            table: ADDRESSES.name,
+            owner: "account_id",
+            country: "country",
+            postal_code: "postal_code",
+            is_main: "is_primary",
+            position: Some(("latitude", "longitude")),
+        }]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        merging::HOLDINGS
+    }
+
+    fn merge<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        merge: &'a Merge<'a>,
+    ) -> BoxFuture<'a, Result<Vec<Moved>>> {
+        Box::pin(async move {
+            match merge.object() {
+                "account" => merging::merge(tx, merge).await,
+                _ => Ok(Vec::new()),
+            }
+        })
+    }
+
+    fn write_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Option<Uuid>,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Uuid>>> {
+        Box::pin(async move {
+            if object != "account" {
+                return Ok(None);
+            }
+            store::write(tx, id, values).await.map(Some)
+        })
+    }
+
+    fn deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(deeds::at(tx, place))
+    }
+
+    fn deed_asks<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Asks>>> {
+        Box::pin(deeds::asks(tx, place, key, given))
+    }
+
+    fn act<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        place: &'a Place,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Done>>> {
+        Box::pin(deeds::act(tx, place, key, values))
+    }
+
+    fn archive_record<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+        archived: bool,
+    ) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            if object != "account" {
+                return Ok(false);
+            }
+            store::set_archived(tx, id, archived).await?;
+            Ok(true)
+        })
+    }
+
+    fn in_menu(&self) -> &'static [&'static str] {
+        &["account"]
+    }
+
+    fn listing<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Listing>>> {
+        Box::pin(async move {
+            match object {
+                "account" => views::listing(tx).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn lines<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        asked: &'a Asked,
+    ) -> BoxFuture<'a, Result<Option<Lines>>> {
+        Box::pin(async move {
+            match object {
+                "account" => views::lines(tx, asked).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn sheet<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<Sheet>>> {
+        Box::pin(async move {
+            match object {
+                "account" => views::sheet(tx, id).await.map(Some),
+                _ => Ok(None),
+            }
+        })
+    }
+
+    fn part<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        key: &'a str,
+        object: &'a str,
+        id: Uuid,
+        page: Page,
+    ) -> BoxFuture<'a, Result<Option<Part>>> {
+        let _ = object;
+        Box::pin(views::part(tx, key, id, page))
     }
 
     fn screens(&self) -> &'static [Screen] {
@@ -352,7 +593,8 @@ impl Module for Accounts {
         ];
         let inner = [TABLE, ADDRESSES]
             .into_iter()
-            .flat_map(|table| table.inner_tables(settings));
+            .flat_map(|table| table.inner_tables(settings))
+            .filter(|inner| !inner.people);
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
         tables
     }

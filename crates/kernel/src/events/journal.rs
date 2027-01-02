@@ -16,17 +16,23 @@ use sqlx::{AssertSqlSafe, PgConnection, Postgres, QueryBuilder};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use super::business::SentEvent;
 use super::catalogue::{Catalogue, Links, ListKey, ObjectType, link_of};
 use super::failures::Known;
 use super::history::Change;
-use super::occurrence;
-use crate::culture::Names;
+use super::incoming::{
+    self, INCOMING, IncomingError, IncomingSource, IncomingTold, StepFailure, StepWarnings,
+};
+use super::retention::{self, PersonalTold, soon};
+use super::{occurrence, queues};
+use crate::culture::{Labels, Language, Names};
 use crate::db::SystemTx;
 use crate::http::{Json, Path, Query};
+use crate::masks::Masks;
 use crate::structure::{Block, MODULE};
 use crate::{Context, Db, Error, Permission, Reason, Result, TenantTx};
 
-const MAX_PAGE: i64 = 100;
+pub(super) const MAX_PAGE: i64 = 100;
 /// Most events told as the consequences of one.
 const MAX_LED_TO: i64 = 50;
 
@@ -38,11 +44,45 @@ pub(super) struct Filters {
     event: Option<String>,
     /// One of those given by [`authors`].
     actor: Option<String>,
+    /// Of the messages received: who sent them, with which contract and version, and which
+    /// method they are. Nothing else is given then.
+    sender: Option<String>,
+    contract: Option<String>,
+    version: Option<String>,
+    method: Option<String>,
+    /// Only the messages that were done with a warning.
+    #[serde(default)]
+    warned: bool,
+    /// Only those with something about people…
+    #[serde(default)]
+    personal: bool,
+    /// … that are still to be anonymised or erased…
+    #[serde(default)]
+    waiting: bool,
+    /// … or in error, and about to be.
+    #[serde(default)]
+    expiring: bool,
     /// Only what happened in the last days.
     days: Option<i32>,
     /// Id of the last event already read.
     before: Option<Uuid>,
     limit: Option<i64>,
+}
+
+impl Filters {
+    /// Each column of the messages received that is asked for, with its value.
+    fn incoming(&self) -> Vec<(&'static str, &String)> {
+        let asked = [
+            ("sender", &self.sender),
+            ("contract_id", &self.contract),
+            ("contract_version", &self.version),
+            ("method", &self.method),
+        ];
+        let given = asked.into_iter();
+        given
+            .filter_map(|(column, value)| Some((column, value.as_ref()?)))
+            .collect()
+    }
 }
 
 /// Where an event is.
@@ -59,13 +99,19 @@ struct Row {
     occurred_at: DateTime<Utc>,
     actor: String,
     root_actor: Option<String>,
+    connection_id: Option<Uuid>,
     kind: String,
     object_type: String,
-    entity_id: Uuid,
+    entity_id: Option<Uuid>,
+    /// Name of an event that the tenant made.
+    #[sqlx(json(nullable))]
+    labels: Option<Labels>,
     operation_id: Uuid,
     cause_id: Option<Uuid>,
     /// Something is still to handle it, and whether it failed.
     set_aside: Option<bool>,
+    #[sqlx(json(nullable))]
+    incoming: Option<IncomingTold>,
 }
 
 /// Name of an object: a text, or one in each language.
@@ -77,6 +123,22 @@ pub enum Title {
     Labels(BTreeMap<String, String>),
 }
 
+impl Title {
+    /// The same for every language when nobody translated it.
+    pub(crate) fn labels(&self) -> Labels {
+        match self {
+            Self::Text(text) => Labels::in_every_language(text),
+            Self::Labels(labels) => {
+                let labels = labels.iter();
+                let labels = labels.filter_map(|(language, name)| {
+                    Some((Language::coded(language)?, name.clone()))
+                });
+                labels.collect()
+            }
+        }
+    }
+}
+
 /// An event of the journal. The names are missing when nothing declares it any
 /// more.
 #[derive(Serialize, TS)]
@@ -86,18 +148,43 @@ pub(super) struct JournalEvent {
     occurred_at: DateTime<Utc>,
     actor: String,
     actor_name: Option<String>,
+    /// Name of the connection that did it for them.
+    connection: Option<String>,
     /// Who was at the origin, when the system reacted to what they did.
     origin: Option<String>,
     origin_name: Option<String>,
     event: String,
     event_names: Option<Names>,
+    /// Its name when the tenant made it, in the words of that day.
+    event_labels: Option<Labels>,
+    /// `event` for one of these without a record.
     object_type: String,
     object_names: Option<Names>,
-    object_id: Uuid,
+    object_id: Option<Uuid>,
     /// Its latest name, even if it is gone.
     title: Option<Title>,
     /// How far what reacts to it went. Nothing is said once all is done.
     handling: Option<Handling>,
+    /// For a message that another program sent.
+    incoming: Option<IncomingTold>,
+    /// Name of the record that the error of this message is about.
+    stuck_on: Option<Title>,
+    /// The message in error that this one waits for.
+    waits_for: Option<WaitsFor>,
+}
+
+/// A message in error that others wait for.
+#[derive(Clone, Copy, Debug, Serialize, TS)]
+#[ts(export, rename = "IncomingWaitsFor")]
+pub(super) struct WaitsFor {
+    pub id: Uuid,
+    pub received_at: DateTime<Utc>,
+}
+
+impl From<queues::Blocking> for WaitsFor {
+    fn from((id, received_at): queues::Blocking) -> Self {
+        Self { id, received_at }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
@@ -122,6 +209,14 @@ pub(super) struct JournalDetail {
     #[serde(flatten)]
     event: JournalEvent,
     operation_id: Uuid,
+    /// What it holds, when the tenant made it.
+    sent: Option<SentEvent>,
+    /// What a message received holds. `null` too once it is erased.
+    received: Option<Value>,
+    /// What is about people in this message, and what its contract does not describe.
+    personal: Option<PersonalTold>,
+    /// What the scripts warned about for this message.
+    warnings: Option<StepWarnings>,
     changes: Vec<FieldChange>,
     /// What is still to handle it.
     reactions: Vec<Reaction>,
@@ -129,6 +224,8 @@ pub(super) struct JournalDetail {
     led_to: Vec<JournalEvent>,
     /// What it happened because of.
     cause: Option<JournalEvent>,
+    /// The one just before about the same object. None for the first one known.
+    previous: Option<JournalEvent>,
     /// All that the same operation changed.
     tables: Vec<TableChange>,
 }
@@ -206,7 +303,7 @@ pub(super) async fn list(
     Ok(Json(journal.told(rows).await?))
 }
 
-fn out_of_range(max: i64) -> Error {
+pub(super) fn out_of_range(max: i64) -> Error {
     Error::invalid(Reason::OutOfRange { min: 1, max })
 }
 
@@ -221,6 +318,10 @@ pub(super) async fn detail(
     let cause = match row.cause_id {
         Some(cause) => journal.find(cause).await?.map(|(_, row)| row),
         None => None,
+    };
+    let previous = match (place, row.entity_id) {
+        (Place::Company, Some(object)) => journal.previous(object, row.id).await?,
+        _ => None,
     };
     let (led_to, reactions) = match place {
         Place::Company => (journal.led_to(id).await?, journal.reactions(row.id).await?),
@@ -246,9 +347,30 @@ pub(super) async fn detail(
         }
     }
     let operation_id = row.operation_id;
-    let changes = match journal.catalogue.object(&row.object_type) {
-        Some(object) => journal.fields(object, &row, &changes).await?,
-        None => Vec::new(),
+    let changes = match (journal.catalogue.object(&row.object_type), row.entity_id) {
+        (Some(object), Some(id)) => {
+            let at = row.occurred_at;
+            journal.fields(object, id, at, &changes).await?
+        }
+        _ => Vec::new(),
+    };
+    let sent = match row.labels {
+        Some(_) => Some(journal.sent(row.id).await?),
+        None => None,
+    };
+    let received = match row.incoming {
+        Some(_) => incoming::content(&mut journal.company, id).await?,
+        None => None,
+    };
+    let personal = match &row.incoming {
+        Some(IncomingTold {
+            retention: Some(_), ..
+        }) => retention::told(&mut journal.company, id).await?,
+        _ => None,
+    };
+    let warnings = match &row.incoming {
+        Some(told) if told.warned => incoming::warnings(&mut journal.company, id).await?,
+        _ => None,
     };
     let reactions = reactions.into_iter().map(|(name, set_aside)| Reaction {
         listener_names: known
@@ -264,10 +386,15 @@ pub(super) async fn detail(
     Ok(Json(JournalDetail {
         event: one(journal.told(vec![row]).await?).ok_or(Error::NotFound)?,
         operation_id,
+        sent,
+        received,
+        personal,
+        warnings,
         changes,
         reactions,
         led_to: journal.told(led_to).await?,
         cause: one(journal.told(cause.into_iter().collect()).await?),
+        previous: one(journal.told(previous.into_iter().collect()).await?),
         tables,
     }))
 }
@@ -340,6 +467,15 @@ pub(super) async fn counts(
     Ok(Json(counts.into_iter().collect()))
 }
 
+/// What can be asked for among the messages received.
+pub(super) async fn incoming(
+    State(db): State<Db>,
+    ctx: Context,
+) -> Result<Json<Vec<IncomingSource>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    Ok(Json(incoming::sources(&mut tx).await?))
+}
+
 /// The last time that an event happened.
 #[derive(Serialize, TS)]
 #[ts(export)]
@@ -358,6 +494,11 @@ pub(super) async fn example(
     Path(event): Path<String>,
 ) -> Result<Json<Option<EventExample>>> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    if let Some(source) = event.strip_prefix(INCOMING)
+        && source.starts_with('.')
+    {
+        return Ok(Json(received(&mut tx, &event).await?));
+    }
     // The others are never given to anything.
     let catalogue = known.catalogue.of(&mut tx).await?;
     if !catalogue.event_names().contains(&event.as_str()) {
@@ -379,19 +520,65 @@ pub(super) async fn example(
     })))
 }
 
+/// The last message of this kind that is as its contract says, and that is whole.
+async fn received(tx: &mut TenantTx, event: &str) -> Result<Option<EventExample>> {
+    let last: Option<(Uuid, DateTime<Utc>, Value)> = sqlx::query_as(
+        "SELECT e.uid, e.occurred_at, i.content
+         FROM kernel.events e JOIN kernel.incoming i ON i.event_id = e.uid
+         WHERE e.kind = $1 AND i.error IS NULL AND i.content IS NOT NULL
+             AND i.identify_at IS NULL
+             AND NOT EXISTS (SELECT FROM kernel.incoming_retention r
+                             WHERE r.event_id = i.event_id AND r.done_at IS NOT NULL)
+         ORDER BY e.id DESC LIMIT 1",
+    )
+    .bind(event)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(last.map(|(id, occurred_at, content)| EventExample {
+        id,
+        occurred_at,
+        content,
+    }))
+}
+
 /// Start of a request for [`Row`]s.
 fn rows(place: Place) -> QueryBuilder<Postgres> {
     QueryBuilder::new(match place {
-        Place::Company => {
-            "SELECT id, uid, occurred_at, actor, root_actor, kind, object_type, entity_id,
+        Place::Company => concat!(
+            "SELECT id, uid, occurred_at, actor, root_actor, connection_id, kind,
+                    COALESCE(entity_type, object_type) AS object_type, entity_id,
+                    CASE WHEN object_type = 'event' THEN payload -> 'labels' END AS labels,
                     operation_id, cause_id,
                     (SELECT bool_or(d.set_aside_at IS NOT NULL) FROM kernel.deliveries d
-                     WHERE d.event_id = e.id) AS set_aside
+                     WHERE d.event_id = e.id) AS set_aside,
+                    CASE WHEN object_type = 'incoming' THEN
+                        (SELECT jsonb_build_object('service_id', i.service_id, 'sender', i.sender,
+                             'contract_id', i.contract_id, 'method', i.method,
+                             'contract_version', i.contract_version,
+                             'version_from', i.version_from, 'error', i.error,
+                             'identifying', i.identify_at IS NOT NULL, 'identifier_personal',
+                             COALESCE((i.identifying ->> 'personal')::boolean, false),
+                             'processing', i.content IS NOT NULL
+                                 AND (i.process_at IS NOT NULL OR i.replay_at IS NOT NULL),
+                             'processed', i.processed_at IS NOT NULL,
+                             'warned', i.warnings IS NOT NULL,
+                             'abandoned', i.error IS NOT NULL
+                                 AND (i.abandoned_at IS NOT NULL OR i.content IS NULL),
+                             'retention', CASE WHEN r.event_id IS NOT NULL THEN
+                                 jsonb_build_object('due_at', r.due_at, 'action', r.action,
+                                     'done', r.done, 'done_at', r.done_at,
+                                     'soon', r.done_at IS NULL AND i.error IS NOT NULL
+                                         AND i.abandoned_at IS NULL AND r.due_at <= ",
+            soon!(),
+            ") END)
+                         FROM kernel.incoming i
+                              LEFT JOIN kernel.incoming_retention r USING (event_id) WHERE i.event_id = e.uid) END AS incoming
              FROM kernel.events e WHERE true"
-        }
+        ),
         Place::System => {
-            "SELECT id, uid, occurred_at, actor, NULL::text AS root_actor, kind, object_type,
-                    entity_id, operation_id, NULL::uuid AS cause_id, NULL::boolean AS set_aside
+            "SELECT id, uid, occurred_at, actor, NULL::text AS root_actor, connection_id, kind, object_type,
+                    entity_id, NULL::jsonb AS labels, operation_id, NULL::uuid AS cause_id, NULL::boolean AS set_aside,
+                    NULL::jsonb AS incoming
              FROM system.events e WHERE true"
         }
     })
@@ -405,10 +592,50 @@ fn select(
 ) -> QueryBuilder<Postgres> {
     let mut query = rows(place);
     if let Some(object) = &filters.object {
-        query.push(" AND object_type = ").push_bind(object.clone());
+        query.push(" AND (object_type = ").push_bind(object.clone());
+        if place == Place::Company {
+            query.push(" OR entity_type = ").push_bind(object.clone());
+        }
+        query.push(")");
     }
     if let Some(event) = &filters.event {
         query.push(" AND kind = ").push_bind(event.clone());
+    }
+    let asked = filters.incoming();
+    let personal = filters.personal || filters.waiting || filters.expiring;
+    if !asked.is_empty() || filters.warned || personal {
+        match place {
+            Place::System => {
+                query.push(" AND false");
+            }
+            Place::Company => {
+                query.push(" AND uid IN (SELECT event_id FROM kernel.incoming WHERE true");
+                for (column, value) in asked {
+                    query.push(format!(" AND {column} = "));
+                    query.push_bind(value.clone());
+                }
+                if filters.warned {
+                    query.push(" AND warnings IS NOT NULL AND processed_at IS NOT NULL");
+                }
+                if personal {
+                    query.push(
+                        " AND event_id IN (SELECT event_id FROM kernel.incoming_retention
+                                           WHERE true",
+                    );
+                    if filters.waiting || filters.expiring {
+                        query.push(" AND done_at IS NULL");
+                    }
+                    if filters.expiring {
+                        query.push(concat!(" AND due_at <= ", soon!()));
+                    }
+                    query.push(")");
+                }
+                if filters.expiring {
+                    query.push(" AND error IS NOT NULL AND abandoned_at IS NULL");
+                }
+                query.push(")");
+            }
+        }
     }
     match filters.actor.as_deref() {
         // `;` comes right after `:`.
@@ -444,15 +671,15 @@ fn select(
     query
 }
 
-struct Journal {
-    company: TenantTx,
+pub(super) struct Journal {
+    pub company: TenantTx,
     system: SystemTx,
     /// With the types of record of the tenant.
-    catalogue: Catalogue,
+    pub catalogue: Catalogue,
 }
 
 impl Journal {
-    async fn open(db: &Db, ctx: &Context, catalogue: &Catalogue) -> Result<Self> {
+    pub async fn open(db: &Db, ctx: &Context, catalogue: &Catalogue) -> Result<Self> {
         let mut company = db.begin(ctx, Permission::Admin).await?;
         Ok(Self {
             catalogue: catalogue.with_former(&mut company).await?,
@@ -483,6 +710,17 @@ impl Journal {
         Ok(None)
     }
 
+    /// The event about an object just before another one. It is the one that this other
+    /// one names, if it was recorded since events do.
+    async fn previous(&mut self, object: Uuid, event: i64) -> Result<Option<Row>> {
+        let mut query = rows(Place::Company);
+        query.push(" AND entity_id = ").push_bind(object);
+        query.push(" AND id < ").push_bind(event);
+        query.push(" ORDER BY id DESC LIMIT 1");
+        let found = query.build_query_as();
+        Ok(found.fetch_optional(self.company.conn()).await?)
+    }
+
     async fn led_to(&mut self, cause: Uuid) -> Result<Vec<Row>> {
         let mut query = rows(Place::Company);
         query.push(" AND cause_id = ").push_bind(cause);
@@ -503,18 +741,31 @@ impl Journal {
         .await?)
     }
 
+    /// What an event that the tenant made holds.
+    async fn sent(&mut self, event: i64) -> Result<SentEvent> {
+        let content: Value = sqlx::query_scalar("SELECT payload FROM kernel.events WHERE id = $1")
+            .bind(event)
+            .fetch_one(self.company.conn())
+            .await?;
+        Ok(serde_json::from_value(content)?)
+    }
+
     async fn changes(&mut self, place: Place, operation: Uuid) -> Result<Vec<Change>> {
         let function = match place {
             Place::Company => "kernel.changes",
             Place::System => "system.changes",
         };
-        Ok(sqlx::query_as(AssertSqlSafe(format!(
+        let mut changes: Vec<Change> = sqlx::query_as(AssertSqlSafe(format!(
             "SELECT operation_id, table_name, row_id, action, before, after
              FROM {function}($1) ORDER BY tracking_id"
         )))
         .bind(vec![operation])
         .fetch_all(self.conn(place))
-        .await?)
+        .await?;
+        if let Place::Company = place {
+            Masks::of(&mut self.company).await?.hide_all(&mut changes);
+        }
+        Ok(changes)
     }
 
     async fn told(&mut self, rows: Vec<Row>) -> Result<Vec<JournalEvent>> {
@@ -522,41 +773,89 @@ impl Journal {
         let people = self
             .people(actors.chain(rows.iter().filter_map(|row| row.root_actor.as_ref())))
             .await?;
-        let named = rows
-            .iter()
-            .filter_map(|row| {
-                let object = self.catalogue.object(&row.object_type)?;
-                Some((object.name, row.entity_id.to_string()))
-            })
-            .collect();
+        let connections = self.connections(&rows).await?;
+        let named = rows.iter().flat_map(|row| {
+            let own = self.catalogue.object(&row.object_type);
+            let own = own.and_then(|object| Some((object.name, row.entity_id?.to_string())));
+            [own, self.stuck_on(row)]
+        });
+        let named = named.flatten().collect();
         let titles = self.titles(named).await?;
+        let waiting = rows.iter().filter(|row| {
+            let incoming = row.incoming.as_ref();
+            incoming.is_some_and(|told| told.processing && told.error.is_none())
+        });
+        let waiting = waiting.map(|row| row.uid).collect();
+        let waiting = queues::blocking(&mut self.company, waiting).await?;
         let told = rows.into_iter().map(|row| {
             let object = self.catalogue.object(&row.object_type);
             JournalEvent {
+                stuck_on: (self.stuck_on(&row)).and_then(|named| titles.get(&named).cloned()),
+                waits_for: waiting.get(&row.uid).copied().map(Into::into),
                 id: row.uid,
                 occurred_at: row.occurred_at,
                 actor_name: people.get(&row.actor).cloned(),
                 actor: row.actor,
+                connection: (row.connection_id).and_then(|id| connections.get(&id).cloned()),
                 origin_name: row.root_actor.as_ref().and_then(|o| people.get(o).cloned()),
                 origin: row.root_actor,
                 event_names: self.catalogue.event(&row.kind).map(|event| event.names),
+                event_labels: row.labels,
                 event: row.kind,
                 object_names: object.map(|object| object.names),
                 title: object.and_then(|object| {
-                    titles
-                        .get(&(object.name, row.entity_id.to_string()))
-                        .cloned()
+                    let named = (object.name, row.entity_id?.to_string());
+                    titles.get(&named).cloned()
                 }),
                 object_type: row.object_type,
                 object_id: row.entity_id,
                 handling: row.set_aside.map(handling),
+                incoming: row.incoming,
             }
         });
         Ok(told.collect())
     }
 
+    /// Names of the connections through which these were done.
+    async fn connections(&mut self, rows: &[Row]) -> Result<HashMap<Uuid, String>> {
+        let ids: Vec<Uuid> = rows.iter().filter_map(|row| row.connection_id).collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        // Those of a copy are in its own base: they only start to change its settings here.
+        let in_copies: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT connection_id, connection_name FROM system.settings_batches
+             WHERE connection_id = ANY ($1) AND connection_name IS NOT NULL",
+        )
+        .bind(&ids)
+        .fetch_all(self.system.conn())
+        .await?;
+        let names: Vec<(Uuid, String)> =
+            sqlx::query_as("SELECT id, name FROM kernel.connections WHERE id = ANY ($1)")
+                .bind(ids)
+                .fetch_all(self.company.conn())
+                .await?;
+        Ok(in_copies.into_iter().chain(names).collect())
+    }
+
+    /// The record that the error of a message is about.
+    fn stuck_on(&self, row: &Row) -> Option<Named> {
+        self.record_of(row.incoming.as_ref()?.error.as_ref()?)
+    }
+
+    /// The same for the error itself.
+    pub fn record_of(&self, error: &IncomingError) -> Option<Named> {
+        let IncomingError::Step { failure, .. } = error else {
+            return None;
+        };
+        let StepFailure::Archived { object, id } = &**failure else {
+            return None;
+        };
+        Some((self.catalogue.object(object)?.name, id.to_string()))
+    }
+
     /// Names of the actors that are people, former members included.
-    async fn people(
+    pub async fn people(
         &mut self,
         actors: impl Iterator<Item = &String>,
     ) -> Result<HashMap<String, String>> {
@@ -573,7 +872,7 @@ impl Journal {
     }
 
     /// Latest names of some objects, those that no longer exist included.
-    async fn titles(&mut self, mut asked: HashSet<Named>) -> Result<HashMap<Named, Title>> {
+    pub async fn titles(&mut self, mut asked: HashSet<Named>) -> Result<HashMap<Named, Title>> {
         let mut titles = HashMap::new();
         // Named by another object, itself never named by a third one.
         let mut same_as: Vec<(Named, Named)> = Vec::new();
@@ -672,7 +971,8 @@ impl Journal {
     async fn fields(
         &mut self,
         object: &'static ObjectType,
-        row: &Row,
+        id: Uuid,
+        at: DateTime<Utc>,
         changes: &[Change],
     ) -> Result<Vec<FieldChange>> {
         let mut told = Vec::new();
@@ -689,8 +989,7 @@ impl Journal {
             let Some(properties) = properties else {
                 continue;
             };
-            let columns =
-                (properties.columns)(&mut self.company, properties.target, row.occurred_at);
+            let columns = (properties.columns)(&mut self.company, properties.target, at);
             let mut columns: Vec<_> = columns.await?.into_keys().collect();
             columns.sort();
             added.push((table, properties.target, columns));
@@ -717,7 +1016,7 @@ impl Journal {
             });
         };
         for change in changes {
-            if change.table_name == object.table && change.belongs_to(object.id, row.entity_id) {
+            if change.table_name == object.table && change.belongs_to(object.id, id) {
                 for column in object.all_fields() {
                     let names = Some(column.names);
                     tell(change, column.key, names, None, None, object.links);
@@ -727,7 +1026,7 @@ impl Journal {
                 }
             }
             for part in object.parts {
-                if change.table_name == part.table && change.belongs_to(part.owner, row.entity_id) {
+                if change.table_name == part.table && change.belongs_to(part.owner, id) {
                     let mut fields = object.fields.iter();
                     let whole = fields.find(|column| column.key == part.field);
                     let whole = whole.map(|column| column.names);

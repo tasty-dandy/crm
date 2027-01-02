@@ -1,12 +1,14 @@
-import { expect, nameIt, test } from "./company.ts";
+import { addProperty, expect, nameIt, test, act, addIn, adding } from "./company.ts";
 import {
   arrange,
   brewery,
   card,
   count,
   customize,
+  filled,
   grid,
   grip,
+  guard,
   information,
   JOB_TITLE,
   type Json,
@@ -50,14 +52,18 @@ test("un administrateur compose la fiche depuis la page de départ", async ({ co
   await expect(page.getByText("Section vide : elle ne se voit pas sur la fiche.")).toBeVisible();
 
   // Those that exist, by module.
-  await press(grid(page), "Widget");
-  await expect(grid(page).getByText("Dans « Principale »")).toBeVisible();
-  await expect(grid(page).getByRole("radiogroup", { name: "Module de base" })).toBeVisible();
-  await expect(grid(page).getByRole("radio")).toHaveCount(2);
-  await press(grid(page), "Ajouter à la fiche");
-  await expect(grid(page).getByText("Choisissez un widget.")).toBeVisible();
-  await page.getByRole("radio", { name: "Équipe du compte Liste" }).check();
-  await press(grid(page), "Ajouter à la fiche");
+  const offered = await adding(page, "Principale");
+  await expect(offered).toContainText("Dans « Principale »");
+  await expect(offered).toContainText("Module de base");
+  await expect(offered.getByRole("menuitem")).toHaveText([
+    "Section",
+    "Équipe du compte Liste",
+    "Personnes Chiffre",
+    "Nouveau widget",
+  ]);
+  // Each one tells what it is at a glance.
+  await expect(offered.getByRole("menuitem").locator(".icon")).toHaveCount(4);
+  await offered.getByRole("menuitem", { name: "Équipe du compte Liste" }).click();
   await expect(subject(page)).toHaveText("Équipe du compte");
   await expect(subject(page)).toBeFocused();
   await expect(grid(page).getByRole("button", { name: "Compte › Contacts" })).toBeVisible();
@@ -70,7 +76,7 @@ test("un administrateur compose la fiche depuis la page de départ", async ({ co
   await saved(page);
   await expect(page).toHaveURL(new RegExp(`/comptes/${quai.id}$`));
   await expect(team).toContainText("Nora Petit");
-  await expect(page.getByText("Principale")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Principale" })).toContainText("Équipe du compte");
   // Its place stays below for what the modules supply.
   await expect(page.getByRole("heading", { name: "Adresses", exact: true })).toBeVisible();
 
@@ -99,7 +105,7 @@ test("une section se range en onglets, et les quitte sans rien perdre", async ({
   await expect(subject(page)).toHaveText("Nouvel onglet");
   await line(page, "Nom").fill("Suivi");
   await expect(page.getByText("Onglet vide : il ne se voit pas sur la fiche.")).toBeVisible();
-  await press(grid(page), "Section");
+  await press(page.locator(".arrange-frame"), "Ajouter une section");
   await line(page, "Nom").fill("Détail");
   await line(page, "Dans").selectOption("Principale › Onglet 1");
   await expect(page.locator(".arrange").getByRole("button", { name: "Régler « Détail »" })).toBeVisible();
@@ -112,7 +118,7 @@ test("une section se range en onglets, et les quitte sans rien perdre", async ({
 
   await customize(page);
   await set(page, "Suivi");
-  await press(grid(page), "Avant");
+  await act(page, "Avant");
   await expect(tabs(page).getByRole("button").first()).toHaveText("Suivi");
   await set(page, "Principale");
   await line(page, "Contenu").selectOption("Depuis le haut");
@@ -131,25 +137,23 @@ test("retirer une section ne supprime pas ses widgets", async ({ company, page }
   await simple(company, page);
   await customize(page);
   await set(page, "Principale");
-  await press(grid(page), "Retirer");
+  await act(page, "Supprimer");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Équipe quitte cette fiche.");
   await press(dialog, "Annuler");
   await expect(card(page, "Équipe")).toBeVisible();
-  await press(grid(page), "Retirer");
-  await press(dialog, "Retirer la section");
+  await act(page, "Supprimer");
+  await press(dialog, "Supprimer la section");
   await expect(card(page, "Équipe")).toHaveCount(0);
   await saved(page);
 
   await customize(page);
   await press(page, "Ajouter une section");
   // Without anything, nothing is asked.
-  await press(grid(page), "Retirer");
+  await act(page, "Supprimer");
   await expect(dialog).toHaveCount(0);
   await press(page, "Ajouter une section");
-  await press(grid(page), "Widget");
-  await page.getByRole("radio", { name: "Équipe Liste" }).check();
-  await press(grid(page), "Ajouter à la fiche");
+  await addIn(page, "Équipe Liste");
   await expect(card(page, "Équipe")).toContainText("Hugo Denis");
 });
 
@@ -160,9 +164,9 @@ test("tout se déplace au clavier et à la souris", async ({ company, page }) =>
   await lay(claire, [
     {
       ...section("main", "full", [placed("equipe", ["contacts"]), placed("fiche")]),
-      name: "Principale",
+      labels: { fr: "Principale" },
     },
-    { ...section("next", "full", []), name: "Suite" },
+    { ...section("next", "full", []), labels: { fr: "Suite" } },
   ]);
   await page.reload();
   await customize(page);
@@ -321,7 +325,7 @@ test("deux administrateurs ne s'écrasent pas", async ({ company, page }) => {
   await set(page, "Principale");
   await line(page, "Nom").fill("À moi");
   await lay(paul, [
-    { ...section("main", "full", [placed("equipe", ["contacts"])]), name: "De Paul" },
+    { ...section("main", "full", [placed("equipe", ["contacts"])]), labels: { fr: "De Paul" } },
   ]);
   await save(page);
   const dialog = page.getByRole("dialog");
@@ -386,8 +390,8 @@ test("la fiche de départ revient sans supprimer de widget", async ({ company, p
   await expect(dialog).toHaveCount(0);
   expect(await claire.api<Json[]>("GET", "/widgets")).toHaveLength(1);
   await press(page, "Ajouter une section");
-  await press(grid(page), "Widget");
-  await expect(page.getByRole("radio", { name: "Équipe Liste" })).toBeVisible();
+  const offered = await adding(page);
+  await expect(offered.getByRole("menuitem", { name: "Équipe Liste" })).toBeVisible();
 });
 
 test("chaque étape ouvre un onglet de la fiche", async ({ company, page }) => {
@@ -405,4 +409,174 @@ test("chaque étape ouvre un onglet de la fiche", async ({ company, page }) => {
   const rail = page.getByRole("list", { name: "Ouverture du compte" });
   await rail.getByRole("button", { name: "Contact principal" }).click();
   await expect(tabs(page).getByRole("link", { name: "Historique" })).toBeFocused();
+});
+
+test("un bloc qui ne montre rien se choisit quand même d'un clic", async ({ company, page }) => {
+  const claire = await company.admin();
+  const quai = await claire.account("Brasserie du Quai", { status: "customer" });
+  await claire.open(page, `comptes/${quai.id}`);
+  await customize(page);
+  // No workflow is about this record, and nothing is related to it: they are not on its page.
+  const empty = page
+    .getByText("Vide pour l'instant : ce bloc ne se voit pas sur cette fiche.")
+    .filter({ visible: true });
+  await expect(empty).toHaveCount(2, SLOW);
+  await empty.first().scrollIntoViewIfNeeded();
+  // Nothing inside answers to a click: the block around does.
+  const box = (await empty.first().boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + 5);
+  await expect(subject(page)).toHaveText("Workflows");
+});
+
+test("le crayon d'un composant n'apparaît qu'au survol", async ({ company, page }) => {
+  const claire = await company.admin();
+  const quai = await claire.account("Brasserie du Quai", { status: "customer" });
+  await claire.open(page, `comptes/${quai.id}`);
+  await customize(page);
+  const block = page.locator(".arrange-widget").filter({ hasText: "Adresses" }).first();
+  const handle = block.locator("> .arrange-handle");
+  await page.mouse.move(0, 0);
+  await expect(handle).toHaveCSS("opacity", "0");
+  await block.hover();
+  await expect(handle).toHaveCSS("opacity", "1");
+  // Chosen, it stays.
+  await block.click();
+  await page.mouse.move(0, 0);
+  await expect(block).toHaveClass(/selected/);
+  await expect(handle).toHaveCSS("opacity", "1");
+});
+
+test("un bloc du CRM a son titre, sa condition et ses champs", async ({ company, page }) => {
+  const claire = await company.admin();
+  for (const [key, name] of [
+    ["origin", "Origine"],
+    ["flavour", "Saveur"],
+  ]) {
+    await addProperty(claire, { key, labels: { fr: name }, type: "text", multiple: false });
+  }
+  await guard(claire, "Site connu", filled("website"));
+  const quai = await claire.account("Brasserie du Quai", {
+    status: "customer",
+    extended: { origin: "Salon", flavour: "Houblon" },
+  });
+  await claire.open(page, `comptes/${quai.id}`);
+  await customize(page);
+  const block = page.locator(".arrange-widget").filter({ hasText: "Salon" });
+  await block.getByRole("button", { name: /^Régler/ }).first().click();
+  await expect(grid(page).getByText("Sans nom, il garde le sien.")).toBeVisible();
+  await line(page, "Nom").fill("Profil");
+  await expect(block.getByRole("heading", { name: "Profil", exact: true })).toBeVisible();
+  await expect(subject(page)).toHaveText("Profil");
+
+  await line(page, "Montrer").selectOption("Un choix");
+  await press(grid(page), "Retirer Saveur");
+  await expect(block).not.toContainText("Houblon");
+  await expect(block).toContainText("Salon");
+
+  // The next one is only for some of the records.
+  await set(page, "Adresses");
+  const when = grid(page).locator(".pg-line", { hasText: "Si la fiche" });
+  await when.getByRole("combobox").selectOption("Site connu");
+  await saved(page);
+  await expect(page.getByRole("heading", { name: "Profil", exact: true })).toBeVisible();
+  await expect(page.getByText("Salon")).toBeVisible();
+  await expect(page.getByText("Houblon")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Adresses", exact: true })).toHaveCount(0);
+});
+
+test("un widget se change dans la grille, avec la page", async ({ company, page }) => {
+  const { claire, quai } = await simple(company, page);
+  await customize(page);
+  await set(page, "Équipe");
+  await line(page, "Sous-titre").selectOption("Fonction");
+  await expect(card(page, "Équipe")).toContainText("Comptable");
+  await line(page, "Nom").fill("Les gens");
+  await expect(card(page, "Les gens")).toContainText("Comptable");
+  await expect(grid(page).getByText("Enregistrez pour ouvrir ses réglages")).toBeVisible();
+
+  // Nothing is saved yet, and all of it can be undone.
+  const now = () => claire.api<{ labels: { fr: string } }[]>("GET", "/widgets");
+  expect((await now())[0]!.labels.fr).toBe("Équipe");
+  await set(page, "Les gens");
+  await page.keyboard.press("Control+z");
+  await expect(card(page, "Équipe")).toContainText("Comptable");
+
+  // What is missing is told where it is set.
+  await line(page, "Nom").fill("");
+  await set(page, "Principale");
+  await save(page);
+  await expect(subject(page)).toHaveText("Liste");
+  await expect(line(page, "Nom")).toHaveAttribute("aria-invalid", "true");
+  await line(page, "Nom").fill("Les gens");
+  await saved(page);
+  await expect(card(page, "Les gens")).toContainText("Comptable");
+  expect((await now())[0]!.labels.fr).toBe("Les gens");
+
+  // On two pages, people know that both change.
+  const path = "/widgets/screens/contact/layout";
+  await claire.api("PUT", path, {
+    version: null,
+    sections: [section("top", "full", [placed("equipe", ["accounts", "contacts"])])],
+  });
+  await claire.open(page, `comptes/${quai.id}`);
+  await customize(page);
+  await set(page, "Les gens");
+  await expect(grid(page).getByText(/Il sert aussi ailleurs/)).toBeVisible();
+});
+
+test("un guard créé depuis le contenu d'un widget va au widget", async ({ company, page }) => {
+  const { claire } = await simple(company, page);
+  await customize(page);
+  await set(page, "Équipe");
+  await line(page, "Nom").fill("Les gens");
+  const only = grid(page).locator(".pg-line", { hasText: "Seulement si" });
+  await press(only, "Nouveau guard");
+  await expect(page.getByText("vous reviendrez à « Les gens »")).toBeVisible(SLOW);
+  await nameIt(page, "Prénom Nora");
+  await press(page, "Condition sur : contact");
+  await page.getByLabel("Information", { exact: true }).selectOption("Prénom");
+  await page.getByLabel("Valeur", { exact: true }).fill("Nora");
+  await press(page, "Créer et revenir");
+  await expect(subject(page)).toHaveText("Les gens", SLOW);
+  await expect(only.getByRole("combobox").locator("option:checked")).toHaveText("Prénom Nora");
+  await expect(card(page, "Les gens").getByRole("listitem")).toHaveText([/Nora Petit/]);
+  await saved(page);
+  await expect(card(page, "Les gens").getByRole("listitem")).toHaveCount(1);
+  const [guard] = await claire.api<{ used_by: { object: string }[] }[]>("GET", "/guards");
+  expect(guard?.used_by).toMatchObject([{ object: "widget" }]);
+});
+
+test("un composant se déplace à la souris et se supprime au bouton droit", async ({
+  company,
+  page,
+}) => {
+  await simple(company, page);
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await customize(page);
+  const card = page.locator(".arrange-widget", { hasText: "Équipe" });
+  const menu = page.getByRole("menu");
+  const keep = menu.getByText("Il reste proposé dans le menu « + ».");
+
+  // Taken by its content, not by its handle.
+  await page.getByRole("button", { name: "Ajouter une section" }).first().click();
+  const fresh = page.locator(".arrange-frame.selected");
+  await card.dragTo(fresh.locator(".arrange-empty"), { sourcePosition: { x: 60, y: 90 } });
+  await expect(fresh.locator(".arrange-widget")).toHaveCount(1);
+
+  await card.click({ button: "right" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Supprimer"]);
+  await expect(keep).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await card.click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Supprimer" }).click();
+  await expect(card).toHaveCount(0);
+
+  // A section, empty now: nothing more is asked.
+  const count = await page.locator(".arrange-frame").count();
+  await fresh.getByRole("button", { name: "Régler « Section sans nom »" }).click({ button: "right" });
+  await expect(menu.getByRole("menuitem")).toHaveText(["Supprimer"]);
+  await expect(keep).toHaveCount(0);
+  await menu.getByRole("menuitem", { name: "Supprimer" }).click();
+  await expect(page.locator(".arrange-frame")).toHaveCount(count - 1);
 });

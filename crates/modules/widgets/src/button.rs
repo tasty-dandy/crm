@@ -1,0 +1,443 @@
+//! What the component « Button » does: it sends an event of the tenant from a record, and
+//! nothing else. Who can press it is told by this event: see [`crm_filling`].
+
+use std::collections::{BTreeMap, HashSet};
+
+use crm_filling::{check_press, copies, texts};
+use crm_guards::{Catalogue, Subject};
+use crm_kernel::acts::{self, Act};
+use crm_kernel::culture::{Labels, Language};
+use crm_kernel::deeds::{Deed, ScreenAction};
+use crm_kernel::events::{self, Sent};
+use crm_kernel::uses::Setting;
+use crm_kernel::{Error, Reason as Common, Result, TenantTx};
+use crm_presets::{Composed, Part};
+use crm_schemas::{Definition, Field, FieldType, REQUIRING, SENT, Sending};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+use uuid::Uuid;
+
+use crate::Reason;
+use crate::store::PROPERTY;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WidgetButton")]
+pub struct Button {
+    /// Name of the event in the schemas, with its module:
+    /// `m_installation.event:installation_requested`.
+    pub event: String,
+    /// What the fields of the event are given, by key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(optional, as = "Option<BTreeMap<String, Given>>")]
+    pub values: BTreeMap<String, Given>,
+    /// Key of a guard: nobody can press it from a record that does not meet it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub guard: Option<String>,
+    /// What it says then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub otherwise: Option<Labels>,
+    /// Asks « Are you sure? » first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub confirm: bool,
+    /// What it asks then, as a text with holes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Composed>")]
+    pub question: Composed,
+}
+
+/// What a field of the event is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+#[ts(export, rename = "ButtonValue")]
+pub enum Given {
+    Constant {
+        #[ts(type = "unknown")]
+        value: Value,
+    },
+    /// What the record has, or what it leads to: `record.extended.amount`.
+    Copy {
+        source: String,
+    },
+    Text {
+        text: Composed,
+    },
+    /// The person types it when they press the button.
+    Ask,
+}
+
+/// What a button is for the person who sees it.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "WidgetButtonView")]
+pub struct ButtonView {
+    /// Whether it does something now is not in it: see `met`.
+    #[ts(as = "ScreenAction")]
+    pub action: Deed,
+    /// Whether it does something now.
+    pub met: bool,
+    /// Why it does not.
+    pub otherwise: Option<Labels>,
+    pub confirm: bool,
+    /// What it asks then, about this record.
+    pub question: Option<String>,
+    /// The fields that the person fills in, in the order of the event.
+    pub asks: Vec<Field>,
+}
+
+/// Someone presses it.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "WidgetPress")]
+pub struct Press {
+    /// Another one each time that the button is shown: whatever comes twice with the same
+    /// one is done once.
+    pub id: Uuid,
+    /// What the person typed, by key of field.
+    #[serde(default)]
+    #[ts(optional, type = "Record<string, unknown>")]
+    pub values: Map<String, Value>,
+}
+
+/// Checks what a button does and cleans it up, except its guard. The error tells where in
+/// the button.
+pub async fn check(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    object: &str,
+    button: &mut Button,
+    language: Language,
+) -> Result<()> {
+    if button.event.is_empty() {
+        return Err(Error::invalid(Common::Required).on("event"));
+    }
+    let key = crm_schemas::event_in(&button.event).unwrap_or_default();
+    let event = crm_schemas::event_with_fields(tx, key).await?;
+    let event = event.filter(|(event, _)| event.target() == button.event);
+    let Some((_, fields)) = event else {
+        let reason = crm_schemas::Reason::UnknownBusinessEvent;
+        return Err(Error::invalid(reason).on("event"));
+    };
+    let on = |error: Error, key: &str| error.on(format!("values.{key}"));
+    let is_known = |key: &str| fields.active_fields().any(|field| field.key == key);
+    if let Some(key) = button.values.keys().find(|key| !is_known(key)) {
+        let reason = crm_schemas::Reason::UnknownProperty;
+        return Err(on(Error::invalid(reason), key));
+    }
+    for field in fields.active_fields() {
+        let key = field.key.as_str();
+        match button.values.get_mut(key) {
+            // One that the event cannot do without is asked for: see `is_asked`.
+            None | Some(Given::Ask) => {}
+            Some(Given::Constant { value }) => {
+                let one = Map::from_iter([(key.to_owned(), value.clone())]);
+                let checked = fields.validate_some(&one, &Map::new());
+                let mut checked = checked.map_err(|error| on(error, key))?;
+                let checked = checked.remove(key);
+                *value = checked.ok_or_else(|| on(Error::invalid(Common::Required), key))?;
+            }
+            Some(Given::Copy { source }) => {
+                if !copies::is_suited(catalogue, object, source, field) {
+                    return Err(on(Error::invalid(Reason::ButtonValueUnsuited), key));
+                }
+            }
+            Some(Given::Text { text }) => {
+                if field.field_type != FieldType::Text || field.multiple {
+                    return Err(on(Error::invalid(Reason::ButtonValueUnsuited), key));
+                }
+                let within = |error: Error| error.within(&format!("values.{key}.text"));
+                texts::clean_text(text).map_err(within)?;
+                if text.is_empty() {
+                    return Err(on(Error::invalid(Common::Required), key));
+                }
+                crm_filling::check_holes(catalogue, object, text).map_err(within)?;
+            }
+        }
+    }
+    button.otherwise = match (&button.guard, button.otherwise.take()) {
+        (None, _) => None,
+        (Some(_), said) => {
+            let said = said.unwrap_or_default();
+            Some(said.validated("otherwise", language)?)
+        }
+    };
+    if !button.confirm {
+        button.question.clear();
+    }
+    texts::clean_text(&mut button.question).map_err(|error| error.within("question"))?;
+    crm_filling::check_question(catalogue, object, &button.question)?;
+    Ok(())
+}
+
+impl Button {
+    /// What it reads of the record: `record.extended.amount`.
+    fn sources(&self) -> impl Iterator<Item = &str> {
+        let texts = self.values.values().filter_map(|given| match given {
+            Given::Text { text } => Some(text),
+            _ => None,
+        });
+        let holes = texts.chain([&self.question]).flatten();
+        let holes = holes.filter_map(|part| match part {
+            Part::Hole(hole) => Some(hole.source.as_str()),
+            Part::Text(_) => None,
+        });
+        let copies = self.values.values().filter_map(|given| match given {
+            Given::Copy { source } => Some(source.as_str()),
+            _ => None,
+        });
+        holes.chain(copies)
+    }
+
+    /// Whether it relies on a property: one that it reads, or a field that it fills in.
+    pub fn has_property(&self, catalogue: &Catalogue, object: &str, setting: &Setting<'_>) -> bool {
+        if setting.kind != PROPERTY {
+            return false;
+        }
+        if setting.within == self.event {
+            return self.values.contains_key(setting.key);
+        }
+        self.sources()
+            .flat_map(|source| copies::properties(catalogue, object, source))
+            .any(|(target, key)| target == setting.within && key == setting.key)
+    }
+
+    /// Whether it sends this event. A field that becomes required is asked for by itself.
+    pub fn sends(&self, setting: &Setting<'_>) -> bool {
+        setting.kind == SENT
+            && setting.within != REQUIRING
+            && crm_schemas::event_in(&self.event) == Some(setting.key)
+    }
+}
+
+/// What a button gives to its event from a record, before anyone types anything.
+struct Prepared {
+    values: Map<String, Value>,
+    /// Keys of the fields that the person fills in.
+    asked: HashSet<String>,
+}
+
+/// A field that the event cannot do without is asked for as soon as the button gives it
+/// nothing: it has no value set, or what it reads of this record is empty.
+async fn prepare(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    (object, id): (&str, Uuid),
+    button: &Button,
+    fields: &Definition,
+) -> Result<Prepared> {
+    let mut all = Prepared {
+        values: Map::new(),
+        asked: HashSet::new(),
+    };
+    for field in fields.active_fields() {
+        let key = &field.key;
+        let (value, is_asked) = match button.values.get(key) {
+            Some(Given::Ask) => (None, true),
+            None => (None, field.required),
+            Some(Given::Constant { value }) => (Some(value.clone()), false),
+            Some(Given::Copy { source }) => {
+                let value = copies::value(tx, catalogue, object, id, source).await?;
+                let value = value.filter(|value| !value.is_null());
+                let is_empty = value.is_none();
+                (value, is_empty && field.required)
+            }
+            Some(Given::Text { text }) => {
+                let text = crm_filling::written(tx, catalogue, object, id, text).await?;
+                let is_empty = text.is_none();
+                (text.map(Value::String), is_empty && field.required)
+            }
+        };
+        if is_asked {
+            all.asked.insert(key.clone());
+        }
+        all.values.extend(value.map(|value| (key.clone(), value)));
+    }
+    Ok(all)
+}
+
+/// How it is for whoever looks at this record.
+pub async fn view(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    (object, id): (&str, Uuid),
+    (button, action): (&Button, Deed),
+) -> Result<ButtonView> {
+    let met = is_met(tx, (object, id), button).await?;
+    let key = crm_schemas::event_in(&button.event).unwrap_or_default();
+    let mut asks = Vec::new();
+    if let Some((_, fields)) = crm_schemas::event_with_fields(tx, key).await? {
+        let Prepared { asked, .. } = prepare(tx, catalogue, (object, id), button, &fields).await?;
+        let fields = fields.active_fields();
+        asks.extend(fields.filter(|one| asked.contains(&one.key)).cloned());
+    }
+    Ok(ButtonView {
+        action,
+        met,
+        otherwise: button.otherwise.clone().filter(|_| !met),
+        confirm: button.confirm,
+        question: crm_filling::written(tx, catalogue, object, id, &button.question).await?,
+        asks,
+    })
+}
+
+/// What it asks, as fields that programs fill in like the properties of a record.
+pub async fn asked(
+    tx: &mut TenantTx,
+    event: &str,
+    asks: &[Field],
+) -> Result<Vec<crm_kernel::fields::Field>> {
+    let key = crm_schemas::event_in(event).unwrap_or_default();
+    let Some((_, fields)) = crm_schemas::event_with_fields(tx, key).await? else {
+        return Ok(Vec::new());
+    };
+    let mut fields = crm_schemas::schema_fields(tx, &fields).await?;
+    fields.retain(|field| asks.iter().any(|one| one.key == field.key));
+    for field in &mut fields {
+        field.key = format!("extended.{}", field.key);
+    }
+    Ok(fields)
+}
+
+async fn is_met(tx: &mut TenantTx, (object, id): (&str, Uuid), button: &Button) -> Result<bool> {
+    let Some(guard) = &button.guard else {
+        return Ok(true);
+    };
+    let ctx = tx.context().clone();
+    crm_guards::is_met(tx, &ctx, guard, object, Subject::Saved(id), None).await
+}
+
+/// Sends its event from a record that the person sees and that is not archived. What
+/// comes twice with the same id is sent once. `act`: see [`crm_kernel::acts`]. `awaited`: only
+/// if something waits for the event now, unless nothing listens to it.
+pub async fn press(
+    tx: &mut TenantTx,
+    catalogue: &Catalogue,
+    (object, id): (&str, Uuid),
+    (act, awaited): (&str, bool),
+    button: &Button,
+    press: Press,
+) -> Result<()> {
+    let ctx = tx.context().clone();
+    let record = catalogue.record(object).map_err(Error::conflict)?;
+    let gone = || Error::conflict(crm_schemas::Reason::UnknownBusinessEvent);
+    let key = crm_schemas::event_in(&button.event).ok_or_else(gone)?;
+    let event = crm_schemas::event_with_fields(tx, key).await?;
+    let (event, fields) = event.ok_or_else(gone)?;
+    check_press(&ctx, record, &event.roles)?;
+    let from = Some((object, id));
+    if events::is_sent(tx, press.id, key, from).await? {
+        return Ok(());
+    }
+    if awaited {
+        let told = events::awaited(tx, (object, id), &[key.to_owned()]).await?;
+        if told.get(key) == Some(&false) {
+            return Err(Error::conflict(Reason::NotAwaited));
+        }
+    }
+    if !is_met(tx, (object, id), button).await? {
+        let otherwise = button.otherwise.clone();
+        return Err(Error::conflict(Reason::ConditionUnmet { otherwise }));
+    }
+    let pressing = Act {
+        object,
+        record: id,
+        key: act,
+        fields: &[],
+        other: None,
+    };
+    acts::check(tx, pressing).await?;
+    let Prepared { mut values, asked } =
+        prepare(tx, catalogue, (object, id), button, &fields).await?;
+    let is_asked = |key: &str| asked.contains(key);
+    if let Some(key) = press.values.keys().find(|key| !is_asked(key)) {
+        let reason = crm_schemas::Reason::UnknownProperty;
+        return Err(Error::invalid(reason).on(format!("extended.{key}")));
+    }
+    values.extend(press.values);
+    // Nothing leaves if the workflow that waits for it would refuse it.
+    let leaving = Sent {
+        id: press.id,
+        key: key.to_owned(),
+        record: Some((object.to_owned(), id)),
+        values: values.clone(),
+    };
+    events::check_sending(tx, &leaving).await?;
+    let sending = Sending {
+        key,
+        // On a record of the base, it comes with its event.
+        by: crm_schemas::module_of(object).unwrap_or(&event.module),
+        record: from,
+        values: &values,
+        shown: false,
+    };
+    let sent = crm_schemas::send_as(tx, press.id, sending).await;
+    sent.map_err(|error| {
+        // The person can do nothing about a field that they do not see in the window.
+        let refused = error
+            .field()
+            .and_then(|path| path.strip_prefix("extended."));
+        let mut fields = fields.active_fields();
+        let field = fields.find(|field| {
+            let is_it = |path: &str| {
+                let rest = path.strip_prefix(field.key.as_str());
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '[']))
+            };
+            !is_asked(&field.key) && refused.is_some_and(is_it)
+        });
+        match field {
+            Some(field) => Error::conflict(Reason::ButtonValueRefused {
+                name: field.labels.clone(),
+            }),
+            None => error,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn what_is_not_set_is_not_kept() {
+        let kept = json!({ "event": "m_a.event:b" });
+        let button = Button::deserialize(&kept).unwrap();
+        assert!(!button.confirm && button.values.is_empty());
+        assert_eq!(json!(button), kept);
+    }
+
+    #[test]
+    fn it_tells_what_it_reads() {
+        let button = Button::deserialize(json!({
+            "event": "m_a.event:b",
+            "confirm": true,
+            "question": [{ "text": "For " }, { "hole": { "source": "record.fields.name" } }],
+            "values": {
+                "a": { "mode": "copy", "source": "record.extended.x" },
+                "b": { "mode": "text", "text": [{ "hole": { "source": "record.extended.y" } }] },
+                "c": { "mode": "ask" },
+                "d": { "mode": "constant", "value": "record.extended.z" },
+            },
+        }))
+        .unwrap();
+        let mut sources: Vec<_> = button.sources().collect();
+        sources.sort_unstable();
+        assert_eq!(
+            sources,
+            [
+                "record.extended.x",
+                "record.extended.y",
+                "record.fields.name"
+            ]
+        );
+        let sent = |key| Setting {
+            kind: SENT,
+            within: "",
+            key,
+        };
+        assert!(button.sends(&sent("b")) && !button.sends(&sent("a")));
+    }
+}

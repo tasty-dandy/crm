@@ -14,6 +14,17 @@ const core: Texts["core"] = {
   wrongPassword:
     "E-Mail oder Passwort falsch. Nach 10 Versuchen ist die Anmeldung 15 Minuten gesperrt.",
   lostPassword: "Passwort vergessen? Wenden Sie sich an den CRM-Support.",
+  forgottenPassword: "Passwort vergessen?",
+  forgottenTitle: "Passwort vergessen",
+  forgottenIntro: "Erhalten Sie einen Link, um ein anderes zu wählen.",
+  sendMeLink: "Link erhalten",
+  linkMaySent: (email) => `Wenn es für ${email} einen Zugang gibt, wurde soeben eine E-Mail gesendet. Der Link funktioniert einmal, 1 Stunde lang.`,
+  nothingReceived: "Nichts erhalten? Sehen Sie im Spam-Ordner nach, oder fordern Sie in ein paar Minuten einen neuen Link an.",
+  newPasswordTitle: "Neues Passwort",
+  newPasswordFor: (email) => `Für ${email}`,
+  closesSessions: "Alle Ihre offenen Sitzungen werden geschlossen, auf allen Ihren Geräten.",
+  saveAndSignIn: "Speichern und anmelden",
+  sendMeNewLink: "Neuen Link erhalten",
   otherServices:
     "Sie nutzen Google, Microsoft oder einen anderen Dienst? Geben Sie Ihre E-Mail ein oder öffnen Sie die Adresse Ihres Unternehmens.",
   unknownAddress: "Unbekannte Adresse",
@@ -54,7 +65,7 @@ const core: Texts["core"] = {
   signUps: "Registrierungen",
   validateEmails: "E-Mail-Adressen bestätigen lassen",
   validateEmailsLocked:
-    "Noch nicht verfügbar: Das CRM versendet keine E-Mails. Bis dahin erhält jeder, der sich registriert, Zugang, ohne dass seine Adresse geprüft wird.",
+    "Noch nicht verfügbar. Bis dahin erhält jeder, der sich registriert, Zugang, ohne dass seine Adresse geprüft wird.",
 
   invitation: "Einladung",
   invitationIntro: "Kommen Sie zu Ihrem Team im CRM.",
@@ -102,6 +113,10 @@ const core: Texts["core"] = {
   copyGoneIntro: (name) => `Die Kopie „${name}“ gibt es nicht mehr.`,
   copyGoneHelp: "Ein Administrator des Unternehmens hat sie gelöscht. Ihre Arbeit in den anderen Unternehmen ist nicht betroffen.",
   seeMyTenants: "Meine Unternehmen ansehen",
+  crashed: "Auf dieser Seite ist ein Problem aufgetreten",
+  crashedHelp: "Es liegt nicht an Ihnen. Laden Sie die Seite neu, oder gehen Sie woandershin. Was nicht gespeichert war, ist verloren.",
+  reload: "Seite neu laden",
+  crashDetails: "Technische Details, um das Problem zu melden",
   unknownPage: "Seite nicht gefunden",
   unknownPageTitle: "Diese Seite gibt es nicht",
   backHome: "Zurück zur Startseite",
@@ -133,6 +148,20 @@ const core: Texts["core"] = {
       Kollegen funktionieren weiter.
     </>
   ),
+
+  acceptedCurrencies: "Akzeptierte Währungen",
+  acceptedCurrenciesHelp: "Die Währungen, in denen Ihr Unternehmen arbeitet. Am Anfang: die des Referenzlandes.",
+  currency: "Währung",
+  proposedCurrency: (currency, country) =>
+    `Referenzland: ${country}. Seine Währung, ${currency}, wird nicht akzeptiert.`,
+  acceptThis: (currency) => `Akzeptieren: ${currency}`,
+  acceptOne: "Akzeptieren",
+  searchCurrencies: "Name, Code oder Land",
+  noSuchCurrency: "Keine passende Währung.",
+  alreadyAccepted: "Bereits akzeptiert",
+  currencyAccepted: (currency) => `Währung akzeptiert: ${currency}.`,
+  currencyReferred: (currency) => `Referenzwährung: ${currency}.`,
+  currencyRemoved: (currency) => `Währung entfernt: ${currency}.`,
 
   languages: "Sprachen",
   languagesHelp:
@@ -172,9 +201,11 @@ const core: Texts["core"] = {
 
   countries: "Länder",
   countriesHelp: "Für alle Unternehmen gleich. Firmen und Adressen wählen ihr Land aus dieser Liste.",
-  searchCountries: "Land, Code, Kultur, Sprache oder LCID",
+  searchCountries: "Land, Währung, Kultur, Sprache oder Code",
   countryCount: (count) => plural(count, "Land", "Länder"),
   noCountry: "Kein passendes Land.",
+  currencies: "Währungen",
+  noCurrency: "Keine",
   cultures: "Kulturen",
   cultureCount: (count) => plural(count, "Kultur", "Kulturen"),
   noCulture: "Keine",

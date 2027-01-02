@@ -1,15 +1,15 @@
-//! Name, address, country and languages of a tenant, changed by its administrators.
+//! Name, address, country, languages and time zone of a tenant, changed by its administrators.
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::operator::slug_error;
-use super::{Context, Permission, objects};
+use super::{Context, Permission, currencies, objects};
 use crate::culture::{self, Culture};
 use crate::http::Json;
 use crate::text::required;
-use crate::{Db, Error, Reason, Result, TenantTx, events};
+use crate::{Db, Error, Reason, Result, TenantTx, events, timezone};
 
 /// Sent, then given back as saved.
 #[derive(Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -57,12 +57,20 @@ pub async fn update(
     ctx: Context,
     Json(input): Json<TenantSettings>,
 ) -> Result<Json<TenantSettings>> {
-    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let name = required("name", input.name)?;
     let slug = input.slug.trim().to_lowercase();
     let country = input
         .country
         .map(|country| country.trim().to_ascii_uppercase());
+    // The one that it leaves may be that of its culture, which is in its own database.
+    let left = match country {
+        None => None,
+        Some(_) => {
+            let mut tx = db.begin(&ctx, Permission::Admin).await?;
+            Some(identity(&mut tx).await?.country)
+        }
+    };
+    let mut tx = db.begin_system(&ctx, Permission::Admin).await?;
     let id = tx.tenant_id();
     let before: TenantSettings =
         sqlx::query_as("SELECT name, slug, country FROM system.tenants WHERE id = $1 FOR UPDATE")
@@ -70,13 +78,16 @@ pub async fn update(
             .fetch_one(tx.conn())
             .await?;
     let updated = sqlx::query_as(
-        "UPDATE system.tenants SET name = $2, slug = $3, country = COALESCE($4, country)
+        "UPDATE system.tenants
+         SET name = $2, slug = $3, country = COALESCE($4, country),
+             first_country = COALESCE(first_country, CASE WHEN $4 <> $5 THEN $5 END)
          WHERE id = $1 RETURNING name, slug, country",
     )
     .bind(id)
     .bind(&name)
     .bind(&slug)
     .bind(country)
+    .bind(left)
     .fetch_one(tx.conn())
     .await;
     let after: TenantSettings = match updated.map_err(refusal) {
@@ -134,6 +145,7 @@ pub async fn update_cultures(
         return Err(Error::invalid(Reason::ClosedCulture).on("culture"));
     }
     let id = tx.tenant_id();
+    let currencies = currencies::accepted(&mut tx).await?;
     let changed = sqlx::query(
         "UPDATE kernel.settings SET cultures = $1, culture = $2
          WHERE (cultures, culture) IS DISTINCT FROM ($1, $2)",
@@ -144,6 +156,8 @@ pub async fn update_cultures(
     .await?
     .rows_affected();
     if changed > 0 {
+        // Its country of reference may follow its language.
+        currencies::stay(&mut tx, &currencies).await?;
         events::record(&mut tx, objects::SETTINGS_CULTURES_CHANGED, id).await?;
     }
     tx.commit().await?;
@@ -151,4 +165,33 @@ pub async fn update_cultures(
         cultures,
         culture: input.culture,
     }))
+}
+
+/// Sent, then given back as saved.
+#[derive(Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TenantTimezone {
+    /// Its IANA name: `Europe/Paris`.
+    timezone: String,
+}
+
+pub async fn update_timezone(
+    State(db): State<Db>,
+    ctx: Context,
+    Json(input): Json<TenantTimezone>,
+) -> Result<Json<TenantTimezone>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let zone = timezone::named(input.timezone.trim()).map_err(|error| error.on("timezone"))?;
+    let id = tx.tenant_id();
+    let changed = sqlx::query("UPDATE kernel.settings SET timezone = $1 WHERE timezone <> $1")
+        .bind(zone.name())
+        .execute(tx.conn())
+        .await?
+        .rows_affected();
+    if changed > 0 {
+        events::record(&mut tx, objects::SETTINGS_TIMEZONE_CHANGED, id).await?;
+    }
+    tx.commit().await?;
+    let timezone = zone.name().to_owned();
+    Ok(Json(TenantTimezone { timezone }))
 }

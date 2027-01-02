@@ -1,5 +1,7 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Action } from "../../api/types/Action.ts";
 import type { GuardCount } from "../../api/types/GuardCount.ts";
+import type { GuardDeed } from "../../api/types/GuardDeed.ts";
 import type { GuardDetail } from "../../api/types/GuardDetail.ts";
 import type { GuardGroup } from "../../api/types/GuardGroup.ts";
 import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
@@ -17,6 +19,17 @@ export function useGuards() {
   return useQuery({
     queryKey: [tenant.id, "guards"],
     queryFn: () => api<GuardDetail[]>("GET", "/guards"),
+  });
+}
+
+/** What can be done with each of them. */
+export function useGuardActions() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "guards", "actions"],
+    queryFn: () => api<Action<GuardDeed>[]>("GET", "/guards/actions"),
+    // Someone else may have started to change the settings.
+    staleTime: 0,
   });
 }
 
@@ -60,6 +73,19 @@ export function useCount(asked: Asked | null) {
     queryFn: () => api<GuardCount>("GET", `/guards/count?${query}`),
     enabled: query !== null,
     placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+}
+
+/** How many records some conditions would leave out, among those that a guard lets in now. */
+export function useLeaving(asked: { id: string; definition: GuardGroup } | null) {
+  const { tenant, api } = useTenant();
+  const query =
+    asked && new URLSearchParams({ definition: JSON.stringify(asked.definition) }).toString();
+  return useQuery({
+    queryKey: [tenant.id, "guards", "leaving", asked?.id, query],
+    queryFn: () => api<number>("GET", `/guards/${asked!.id}/leaving?${query}`),
+    enabled: asked !== null,
     staleTime: 0,
   });
 }

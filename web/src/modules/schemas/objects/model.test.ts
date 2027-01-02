@@ -8,6 +8,8 @@ import {
   addedField,
   countOf,
   diagramOf,
+  hostOf,
+  specializationsIn,
   linkName,
   listsLeftBy,
   listUsers,
@@ -90,9 +92,11 @@ const field = (id: string, schema_id: string, nested: string | null = null): Fie
   required: false,
   list: null,
   nested_schema_id: nested, target: null,
+  format: null,
+  masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, numbering: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false,
   norm: null,
   minimum: null,
-  maximum: null,
+  maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
 });
@@ -116,6 +120,28 @@ const SCHEMAS = [
 ];
 const scope = (object: string, can: (permission: string) => boolean = () => true) =>
   scopeOf(STRUCTURE, SCHEMAS, [], object, can);
+
+test("the fields that tell who someone is are marked", () => {
+  const change = { key: "change_personal", names: names(""), off: null } as const;
+  const personal = { supplied: { jobs: { job_title: { personal: true, change } } }, added: ["sites"] };
+  const marked = (object: string) =>
+    diagramOf(scope(object)!, personal).tables.flatMap(({ fields }) =>
+      fields.flatMap(({ key, mark }) => (mark ? [`${key} ${mark}`] : [])),
+    );
+  // What a link holds is drawn in the table that it starts from.
+  expect(marked("contact")).toEqual(["job_title RGPD", "sites RGPD"]);
+  expect(marked("account")).toEqual(["sites RGPD", "job_title RGPD"]);
+});
+
+test("the fields that are searched are marked", () => {
+  const change = { key: "change_searchable", names: names(""), off: null } as const;
+  const supplied = { jobs: { job_title: { searchable: true, change } } };
+  const marked = (object: string) =>
+    diagramOf(scope(object)!, undefined, undefined, { supplied, added: ["sites"] }).tables.flatMap(
+      ({ fields }) => fields.flatMap(({ key, searched }) => (searched ? [key] : [])),
+    );
+  expect(marked("contact")).toEqual(["job_title", "sites"]);
+});
 
 test("an object comes with what is linked to it", () => {
   const { tables, links } = diagramOf(scope("account")!);
@@ -264,8 +290,14 @@ test("a list of the tenant is found whatever uses it", () => {
   // Where each one opens: only what shows it can.
   const homes = lists.map(({ key }) => objectOf(account, key));
   expect(homes).toEqual(["account", "contact", "account", "contact"]);
-  const { tables, links } = diagramOf(scopeFor(account, "alone"));
-  expect(tables.map(({ title, column }) => [title, column])).toEqual([["alone", "left"]]);
+  // One that no field has is beside the object, ready to be given to one.
+  expect(scopeFor(account, "alone")).toBe(account);
+  expect(account.tables.map(({ key }) => key)).toContain("alone");
+  const elsewhere = lists.map((one) => ({ ...one, module: "sales" }));
+  const { tables: shown } = scopeOf(STRUCTURE, schemas, elsewhere, "account", () => true)!;
+  expect(shown.map(({ key }) => key)).not.toContain("alone");
+  const { tables, links } = diagramOf(scopeFor(account, "theirs"));
+  expect(tables.map(({ title, column }) => [title, column])).toEqual([["theirs", "left"]]);
   expect(links).toEqual([]);
   expect(scopeFor(account, "deep")).toBe(account);
   expect(scopeFor(account, "unknown")).toBe(account);
@@ -326,4 +358,50 @@ test("a link of an added field leads to an object, dotted when it is that of ano
   const { tables } = drawn("account");
   expect(tables).toContainEqual(["Opportunités", true]);
   expect(tables).toContainEqual(["Adresses", false]);
+});
+
+test("what only some records have is drawn with the guard that tells which", () => {
+  const key = "m_sales.base__accounts__score";
+  const only = { ...link("score", key, ACCOUNTS, "owner_id"), kind: "specialization" as const };
+  const structure = {
+    ...STRUCTURE,
+    tables: [...STRUCTURE.tables, { ...table(key, "part", "account", "Score"), target: key }],
+    links: [...STRUCTURE.links, only],
+  };
+  const account = scopeOf(structure, SCHEMAS, [], "account", () => true)!;
+  expect([...specializationsIn(account)]).toEqual([key]);
+  const drawn = (guards: Map<string, string>) => {
+    const { tables, links } = diagramOf(account, undefined, guards);
+    return [tables.find((one) => one.key === key)!.label, links.find((one) => one.key === "score")!] as const;
+  };
+  const [label, guarded] = drawn(new Map([[key, "Prospect"]]));
+  expect(label).toBe("Score, Spécialisation");
+  expect(guarded).toMatchObject({ dashed: true, note: "si « Prospect »", ends: ["1", "1"] });
+  expect(guarded.label).toBe("Score → Comptes, si « Prospect »");
+  expect(drawn(new Map())[1].note).toBeUndefined();
+});
+
+test("what only some rows have is drawn from their table, or from the object that the link starts from", () => {
+  const specialization = (key: string, name: string, object: string, host: string) => ({
+    table: { ...table(key, "part", object, name), target: key },
+    link: { ...link(`${key}.row_id`, key, host, "row_id"), kind: "specialization" as const },
+  });
+  const site = specialization("m_sales.site", "Établissement", "account", "accounts.addresses");
+  const buyer = specialization("m_sales.buyer", "Acheteur", "contact", "jobs");
+  const structure = {
+    ...STRUCTURE,
+    tables: [...STRUCTURE.tables, site.table, buyer.table],
+    links: [...STRUCTURE.links, site.link, buyer.link],
+  };
+  const drawn = (object: string) => {
+    const one = scopeOf(structure, SCHEMAS, [], object, () => true)!;
+    const { links } = diagramOf(one);
+    return links.filter(({ dashed }) => dashed).map(({ label, to }) => [label, to]);
+  };
+  const ofLink = ["Acheteur → Liens", "contacts.contacts"];
+  expect(drawn("account")).toEqual([["Établissement → Adresses", "accounts.addresses"], ofLink]);
+  expect(drawn("contact")).toEqual([ofLink]);
+  const account = scopeOf(structure, SCHEMAS, [], "account", () => true)!;
+  expect(hostOf(account, site.table)?.key).toBe("accounts.addresses");
+  expect(hostOf(account, tableOf(account, "accounts.addresses")!)).toBeUndefined();
 });

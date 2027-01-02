@@ -14,16 +14,18 @@ use uuid::Uuid;
 
 use super::access::check_access;
 use super::client_address::ClientAddress;
+use super::entrance::is_imposed;
 use super::oidc::{Failure, Identity, Oidc, Provider};
 use super::sign_in::{
     Account, Invitation, Joining, NewIdentity, NewSession, PRODUCTION, Production, Services,
-    SignedIn, User, account_exists, find_by_email, find_invitation, insert_identity, join,
+    SignedIn, User, Way, account_exists, find_by_email, find_invitation, insert_identity, join,
     open_session, sign_in_with_password,
 };
 use super::sign_up::count;
 use super::{Context, Permission, hash_secret, new_secret, objects, providers, site};
 use crate::db::SystemTx;
 use crate::http::{Json, Path};
+use crate::legal::Terms;
 use crate::text::{normalized_email, required};
 use crate::{Db, Error, Reason, Result, events};
 
@@ -52,6 +54,8 @@ pub struct SignInPage {
     providers: Vec<ProviderView>,
     /// An e-mail address may be enough to tell which one someone uses.
     by_email: bool,
+    /// The only way in, except for administrators when it is down.
+    only_provider: Option<Uuid>,
 }
 
 pub async fn sign_in_page(
@@ -65,17 +69,18 @@ pub async fn sign_in_page(
 /// A former slug also finds the tenant: the answer bears the current one.
 pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignInPage> {
     let query = format!(
-        "SELECT t.id, t.name, t.slug, {PRODUCTION} FROM system.tenants t
+        "SELECT t.id, t.name, t.slug, {PRODUCTION}, t.only_provider_id FROM system.tenants t
          WHERE t.state = 'open' AND t.id IN (
              SELECT id FROM system.tenants WHERE slug = lower($1)
              UNION ALL
              SELECT tenant_id FROM system.former_slugs WHERE slug = lower($1))"
     );
-    let (id, name, slug, production): (
+    let (id, name, slug, production, only_provider): (
         Uuid,
         String,
         String,
         Option<sqlx::types::Json<Production>>,
+        Option<Uuid>,
     ) = sqlx::query_as(AssertSqlSafe(query))
         .bind(slug)
         .fetch_optional(db.system())
@@ -103,6 +108,7 @@ pub async fn find_sign_in_page(db: &Db, oidc: &Oidc, slug: &str) -> Result<SignI
         production: production.map(|production| production.0),
         providers,
         by_email,
+        only_provider,
     })
 }
 
@@ -475,7 +481,15 @@ pub async fn finish(
         check_access(&db, flow.tenant_id, user.id).await?;
         user
     };
-    let session = open_session(&db, user, Some((flow.tenant_id, provider.id))).await?;
+    let session = open_session(
+        &db,
+        user,
+        Way::Provider {
+            tenant_id: flow.tenant_id,
+            provider_id: provider.id,
+        },
+    )
+    .await?;
     Ok(Json(Finished::SignedIn(session)))
 }
 
@@ -514,10 +528,13 @@ pub struct Claim {
     token: String,
     email: String,
     password: String,
+    /// Only asked to those who have one.
+    code: Option<String>,
 }
 
 /// Links an identity to the account whose password is given, and enters. The
-/// password was used: the session is as wide as after signing in with it.
+/// password was used: the session is as wide as after signing in with it, unless the tenant
+/// only opens to those who come from the provider.
 pub async fn claim(
     State(Services { db, .. }): State<Services>,
     Json(input): Json<Claim>,
@@ -531,7 +548,8 @@ pub async fn claim(
     .fetch_optional(db.system())
     .await?
     .ok_or_else(expired)?;
-    let user = sign_in_with_password(&db, &input.email, &input.password).await?;
+    let code = input.code.as_deref();
+    let (user, proof) = sign_in_with_password(&db, &input.email, &input.password, code).await?;
     check_access(&db, tenant_id, user.id).await?;
 
     let context = Context::unrestricted(tenant_id, format!("user:{}", user.id));
@@ -551,8 +569,16 @@ pub async fn claim(
     };
     insert_identity(&mut tx, user.id, &identity).await?;
     events::record_system(&mut tx, objects::ACCESS_IDENTITY_LINKED, user.id).await?;
+    let way = if is_imposed(&mut tx, provider_id).await? {
+        Way::Provider {
+            tenant_id,
+            provider_id,
+        }
+    } else {
+        Way::Password(proof)
+    };
     tx.commit().await?;
-    Ok(Json(open_session(&db, user, None).await?))
+    Ok(Json(open_session(&db, user, way).await?))
 }
 
 async fn find_by_identity(
@@ -610,6 +636,7 @@ async fn joining(
                 user,
                 Account::New {
                     password_hash: None,
+                    terms: Terms::AtOpening,
                 },
             )
         }

@@ -3,9 +3,9 @@ import type { Texts } from "../index.ts";
 import arrange from "./arrange.ts";
 
 const pages: Texts["pages"] = {
-  itsPages: "Seine Seiten",
-  none: "Keine Seite.",
+  title: "Seiten",
   add: "Neue Seite",
+  /** Beside those that the CRM supplies. */
   create: "Seite erstellen",
   created: "Die Seite ist erstellt. Fügen Sie einen Abschnitt hinzu, dann Widgets.",
   intro: "Eine Seite fasst Widgets zusammen. Danach gestalten Sie sie und wählen aus, wer sie sieht.",
@@ -15,16 +15,47 @@ const pages: Texts["pages"] = {
   titled: (name) => `Seite „${name}“`,
   see: "Seite ansehen",
   compose: "Seite gestalten",
-  menu: "Menü links",
-  inMenu: "Dort anzeigen",
-  follows: "Platziert nach",
   last: "Am Ende",
+  kinds: {
+    widgets: "Widgets",
+    list: "Eine Liste von Einträgen",
+    title: "Nichts: ein Titel im Menü",
+  },
+  /** The page of the records of an object. */
+  ofRecord: (name) => `Eintrag „${name}“`,
+  titleShort: "Titel",
+  addTitle: "Neuer Menütitel",
+  createTitle: "Titel erstellen",
+  list: "Liste",
+  listDetail: "Suche, Sortierung, Filter und neuer Eintrag",
+  listOf: (records) => `Die Liste „${records}“`,
+  listHelp:
+    "Einträge lassen sich dort suchen, sortieren, filtern und erstellen. Jeder sieht nur die, auf die er Zugriff hat.",
+  /** What a list on a page shows of each record. */
+  columns: "Spalten",
+  columnsHelp:
+    "„Name“ bleibt an erster Stelle: Er öffnet den Eintrag. „Alle“ zeigt auch später hinzugefügte Felder. Diese Auswahl gilt nur für diese Seite.",
+  whichColumns: "Anzeigen",
+  columnChoices: { all: "Alle", chosen: "Eine Auswahl" },
+  afterName: "Nach „Name“",
+  addColumn: "Spalte hinzufügen",
+  titleHelp: "Ein Titel fasst im Menü andere Seiten unter sich zusammen. Er lässt sich nicht öffnen.",
+  titleOf: (module) => `Menütitel, Modul „${module}“`,
+  createdTitle:
+    "Der Titel ist erstellt. Um eine Seite darunter zu setzen, öffnen Sie sie und wählen Sie „Platziert unter“.",
+  firstLevel: "Nichts: auf der ersten Ebene",
+  back: "Zurück",
+  link: "Link",
+  linkTo: "Link zu einer Seite",
+  linkedTo: (page) => `Link zu „${page}“`,
+  target: "Geöffnete Seite",
+  chooseTarget: "Wählen Sie eine Seite.",
+  linkText: "Text des Links",
+  linkTextHelp: "Leer: der Name der Seite.",
+  goneTarget: "Diese Seite gibt es nicht mehr.",
+  deleteTitle: "Titel löschen",
+  titleGoes: "Die Seiten darunter kehren auf die erste Ebene des Menüs zurück.",
   seenBy: "Wer sie sieht",
-  seenByHelp: "Jeder sieht dort nur die Einträge, auf die er Zugriff hat.",
-  administrator: "Er sieht alle Seiten.",
-  member: "Diese Rolle ändert sich nie.",
-  which: "Welche",
-  everyRecord: "Alle: Diese Seite geht nicht von einem Eintrag aus.",
   empty: "Diese Seite ist leer.",
   nothingForYou: "Sie haben auf keine der Daten dieser Seite Zugriff.",
   elsewhere:
@@ -45,7 +76,6 @@ const pages: Texts["pages"] = {
   arrange: {
     leavingLoses: arrange.leavingLoses,
     changedBy: arrange.changedBy,
-    nameHelp: arrange.nameHelp,
     directly: arrange.directly,
     emptySection: arrange.emptySection,
     emptyTab: arrange.emptyTab,
@@ -53,6 +83,12 @@ const pages: Texts["pages"] = {
     removingHelp: arrange.removingHelp,
     noneSet:
       "Noch kein Widget passt hierher. Angeboten werden nur die dieses Moduls und der unter „Benötigt“ angekreuzten Module.",
+    refused: "Passen nicht auf diese Seite",
+    refusals: {
+      ...arrange.refusals,
+      single:
+        "Es zeigt einen einzigen Eintrag, und diese Seite zeigt alle. Ändern Sie seine Form, zum Beispiel in „Liste“, oder platzieren Sie es auf der Seite des Eintrags.",
+    },
     addHere: arrange.addHere,
   },
 };

@@ -124,6 +124,32 @@ test("leaving without saving asks first", async ({ page, company }) => {
   await expect(page.getByRole("heading", { name: "Brasserie" })).toBeVisible();
 });
 
+test("leaving can save first", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie");
+  await admin.open(page, `comptes/${id}/modifier`);
+  const dialog = page.getByRole("dialog", { name: "Quitter sans enregistrer ?" });
+  const leave = async () => {
+    await page.getByRole("link", { name: "Contacts", exact: true }).click();
+    await dialog.getByRole("button", { name: "Enregistrer et quitter" }).click();
+  };
+
+  // Refused: nothing is lost, and one stays where it is told.
+  await page.getByLabel("Site web").fill("autre.example");
+  await page.getByLabel("Nom").fill(" ");
+  await leave();
+  await expect(page.getByLabel("Nom")).toHaveAttribute("aria-invalid", "true");
+  await expect(page).toHaveURL(new RegExp(`/comptes/${id}/modifier$`));
+  await expect(page.getByLabel("Site web")).toHaveValue("autre.example");
+
+  // Saved: on to where one was going, not to the record.
+  await page.getByLabel("Nom").fill("Autre");
+  await leave();
+  await expect(page).toHaveURL(/\/contacts$/);
+  await admin.open(page, `comptes/${id}`);
+  await expect(page.getByRole("heading", { name: "Autre" })).toBeVisible();
+});
+
 test("going back in time, archiving and restoring", async ({ page, company }) => {
   const admin = await company.admin();
   const { key: industry } = await admin.industry("Bar");
@@ -169,6 +195,126 @@ test("going back in time, archiving and restoring", async ({ page, company }) =>
   await expect(page.getByRole("button", { name: "Archiver" })).toBeVisible();
 });
 
+test("one address at most is the main one, and it is ticked by hand", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie du Port");
+  const first = { kind: "billing", line1: "3 quai des Brasseurs", city: "Nantes", country: "FR" };
+  await admin.api("POST", `/accounts/${id}/addresses`, first);
+  await admin.open(page, `comptes/${id}`);
+  const card = page.locator("section", {
+    has: page.getByRole("heading", { name: "Adresses", exact: true }),
+  });
+  const line = (name: string) => card.getByRole("listitem").filter({ hasText: name });
+  const mark = (name: string) => line(name).getByText("Principale", { exact: true });
+  const city = page.locator(".facts").first();
+  await expect(line("3 quai des Brasseurs")).toBeVisible();
+  await expect(mark("3 quai des Brasseurs")).toHaveCount(0);
+
+  // With the keyboard.
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("checkbox", { name: "Adresse principale", exact: true });
+  const save = dialog.getByRole("button", { name: "Enregistrer l'adresse" });
+  await card.getByRole("button", { name: "3 quai des Brasseurs", exact: true }).click();
+  await expect(box).not.toBeChecked();
+  await expect(box).toHaveAccessibleDescription("Sa ville s'affiche en haut de la fiche.");
+  await box.focus();
+  await page.keyboard.press("Space");
+  await expect(box).toBeChecked();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(mark("3 quai des Brasseurs")).toBeVisible();
+  await expect(page.getByText("Adresse principale : Non → Oui")).toBeVisible();
+
+  // Another one says which one it replaces, and gives its city to the record.
+  await page.getByRole("button", { name: "Ajouter une adresse" }).click();
+  await expect(box).not.toBeChecked();
+  await expect(box).toHaveAccessibleDescription(
+    "Elle prendra la place de « 3 quai des Brasseurs, Nantes ».",
+  );
+  await dialog.getByLabel("Utilisée pour").selectOption("Livraison");
+  await dialog.getByLabel("Adresse", { exact: true }).fill("12 quai des Brumes");
+  await dialog.getByLabel("Ville").fill("Brest");
+  await box.check();
+  if (process.env["SHOTS"]) {
+    await box.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env["SHOTS"]}/fenetre-case.png` });
+  }
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(mark("12 quai des Brumes")).toBeVisible();
+  await expect(mark("3 quai des Brasseurs")).toHaveCount(0);
+  await expect(city).toContainText("Brest");
+  await expect(page.getByText("Facturation, Nantes n'est plus l'adresse principale")).toBeVisible();
+  if (process.env["SHOTS"]) {
+    await page.screenshot({ path: `${process.env["SHOTS"]}/fiche-principale.png`, fullPage: true });
+  }
+
+  // As it was: the mark is there, and nothing can be changed.
+  await page.getByRole("link", { name: "Voir la fiche à ce moment" }).first().click();
+  await expect(page.getByText("Fiche telle qu'elle était")).toBeVisible();
+  await expect(mark("3 quai des Brasseurs")).toBeVisible();
+  await expect(card.getByRole("button")).toHaveCount(0);
+  await page.getByRole("link", { name: "Revenir à aujourd'hui" }).click();
+
+  // Someone who only reads sees the mark, and no way to change it.
+  const marc = await company.member(admin, "Marc Delage", ["accounts.read"]);
+  const his = await page.context().browser()!.newPage();
+  await marc.open(his, `comptes/${id}`);
+  await expect(his.getByText("Principale", { exact: true })).toBeVisible();
+  for (const name of ["Ajouter une adresse", /^12 quai des Brumes$/, /^Retirer l'adresse 12 quai/]) {
+    await expect(his.getByRole("button", { name })).toBeDisabled();
+  }
+  await his.close();
+
+  // Removed, it leaves its place to nobody: the city is again the one of the invoices.
+  await page.getByRole("button", { name: "Retirer l'adresse 12 quai des Brumes" }).click();
+  await dialog.getByRole("button", { name: "Retirer l'adresse" }).click();
+  await expect(line("12 quai des Brumes")).toHaveCount(0);
+  await expect(card.getByText("Principale", { exact: true })).toHaveCount(0);
+  await expect(city).toContainText("Nantes");
+
+  // Archived, the mark is read and the box is out of reach.
+  const [{ id: address }] = (await admin.api<{ addresses: { id: string }[] }>("GET", `/accounts/${id}`))
+    .addresses as [{ id: string }];
+  await admin.api("PUT", `/accounts/${id}/addresses/${address}`, { ...first, is_primary: true });
+  await admin.api("POST", `/accounts/${id}/archive`);
+  await page.reload();
+  await expect(mark("3 quai des Brasseurs")).toBeVisible();
+  await expect(card.getByRole("button")).toHaveCount(0);
+
+  // It is a field like the others, in « Modules ».
+  await admin.open(page, "objets/account");
+  const diagram = page.getByRole("region", { name: "Diagramme de l'objet Compte" });
+  await expect(
+    diagram
+      .getByRole("group", { name: "Adresses, Table liée", exact: true })
+      .getByRole("button", { name: /^Adresse principale/ }),
+  ).toBeVisible();
+});
+
+test("a preset can tick the main address, in sight", async ({ page, company }) => {
+  const admin = await company.admin();
+  const { id } = await admin.account("Brasserie du Port");
+  const preset = await admin.api<{ id: string }>("POST", "/presets", {
+    target: "accounts.addresses",
+    labels: { fr: "Siège" },
+    fields: { is_primary: { mode: "constant", value: true } },
+  });
+  const [profile] = await admin.api<{ id: string }[]>("GET", "/profiles");
+  await admin.api("PUT", `/presets/profiles/${profile!.id}`, [
+    { preset_id: preset.id, is_default: false },
+  ]);
+  await admin.open(page, `comptes/${id}`);
+  await page.getByRole("button", { name: "Ajouter une adresse" }).click();
+  const dialog = page.getByRole("dialog");
+  const box = dialog.getByRole("checkbox", { name: "Adresse principale" });
+  await expect(box).not.toBeChecked();
+  await dialog.getByLabel("Preset").selectOption("Siège");
+  await expect(box).toBeChecked();
+  await dialog.getByLabel("Preset").selectOption("Aucun preset");
+  await expect(box).not.toBeChecked();
+});
+
 test("reading only", async ({ page, company }) => {
   const admin = await company.admin();
   const { id } = await admin.account("Brasserie", { website: "javascript:alert(1)" });
@@ -187,7 +333,7 @@ test("reading only", async ({ page, company }) => {
   const nobody = await company.member(admin, "Zoé Petit", []);
   const other = await page.context().browser()!.newPage();
   await nobody.open(other, "");
-  await expect(other.getByRole("heading", { name: "Modules", exact: true })).toBeVisible();
+  await expect(other.getByRole("heading", { name: "Rapports", exact: true })).toBeVisible();
   await expect(other.getByRole("link", { name: "Comptes" })).toHaveCount(0);
   await other.close();
 });

@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Names;
 use crm_kernel::events::{BoxFuture, Column, Properties};
-use crm_kernel::{CopiedTable, Permission, Result, SettingsState, TenantTx};
+use crm_kernel::{CopiedTable, Mask, Permission, Result, SettingsState, TenantTx};
 use std::collections::HashMap;
 
+use crate::named::named;
 use crate::{store, structure};
 
 /// A type of record that tenants can extend with their own properties: an
@@ -31,6 +32,8 @@ pub struct Table {
     /// For a linked table: its column that leads to the object that has the
     /// row, with the name of this object.
     pub owner: Option<Column>,
+    /// Each record is someone, or a part of what is known of someone.
+    pub people: bool,
 }
 
 /// A table for the values of a property, that belong to the records.
@@ -38,8 +41,13 @@ pub struct Table {
 pub struct Inner {
     /// The full one.
     pub name: String,
-    /// Anything can be written there, or in the groups around it.
+    /// Anything can be written there, or in the groups around it, or it names people.
     pub free: bool,
+    /// It names members or teams, or has what the rows of a linked table lead to: never in a
+    /// copy.
+    pub people: bool,
+    /// Name in the schemas of what its values lead to, if they do.
+    pub target: Option<String>,
 }
 
 impl Table {
@@ -67,12 +75,33 @@ impl Table {
     ) -> CopiedTable {
         let links = structure::links(self, settings).into_iter();
         links.fold(copied, |copied, (column, target)| {
+            // As for whoever is in charge, nobody is named in a copy.
+            if named(&target).is_some() {
+                return copied.mask(Mask::Empty(column));
+            }
             let mut objects = objects.iter();
             match objects.find(|object| object.target == target) {
                 Some(object) => copied.leads(column, object.name),
                 None => copied,
             }
         })
+    }
+
+    /// The same for its records that lead to several in a single field.
+    pub(crate) fn inner_links(
+        &self,
+        settings: &SettingsState,
+        objects: &[&Table],
+    ) -> Vec<CopiedTable> {
+        let inner = self.inner_tables(settings).into_iter();
+        let links = inner.filter(|inner| !inner.people).filter_map(|inner| {
+            let target = inner.target?;
+            let mut objects = objects.iter();
+            let object = objects.find(|object| object.target == target)?;
+            let values = CopiedTable::new(inner.name).part_of("parent_id", self.name);
+            Some(values.leads("value", object.name))
+        });
+        links.collect()
     }
 
     /// The tables of the properties that are not columns, each one after the

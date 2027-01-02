@@ -1,32 +1,41 @@
-/** Setting an outside service in « Modules »: what it is given, what is sent, what is kept. */
-import { useState } from "react";
-import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
-import type { KeyPlace } from "../../api/types/KeyPlace.ts";
+/** Setting an outside service in « Modules »: the method that it calls, and its scripts. */
+import { useRef, useState } from "react";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../api/types/Action.ts";
+import type { ExternalContract } from "../../api/types/ExternalContract.ts";
 import type { OwnModule } from "../../api/types/OwnModule.ts";
+import type { ServiceAction } from "../../api/types/ServiceAction.ts";
+import type { ServiceDraft } from "../../api/types/ServiceDraft.ts";
 import type { ServiceEffect } from "../../api/types/ServiceEffect.ts";
 import type { ServiceInput } from "../../api/types/ServiceInput.ts";
+import type { Services } from "../../api/types/Services.ts";
 import type { ServiceTrial } from "../../api/types/ServiceTrial.ts";
+import type { ServiceTry } from "../../api/types/ServiceTry.ts";
 import type { ServiceView } from "../../api/types/ServiceView.ts";
 import type { Usage } from "../../api/types/Usage.ts";
 import { ApiError } from "../../api/error.ts";
 import { languagesOf } from "../../core/languages.ts";
+import { useOrigin } from "../../core/origin.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { UnknownPage } from "../../core/TenantShell.tsx";
 import { Uses } from "../../core/Uses.tsx";
 import { t } from "../../i18n/index.ts";
 import { messageOf, textOf } from "../../i18n/messages.ts";
-import { named } from "../../i18n/names.ts";
+import { named, ownName } from "../../i18n/names.ts";
 import type { Property, Value } from "../../property-grid/index.ts";
 import {
   Button,
   Dialog,
+  ErrorNote,
   LinkButton,
   LoadFailure,
   Loading,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../ui/controls.tsx";
 import { moment } from "../../ui/format.ts";
+import { useTyping } from "../../ui/typing.ts";
 import { objectKeyFor } from "../schemas/keys.ts";
 import {
   Deletion,
@@ -39,34 +48,59 @@ import {
   renamed,
   translations,
 } from "../schemas/objects/Grid.tsx";
-import { ItsObjects, Layout, Side } from "../schemas/objects/Layout.tsx";
+import { Layout } from "../schemas/objects/Layout.tsx";
+import { ModuleSide } from "../schemas/objects/ModuleSide.tsx";
 import { READ_ONLY } from "../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
 import { pathToModule } from "../schemas/objects/place.ts";
-import type { Arrival } from "../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../schemas/objects/scope.ts";
 import { sorted } from "../widgets/arrange/editor.ts";
 import { Others } from "../widgets/arrange/grids.tsx";
 import { type Building, useBuilding } from "../widgets/arrange/queries.ts";
-import { ItsWidgets } from "../widgets/build/ItsWidgets.tsx";
-import { ItsForms } from "../widgets/forms/ItsForms.tsx";
 import { MODULE } from "../widgets/roundTrip.ts";
-import { servicePath } from "./address.ts";
-import { definitionOf, EMPTY, outputFrom, type ServiceSettings, settingsOf, siteOf } from "./draft.ts";
-import { ItsServices } from "./ItsServices.tsx";
-import { Given, Kept, SentCard } from "./parts.tsx";
-import { SERVICES, serviceAddress, useService, useServiceChange } from "./queries.ts";
+import { useSchemas } from "../schemas/queries.ts";
+import { CONTRACT, contractPath, servicePath } from "./address.ts";
+import { contractChoices, NONE, objectChoices, recordOf } from "./choices.ts";
+import { accessOf } from "./contracts/methods.ts";
+import { useExternalContract, useExternalContracts, useExternalMethod } from "./contracts/queries.ts";
+import { definitionOf, fieldsIn, type ServiceSettings, settingsOf, startedWith } from "./draft.ts";
+import { type Chosen, NewSteps } from "./NewSteps.tsx";
+import { Expected, Given } from "./parts.tsx";
+import { fullName, SERVICES, serviceAddress, useService, useServiceChange, useServiceList } from "./queries.ts";
 import { Trial } from "./Trial.tsx";
+import "../widgets/settings.css";
 import "../widgets/build/build.css";
 import "./services.css";
 
 export function NewService() {
   const [params] = useSearchParams();
   const { data, error, refetch } = useBuilding();
-  if (!data) return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  const services = useServiceList();
+  const contracts = useExternalContracts();
+  const [chosen, setChosen] = useState<Chosen | null>(null);
+  if (!data || !services.data || !contracts.data) {
+    const failed = error ?? services.error ?? contracts.error;
+    const again = () => void Promise.all([refetch(), services.refetch(), contracts.refetch()]);
+    return failed ? <LoadFailure error={failed} retry={again} /> : <Loading />;
+  }
   const module = data.modules.find(({ key }) => key === params.get(MODULE));
   if (!module) return <UnknownPage />;
-  return <Editing key={module.key} data={data} module={module} service={null} />;
+  const all = contracts.data.contracts;
+  if (!chosen) {
+    return <NewSteps data={data} module={module} contracts={all} first={params.get(CONTRACT)} onChosen={setChosen} />;
+  }
+  return (
+    <Editing
+      key={module.key}
+      data={data}
+      module={module}
+      contracts={all}
+      list={services.data}
+      service={null}
+      start={startedWith(chosen)}
+    />
+  );
 }
 
 export function EditService() {
@@ -74,14 +108,17 @@ export function EditService() {
   const { path } = useTenant();
   const { data, error, refetch } = useBuilding();
   const service = useService(id);
+  const services = useServiceList();
+  const contracts = useExternalContracts();
   const [round, setRound] = useState(0);
-  const failed = error ?? service.error;
+  const failed = error ?? service.error ?? services.error ?? contracts.error;
   if (service.error instanceof ApiError && service.error.status === 404) {
     // Someone may have deleted it.
     return <Navigate to={path("objets")} replace />;
   }
-  if (!data || !service.data || !service.isFetchedAfterMount) {
-    const again = () => void Promise.all([refetch(), service.refetch()]);
+  if (!data || !services.data || !contracts.data || !service.data || !service.isFetchedAfterMount) {
+    const again = () =>
+      void Promise.all([refetch(), service.refetch(), services.refetch(), contracts.refetch()]);
     return failed ? <LoadFailure error={failed} retry={again} /> : <Loading />;
   }
   const module = data.modules.find(({ key }) => key === service.data.module);
@@ -91,7 +128,10 @@ export function EditService() {
       key={`${id} ${round}`}
       data={data}
       module={module}
+      contracts={contracts.data.contracts}
+      list={services.data}
       service={service.data}
+      start={settingsOf(service.data)}
       again={async () => {
         await service.refetch();
         setRound(round + 1);
@@ -102,43 +142,52 @@ export function EditService() {
 
 type Question =
   | { type: "used" | "needed"; by: Usage[] }
-  | { type: "conflict" }
-  | { type: "delete" };
+  | { type: "conflict" };
 
-const KEY_PLACES: KeyPlace[] = ["bearer", "header", "query"];
-const NONE = "none";
+const actionOf = (service: ServiceView, key: ServiceAction): Action<ServiceAction> =>
+  service.actions.find((one) => one.key === key)!;
 
 function Editing({
   data,
   module,
+  contracts,
+  list,
   service,
+  start,
   again,
 }: {
   data: Building;
   module: OwnModule;
+  /** Those of every module. */
+  contracts: ExternalContract[];
+  list: Services;
   /** `null` for a new one. Read again when its key or its failures change. */
   service: ServiceView | null;
+  /** What it opens with. */
+  start: ServiceSettings;
   again?: () => Promise<void>;
 }) {
   const { tenant, production, can, path } = useTenant();
   const { state, pathname } = useLocation();
   const [own] = languagesOf(tenant);
   const copy = production !== null;
+  const origin = useOrigin();
   const lock = useModuleLock();
   const readOnly = lock !== null;
   // What an environment has for it is not a setting: no batch is needed.
   const equips = can("schemas.write") && (copy ? can("schemas.create_modules") : tenant.is_admin);
-  const [first, setFirst] = useState<ServiceSettings>(() =>
-    service ? settingsOf(service) : EMPTY,
-  );
+  const [first, setFirst] = useState(start);
   const [settings, setSettings] = useState(first);
   const [version, setVersion] = useState(service?.version ?? "");
   const [accessKey, setAccessKey] = useState<string | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const [trial, setTrial] = useState<ServiceTrial | null>(null);
-  const changed = JSON.stringify(settings) !== JSON.stringify(first);
-  const unsaved = useUnsavedChanges(changed || Boolean(accessKey));
+  const changed = service === null || JSON.stringify(settings) !== JSON.stringify(first);
+  const schemas = useSchemas().data ?? [];
+  const contract = contracts.find((one) => fullName(one) === settings.contract);
+  const toSave = useRef<HTMLFormElement>(null);
+  const unsaved = useUnsavedChanges(changed || Boolean(accessKey), toSave);
   const key = service?.key ?? keyOf(settings.labels, [], objectKeyFor);
   const name = named(settings.labels) || t.services.create;
   usePageTitle(name);
@@ -147,28 +196,35 @@ function Editing({
     setSettings((now) => ({ ...now, ...more }));
     setDone(null);
     if (save.error) save.reset();
-    if (attempt.error) attempt.reset();
   };
 
+  const changing = service && actionOf(service, "change");
+  const deleting = service && actionOf(service, "delete");
+  const settingLive = service && actionOf(service, "set_live");
+  const { sends, keeps } = useTyping(settings, setSettings, setFirst);
+  const keyTyping = useTyping(accessKey, setAccessKey);
   const save = useServiceChange<boolean, { saved: ServiceView; refused: boolean }>(
-    async (api, confirmed) => {
+    async ({ api, perform }, confirmed) => {
+      sends(settings);
+      keyTyping.sends(accessKey);
       const input: ServiceInput = {
         module: module.key,
         key,
         labels: service ? settings.labels : namesToSend(tenant, settings.labels, LABELS),
-        definition: definitionOf(settings, (part, field) =>
-          part.key === null ? namesToSend(tenant, part.labels, field) : part.labels,
+        definition: definitionOf(settings, (one, field) =>
+          one.key === null ? namesToSend(tenant, one.labels, field) : one.labels,
         ),
         ...(confirmed && { confirmed }),
       };
       const saved = service
-        ? await api<ServiceView>(
+        ? await perform<ServiceView>(
+            changing!,
             "PUT",
             `${serviceAddress(service.id)}?${new URLSearchParams({ version })}`,
             input,
           )
-        : await api<ServiceView>("POST", SERVICES, input);
-      if (!accessKey || !settings.access) return { saved, refused: false };
+        : await perform<ServiceView>(list.add, "POST", SERVICES, input);
+      if (!accessKey || !saved.takes_key) return { saved, refused: false };
       // The service is there: its key can be typed again.
       const refused = await api("PUT", `${serviceAddress(saved.id)}/key`, { access_key: accessKey })
         .then(() => false)
@@ -185,13 +241,11 @@ function Editing({
           const arrival: Arrival = { notice: told ?? t.services.created };
           return unsaved.leave(path(servicePath(saved.id)), { replace: true, state: arrival });
         }
-        const next = settingsOf(saved);
-        setFirst(next);
-        setSettings(next);
+        // One that was typed since is still to be given.
+        const whole = [keeps(settingsOf(saved)), keyTyping.keeps(null)].every(Boolean);
         setVersion(saved.version);
-        setAccessKey(null);
         setQuestion(null);
-        setDone(told ?? t.services.saved);
+        setDone(told ?? (whole ? t.services.saved : null));
       },
     },
   );
@@ -210,59 +264,66 @@ function Editing({
         );
       },
     });
-  const remove = useServiceChange<void>((api) => api("DELETE", serviceAddress(service!.id)), {
+  const remove = useServiceChange<void>(
+    ({ perform }) => perform(deleting!, "DELETE", serviceAddress(service!.id)),
+    {
     onSaved: unsaved.release,
-    onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
-  });
+      onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
+    },
+  );
   const giveKey = useServiceChange<string>(
-    (api, access_key) => api("PUT", `${serviceAddress(service!.id)}/key`, { access_key }),
+    ({ api }, access_key) => {
+      keyTyping.sends(access_key);
+      return api("PUT", `${serviceAddress(service!.id)}/key`, { access_key });
+    },
     {
       onDone: () => {
-        setAccessKey(null);
-        setTrial(null);
-        setDone(t.services.keySaved);
+        setDone(keyTyping.keeps(null) ? t.services.keySaved : null);
       },
     },
   );
-  const setLive = useServiceChange<boolean>(
-    (api, live) => api("PUT", `${serviceAddress(service!.id)}/live`, { live }),
-    { onDone: () => setTrial(null) },
+  const setLive = useServiceChange<boolean>(({ perform }, live) =>
+    perform(settingLive!, "PUT", `${serviceAddress(service!.id)}/live`, { live }),
   );
   // As it is saved, how it goes is kept with it. Otherwise it is only tried.
-  const attempt = useServiceChange<Record<string, string>, ServiceTrial>(
-    (api, inputs) =>
-      service && !changed && !accessKey
-        ? api("POST", `${serviceAddress(service.id)}/try`, inputs)
-        : api("POST", `${SERVICES}/try`, {
-            ...(service && { service: service.id }),
-            definition: definitionOf(settings, ({ labels }) => labels, own),
-            ...(accessKey && { access_key: accessKey }),
-            inputs,
-          }),
-    {
-      onDone: (found) => {
-        setTrial(found);
-        // What leads to the results, until someone keeps something of them.
-        if (!readOnly && settings.outputs.length === 0 && found.received.length > 0) {
-          setSettings((now) => ({ ...now, rows: found.rows }));
-        }
-      },
-    },
+  const isSaved = service !== null && !changed && !accessKey;
+  const trying = isSaved
+    ? { action: actionOf(service, "try"), address: `${serviceAddress(service.id)}/try`, body: (asked: ServiceTry) => asked }
+    : {
+        action: list.try_out,
+        address: `${SERVICES}/try`,
+        body: (asked: ServiceTry): ServiceDraft => ({
+          module: module.key,
+          ...(service && { service: service.id }),
+          definition: definitionOf(settings, ({ labels }) => labels, own),
+          ...(accessKey && { access_key: accessKey }),
+          asked,
+        }),
+      };
+  const attempt = useServiceChange<ServiceTry, ServiceTrial>(({ perform }, asked) =>
+    perform(trying.action, "POST", trying.address, trying.body(asked)),
   );
 
-  const { access } = settings;
   // A key only goes to the site that it was given for.
-  const has =
-    service !== null &&
-    service.access.key_at !== null &&
-    service.access.site === siteOf(settings.address);
+  const has = service !== null && service.access.key_at !== null && service.access.site === service.site;
+  const opened = useExternalContract(contract?.id ?? null);
+  const methods = opened.data?.methods ?? [];
+  const known = opened.data && methods.some((one) => one.key === settings.method);
+  const method = useExternalMethod(contract?.id ?? "", known ? settings.method : null, opened.data?.version ?? "");
+  const view = known ? method.data : undefined;
+  const access = view?.method.access ?? null;
+  const takesKey = view ? access !== null && access.place.place !== "unknown" : (service?.takes_key ?? false);
+  const object = settings.object === null ? null : recordOf(data, settings.object, schemas);
+  // What the service called may have gone since, with another version of its contract.
+  const gone = !contract || (opened.data !== undefined && !known);
+
   const properties: Property[] = [
     ...(service ? nameProperties(tenant, readOnly) : newNameProperties(tenant, readOnly)),
     { ...READ_ONLY, key: "key", label: t.objects.key, ...(!service && { help: t.objects.keyHelp }) },
     {
       key: "effect",
       label: t.services.effect,
-      group: "general",
+      group: "call",
       type: "segmented",
       required: true,
       readOnly,
@@ -273,43 +334,37 @@ function Editing({
       help: t.services.effectHelp[settings.effect],
     },
     {
-      key: "several",
-      label: t.services.gives,
+      key: "definition.object",
+      label: t.services.object,
       group: "general",
-      type: "segmented",
-      required: true,
+      type: "choice",
       readOnly,
-      choices: [
-        { value: "one", label: t.services.oneResult },
-        { value: "several", label: t.services.severalResults },
-      ],
+      choices: objectChoices(data, module),
+      help: t.services.objectHelp,
     },
     {
-      key: "place",
-      label: t.services.keyPlace,
-      group: "access",
+      key: "definition.contract",
+      label: t.services.contract,
+      group: "call",
       type: "choice",
       required: true,
       readOnly,
-      choices: [
-        { value: NONE, label: t.services.noKey },
-        ...KEY_PLACES.map((value) => ({ value, label: t.services.keyPlaces[value] })),
-      ],
+      choices: contractChoices(data, module, contracts),
     },
-    ...(access && access.place !== "bearer"
-      ? [
-          {
-            key: "definition.access.name",
-            label: t.services.keyName[access.place],
-            group: "access",
-            type: "text",
-            required: true,
-            code: true,
-            readOnly,
-          } satisfies Property,
-        ]
-      : []),
-    ...(access && equips
+    {
+      key: "definition.method",
+      label: t.contracts.method,
+      group: "call",
+      type: "choice",
+      required: true,
+      readOnly,
+      choices: methods.map(({ key: value, summary }) => ({
+        value,
+        label: summary ? `${value} · ${summary}` : value,
+      })),
+    },
+    { ...READ_ONLY, key: "access", label: t.contracts.access, group: "access" },
+    ...(takesKey && equips
       ? [
           {
             key: "access_key",
@@ -391,64 +446,48 @@ function Editing({
     ...nameValues(settings.labels),
     key: key || null,
     effect: settings.effect,
-    several: settings.several ? "several" : "one",
-    place: access?.place ?? NONE,
-    "definition.access.name": access?.name ?? null,
+    "definition.object": settings.object,
+    "definition.contract": settings.contract,
+    "definition.method": settings.method,
+    access: access ? accessOf(access) : t.contracts.noAccess,
   };
 
   function onChange(property: string, value: Value) {
     const labels = renamed(settings.labels, property, value);
     if (labels) return change({ labels });
     if (property === "effect") return change({ effect: value as ServiceEffect });
-    if (property === "several") return change({ several: value === "several" });
-    if (property === "place") {
-      const place = value as KeyPlace | typeof NONE;
-      if (place === NONE) setAccessKey(null);
-      return change({
-        access: place === NONE ? null : { place, name: place === "bearer" ? "" : (access?.name ?? "") },
-      });
-    }
-    if (property === "definition.access.name" && access) {
-      change({ access: { ...access, name: String(value ?? "") } });
+    if (property === "definition.object") return change({ object: value === NONE ? null : (value as string | null) });
+    if (property === "definition.method") return change({ method: String(value ?? "") });
+    if (property === "definition.contract" && value !== settings.contract) {
+      // Two contracts may have a method with the same name.
+      change({ contract: String(value ?? "") });
     }
   }
 
   // What is wrong is told where it is: here, beside, or where it was tried.
-  const refusal = question === null ? (save.error ?? attempt.error) : null;
+  const refusal = question === null ? save.error : null;
   const about = refusal instanceof ApiError ? refusal.field : null;
-  const inside = about !== null && /^definition\.(?!access)/.test(about);
-  const tried = about !== null && about.startsWith("inputs.");
+  const inside = about !== null && /^definition\.(inputs|parameters|body|keep)/.test(about);
   const refused: Record<string, string> = {
-    ...(refusal && !inside && !tried && { [about ?? ""]: messageOf(refusal) }),
+    ...(refusal && !inside && { [about ?? ""]: messageOf(refusal) }),
     ...(giveKey.error && { access_key: messageOf(giveKey.error) }),
     ...(setLive.error && { "": messageOf(setLive.error) }),
   };
   const { placed: errors, others } = sorted(refused, properties);
   if (inside) others.unshift(t.services.toFix);
-  const problem = (field: string) =>
-    (inside || tried) && about === field ? messageOf(refusal) : null;
-  const parts = { settings, change, readOnly, problem };
+  const parts = { settings, change, readOnly, error: refusal };
 
   const failure = service?.access.failure && textOf(service.access.failure);
   return (
     <>
       <Layout
         side={
-          <Side structure={data.structure} modules={data.modules} module={module.key}>
-            <ItsObjects
-              structure={data.structure}
-              modules={data.modules}
-              module={module.key}
-              current={null}
-            />
-            <ItsWidgets structure={data.structure} module={module.key} />
-            <ItsForms module={module.key} />
-            <ItsServices module={module.key} />
-          </Side>
+          <ModuleSide structure={data.structure} modules={data.modules} module={module.key} />
         }
         path={pathname}
         grid={() => (
           <Grid
+            form={toSave}
             subject={`${service?.id ?? "new"}${readOnly ? " locked" : ""}`}
             kind={t.services.kind(named(module.labels))}
             title={service ? name : t.services.create}
@@ -457,6 +496,7 @@ function Editing({
             groups={[
               { key: "general", label: t.objects.general },
               ...(service ? translations(tenant) : newTranslations(tenant)),
+              { key: "call", label: t.contracts.called },
               { key: "access", label: t.services.access },
               ...(service ? [{ key: "uses", label: t.services.uses }] : []),
             ]}
@@ -471,15 +511,19 @@ function Editing({
               ) : (
                 <>
                   <Others texts={others} />
-                  <Button type="submit" primary busy={save.isPending}>
-                    {service ? t.common.save : t.services.submit}
-                  </Button>
                   {service ? (
-                    <Button onClick={() => setQuestion({ type: "delete" })}>
+                    <SaveButton changed={changed || Boolean(accessKey)} busy={save.isPending} />
+                  ) : (
+                    <Button type="submit" primary busy={save.isPending}>
+                      {ownName(list.add.names)}
+                    </Button>
+                  )}
+                  {service ? (
+                    <Button danger onClick={() => setAsksDelete(true)}>
                       {t.common.delete}
                     </Button>
                   ) : (
-                    <LinkButton to={path(pathToModule(module.key))}>{t.common.cancel}</LinkButton>
+                    <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
                   )}
                 </>
               )
@@ -509,34 +553,53 @@ function Editing({
               </span>
             </p>
           )}
-          <Given {...parts} />
-          <SentCard {...parts} />
-          <Kept
-            {...parts}
-            trial={trial}
-            onKeep={(received) =>
-              change({ outputs: [...settings.outputs, outputFrom(received, settings.outputs, own)] })
-            }
-          />
-          {equips && (readOnly ? service !== null : true) && (
-            <Trial
-              settings={settings}
-              trial={trial}
-              busy={attempt.isPending}
-              // Nothing is about a value: it is told here.
-              error={attempt.error && !inside && !tried ? attempt.error : null}
-              problem={problem}
-              onTry={(inputs) => attempt.mutate(inputs)}
-              live={
-                copy && settings.effect === "changes"
-                  ? {
-                      on: setLive.isPending ? setLive.variables : (service?.access.live ?? false),
-                      set: service ? (live) => setLive.mutate(live) : null,
-                    }
-                  : null
-              }
-            />
+          <p className="service-method">
+            <strong>{settings.method}</strong>{" "}
+            {contract && (
+              <span className="muted">
+                {t.services.ofContract}{" "}
+                <Link to={path(contractPath(contract.id))}>{t.services.quoted(contract.name)}</Link>
+              </span>
+            )}
+          </p>
+          {gone ? (
+            <p className="banner alert">{t.services.methodGone}</p>
+          ) : (
+            (opened.error ?? method.error) && <ErrorNote error={opened.error ?? method.error} />
           )}
+          {!view && !gone && !(opened.error ?? method.error) && <Loading />}
+          {view &&
+            (equips ? (
+              <Trial
+                {...parts}
+                key={`${settings.contract} ${settings.method} ${settings.object}`}
+                asking={trying}
+                target={object && { table: object.table, name: object.name }}
+                answer={fieldsIn(view.models, view.method.answer?.shape)}
+                onCall={(asked) => attempt.mutateAsync(asked)}
+                live={
+                  copy && settings.effect === "changes"
+                    ? {
+                        on: setLive.isPending ? setLive.variables : (service?.access.live ?? false),
+                        busy: setLive.isPending,
+                        set: service ? (live) => setLive.mutate(live) : null,
+                      }
+                    : null
+                }
+              >
+                {(told) => (
+                  <>
+                    <Expected {...parts} view={view} object={object} trouble={told?.trouble ?? null} />
+                    <Given {...parts} />
+                  </>
+                )}
+              </Trial>
+            ) : (
+              <>
+                <Expected {...parts} view={view} object={object} trouble={null} />
+                <Given {...parts} />
+              </>
+            ))}
         </div>
       </Layout>
       {(question?.type === "used" || question?.type === "needed") && (
@@ -571,15 +634,16 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question?.type === "delete" && (
+      {asksDelete && (
         <Deletion
           name={name}
-          what={t.services.delete}
+          what={ownName(deleting!.names)}
+          off={deleting!.off}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
           onClose={() => {
-            setQuestion(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

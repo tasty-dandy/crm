@@ -38,11 +38,31 @@ pub enum Reason {
     /// The component has no records in order, no steps, or opens nothing.
     UnsuitedSetting,
     StepsNeeded,
+    /// A button has to say what it sends.
+    ButtonNeeded,
+    /// The field of the event cannot have this.
+    ButtonValueUnsuited,
+    /// What the settings of the button give to this field cannot be sent from this record.
+    ButtonValueRefused {
+        name: Labels,
+    },
+    /// The button is not for this record now, and what it says of it.
+    ConditionUnmet {
+        otherwise: Option<Labels>,
+    },
+    /// Nothing waits for the event of the button any more: the record went on since.
+    NotAwaited,
     StepCount {
         min: usize,
         max: usize,
     },
-
+    /// It is on a page: another type of record would mean nothing there.
+    ObjectKept,
+    /// It is on pages, that have to give it up first.
+    WidgetPlaced {
+        /// Says which ones.
+        otherwise: Labels,
+    },
     /// Everything here is related to the record of the screen.
     PathNotFromCentral,
     /// There is no record on this screen: tell where the path starts from.
@@ -54,6 +74,8 @@ pub enum Reason {
     PathLeadsElsewhere,
     /// The widget shows a single record, and this path leads to several.
     SingleRecordNeeded,
+    /// Only tables go on the page of the reports.
+    ReportIsTable,
 
     TooManySectionLevels {
         max: usize,
@@ -70,6 +92,18 @@ pub enum Reason {
     },
     /// Either tabs, or something else.
     TabsOrContent,
+    /// Neither a section nor a tab of this page.
+    UnknownContainer {
+        key: String,
+    },
+    /// Tabs go in a section in tabs, sections on the page, in a tab or in another section, and
+    /// the rest in a section without tabs.
+    UnsuitedContainer,
+    /// The widget cannot go on this page.
+    WidgetKeptAway {
+        /// Says what keeps it away, and what to do.
+        otherwise: Labels,
+    },
     /// Another module supplies it to another screen, or nobody does.
     UnknownSupplied {
         key: String,
@@ -93,6 +127,16 @@ pub enum Reason {
     },
     /// Nothing in the menu is like that.
     UnknownMenuEntry,
+    /// What it would be under is under something itself, or it has others under it.
+    MenuOneLevel,
+    /// A link leads to a page that is not there.
+    UnknownPage {
+        key: String,
+    },
+    /// The type of record of this list is not there.
+    PageLacksObject {
+        name: Labels,
+    },
     /// The module of the page does not need the one of this widget.
     WidgetOutOfReach {
         /// Its key.
@@ -105,6 +149,10 @@ pub enum Reason {
         by: String,
         /// Key of the one that it lacks.
         module: String,
+    },
+    /// This part of a page is not written as it has to be.
+    LayoutFormat {
+        detail: String,
     },
     /// Someone else saved it meanwhile: their name, when a person did.
     LayoutChanged {

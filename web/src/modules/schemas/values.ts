@@ -1,5 +1,7 @@
 import type { Field } from "../../api/types/Field.ts";
+import type { LinkedRecord } from "../../api/types/LinkedRecord.ts";
 import type { Norm } from "../../api/types/Norm.ts";
+import type { StoredFile } from "../../api/types/StoredFile.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "./schema.ts";
 import { calendarDate } from "../../ui/format.ts";
@@ -9,6 +11,8 @@ import { number } from "../../i18n/words.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { isKeyWithdrawn, pathName } from "./valueTree.ts";
 import { readNumber, typedNumber } from "./numbers.ts";
+import { USER } from "./people.ts";
+import { isGiven } from "./formula/pieces.ts";
 
 /** What is being typed for a value: text, even for a number or a date. */
 export type Draft = string | Draft[] | DraftObject;
@@ -75,8 +79,27 @@ export const linkedRecord = (field: Field, value: JsonValue, schemas: ExtendedSc
 
 function linkText(field: Field, value: JsonValue, schemas: ExtendedSchema[]): string {
   const record = linkedRecord(field, value, schemas);
+  // Someone is not archived: they left.
+  if (record?.archived && field.target === USER) return t.records.accessClosed(record.name);
+  return nameText(record);
+}
+
+/** The name of a record, as far as it is known: see `LinkNames.get`. */
+export function nameText(record: LinkedRecord | null | undefined): string {
   if (!record) return record === null ? t.links.hidden : t.links.reading;
   return record.archived ? t.links.archived(record.name) : record.name;
+}
+
+/** What is known of a file: see `LinkNames.get`. */
+export const fileOf = (field: Field, id: JsonValue, schemas: ExtendedSchema[]) =>
+  schemas.find((schema) => schema.id === field.schema_id)?.files?.get("file", String(id));
+
+/** The name of a file, and what became of it. */
+export function fileText(file: StoredFile | null | undefined): string {
+  if (!file) return t.links.reading;
+  if (file.state === "not_copied") return t.schemas.files.notCopied;
+  if (file.state !== "erased") return file.name;
+  return file.name ? t.schemas.files.erasedNamed(file.name) : t.schemas.files.erased;
 }
 
 /** Name of a value of the list, even if it was withdrawn since. */
@@ -152,6 +175,8 @@ export function valuesOf(
 ): { [key: string]: JsonValue } {
   const values: { [key: string]: JsonValue } = {};
   for (const field of fields) {
+    // Nobody types it.
+    if (isGiven(field)) continue;
     const value = valueOf(field, drafts[field.key], schemas);
     if (value !== undefined) values[field.key] = value;
   }
@@ -177,6 +202,7 @@ export function valueText(field: Field, value: JsonValue, schemas: ExtendedSchem
   if (typeof value === "number") return number(value);
   if (field.type === "date" && typeof value === "string") return calendarDate(value);
   if (field.type === "link") return linkText(field, value, schemas);
+  if (field.type === "file") return fileText(fileOf(field, value, schemas));
   if (field.type === "list") return listText(field, String(value), schemas);
   return String(value);
 }

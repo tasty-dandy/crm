@@ -9,21 +9,23 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crm_kernel::culture::{self, Labels, Language, Names};
-use crm_kernel::events::names::{ARCHIVED, CREATED, RESTORED, UPDATED};
+use crm_kernel::events::names::{ARCHIVED, CREATED, MERGED, RESTORED, UPDATED};
 use crm_kernel::events::{Column, EventType, ObjectType};
 use crm_kernel::screens::{Screen, Supplied};
 use crm_kernel::structure::{ObjectTable, Shown};
+use crm_kernel::views::Shows;
 use crm_kernel::{
-    Assignment, CopiedTable, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Result,
+    Assignment, CopiedTable, Error, IN_CHARGE, Mask, OWN_PREFIX, OwnObject, Permission, Result,
     SettingsState, TenantTx, quoted,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
 use crate::reference::REFERENCE;
-use crate::{Table, linked};
+use crate::{FieldType, Table, linked, store};
 
 /// Full name of the table.
 pub const OBJECTS: &str = "schemas.objects";
@@ -35,24 +37,40 @@ pub const MAX_LENGTH: usize = 40;
 const PROPERTIES: &str = "x_";
 
 /// Ends of the names of what goes with a table in its schema.
-const ENDS: [&str; 4] = ["_history", "_inner", "_pkey", "_idx"];
+const ENDS: [&str; 5] = ["_history", "_inner", "_open", "_pkey", "_idx"];
 
 const NAME: Column = Column {
     key: "name",
     names: Names::new("Nom", "Name", "Nombre", "Name", "Nome"),
 };
 
+const ANONYMISED: Names = Names::new(
+    "Anonymisation",
+    "Anonymised",
+    "Anonimización",
+    "Anonymisierung",
+    "Anonimizzazione",
+);
+const KEPT: Names = Names::new(
+    "Conservation prolongée",
+    "Kept for longer",
+    "Conservación prolongada",
+    "Länger aufbewahrt",
+    "Conservazione prolungata",
+);
+
 /// What every object has, as an account does.
 const COLUMNS: &[Column] = &[NAME, IN_CHARGE];
 
-const SHOWN: &[Shown] = &[Shown::text(NAME.key).required(), Shown::link(IN_CHARGE.key)];
+const SHOWN: &[Shown] = &[
+    Shown::text(NAME.key).required().asked(),
+    Shown::link(IN_CHARGE.key).asked(),
+];
 
 /// An object that the tenant made.
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export, rename = "OwnObject")]
 pub struct Object {
-    #[serde(skip_serializing)]
-    #[ts(skip)]
     pub id: Uuid,
     /// Key of its module.
     pub module: String,
@@ -62,6 +80,12 @@ pub struct Object {
     pub labels: Labels,
     #[sqlx(json)]
     pub plurals: Labels,
+    /// How long its records are kept after the last time that counts. None: for ever.
+    #[serde(default)]
+    pub retention_years: Option<i32>,
+    /// `extended.` then the key of the date that it is counted from. None: their last activity.
+    #[serde(default)]
+    pub retention_from: Option<String>,
 }
 
 /// An object of a tenant, for the kernel and for this module.
@@ -194,7 +218,12 @@ fn own(object: &Object, known: &Known) -> Own {
     let named = |what: &str| text(format!("{name}.{what}"));
     let read = Permission::new(named("read"));
     let write = Permission::needing(named("write"), read);
-    let permissions = [read, write, Permission::needing(named("archive"), read)];
+    let permissions = [
+        read,
+        write,
+        Permission::needing(named("archive"), read),
+        Permission::needing(named("merge"), read),
+    ];
     let event = |what, names| EventType::declared(named(what), names, &[]);
     let updated = event("updated", UPDATED);
     let events: &'static [EventType] = Box::leak(Box::new([
@@ -202,6 +231,9 @@ fn own(object: &Object, known: &Known) -> Own {
         updated,
         event("archived", ARCHIVED),
         event("restored", RESTORED),
+        event("merged", MERGED),
+        event("anonymised", ANONYMISED),
+        event("kept", KEPT),
     ]));
     let table = Table {
         target: table_name,
@@ -212,14 +244,17 @@ fn own(object: &Object, known: &Known) -> Own {
         object: table_name,
         read,
         owner: None,
+        people: false,
     };
-    let supplied = |key, names, aside| Supplied {
+    let supplied = |key, names, aside, shows| Supplied {
         key,
         names,
         screen: name,
         read: None,
         aside,
         past: true,
+        shows,
+        fields: None,
     };
     Own {
         object: OwnObject {
@@ -241,6 +276,7 @@ fn own(object: &Object, known: &Known) -> Own {
             table: ObjectTable {
                 object: name,
                 names: several,
+                adds: None,
                 read,
                 fields: SHOWN,
                 values: None,
@@ -261,18 +297,46 @@ fn own(object: &Object, known: &Known) -> Own {
                 object: Some(name),
             },
             supplied: vec![
+                Supplied {
+                    fields: Some(table_name),
+                    ..supplied(
+                        "records.properties",
+                        Names::new(
+                            "Champs ajoutés",
+                            "Added fields",
+                            "Campos añadidos",
+                            "Hinzugefügte Felder",
+                            "Campi aggiunti",
+                        ),
+                        false,
+                        Shows::Properties,
+                    )
+                },
+                supplied("records.owner", IN_CHARGE.names, false, Shows::Owner),
                 supplied(
-                    "records.properties",
+                    "records.workflows",
                     Names::new(
-                        "Champs ajoutés",
-                        "Added fields",
-                        "Campos añadidos",
-                        "Hinzugefügte Felder",
-                        "Campi aggiunti",
+                        "Workflows",
+                        "Workflows",
+                        "Workflows",
+                        "Workflows",
+                        "Workflow",
                     ),
                     false,
+                    Shows::Part,
                 ),
-                supplied("records.owner", IN_CHARGE.names, false),
+                supplied(
+                    "records.relations",
+                    Names::new(
+                        "Liaisons",
+                        "Relations",
+                        "Relaciones",
+                        "Beziehungen",
+                        "Relazioni",
+                    ),
+                    false,
+                    Shows::Part,
+                ),
                 supplied(
                     "records.history",
                     Names::new(
@@ -283,6 +347,7 @@ fn own(object: &Object, known: &Known) -> Own {
                         "Cronologia",
                     ),
                     true,
+                    Shows::History,
                 ),
             ],
         },
@@ -373,10 +438,31 @@ pub async fn tables(tx: &mut TenantTx, known: &'static [Table]) -> Result<Vec<&'
     Ok(known.iter().chain(own).chain(linked).collect())
 }
 
+/// Adds a text to an object of a tenant, or to another table that has properties.
+pub async fn add_text(
+    tx: &mut TenantTx,
+    known: &'static [Table],
+    target: &str,
+    key: &str,
+    labels: Labels,
+) -> Result<()> {
+    let tables = tables(tx, known).await?;
+    let table = tables.iter().find(|table| table.target == target);
+    let schema = store::ensure(tx, table.ok_or(Error::NotFound)?).await?;
+    let field = json!({ "key": key, "labels": labels, "type": FieldType::Text });
+    store::add_field(tx, &tables, schema.id, serde_json::from_value(field)?).await?;
+    Ok(())
+}
+
 /// Those of some settings.
-fn told(settings: &SettingsState) -> Vec<&'static Own> {
+pub fn rows(settings: &SettingsState) -> Vec<Object> {
     let rows = settings.get(OBJECTS).into_iter().flatten();
-    let objects = rows.filter_map(|row| Object::deserialize(row).ok());
+    rows.filter_map(|row| Object::deserialize(row).ok())
+        .collect()
+}
+
+fn told(settings: &SettingsState) -> Vec<&'static Own> {
+    let objects = rows(settings).into_iter();
     objects.filter_map(|o| o.told(Language::En)).collect()
 }
 
@@ -435,10 +521,11 @@ pub fn gone(before: &SettingsState, after: &SettingsState) -> Vec<String> {
 }
 
 /// The statements that take away such a table, with all that goes with it.
-pub fn take_away(table: &str) -> [String; 2] {
+pub fn take_away(table: &str) -> [String; 3] {
     [
         format!("DROP TABLE {table}_history, {table};"),
         format!("DROP FUNCTION {table}_inner(uuid);"),
+        format!("DROP FUNCTION {table}_open();"),
     ]
 }
 
@@ -455,7 +542,9 @@ pub fn create(table: &str) -> [String; 4] {
  version int NOT NULL DEFAULT 1,
  created_at timestamptz NOT NULL DEFAULT now(),
  updated_at timestamptz NOT NULL DEFAULT now(),
- archived_at timestamptz
+ archived_at timestamptz,
+ anonymised_at timestamptz,
+ anonymised_by text
 );"
         ),
         format!(
@@ -464,7 +553,9 @@ CREATE INDEX ON {table} (assigned_user_id);"
         ),
         format!(
             "SELECT kernel.track_table({0}), kernel.guard_records({0});
-SELECT kernel.allow_inner({0});",
+SELECT kernel.allow_inner({0});
+CREATE TRIGGER refuse_anonymised BEFORE UPDATE OR DELETE ON {table}
+ FOR EACH ROW EXECUTE FUNCTION kernel.refuse_anonymised();",
             quoted(table)
         ),
     ]
@@ -493,8 +584,10 @@ pub fn copied(settings: &SettingsState, objects: &[&Table]) -> Vec<CopiedTable> 
         }
         tables.push(table.with_links(records, settings, objects));
         let inner = table.inner_tables(settings).into_iter();
-        let inner = inner.filter(|inner| !inner.free);
+        let inner = inner.filter(|inner| !inner.free && inner.target.is_none());
         tables.extend(inner.map(|inner| CopiedTable::new(inner.name)));
+        // Only towards what is copied too.
+        tables.extend(table.inner_links(settings, objects));
     }
     tables
 }
@@ -511,6 +604,8 @@ mod tests {
             key: key.to_owned(),
             labels: name("Affaire"),
             plurals: name("Affaires"),
+            retention_years: None,
+            retention_from: None,
         }
     }
 

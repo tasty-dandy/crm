@@ -1,5 +1,6 @@
 /** Values to start with, that the profiles give to people. */
 import type { Texts } from "../index.ts";
+import { list } from "../../ui/format.ts";
 import { number, plural } from "../words.ts";
 
 const presets: Texts["presets"] = {
@@ -7,8 +8,6 @@ const presets: Texts["presets"] = {
   one: "Preset",
   intro: "A preset fills in fields when something is created. A profile then tells who can use it.",
   create: "New preset",
-  submit: "Create the preset",
-  delete: "Delete the preset",
   name: "Name of the preset",
   example: "Example: France",
   none: "No preset",
@@ -32,12 +31,19 @@ const presets: Texts["presets"] = {
       : count === 1
         ? "One profile uses it, and will no longer offer it."
         : `${number(count)} profiles use it, and will no longer offer it.`,
+  imports: (count) => plural(count, "import", "imports"),
+  /** The imports that have it. */
+  deletionFor: (imports) =>
+    imports.length === 1
+      ? `One import uses it, and will wait for another choice: ${imports[0]}.`
+      : `${number(imports.length)} imports use it, and will wait for another choice: ${list(imports)}.`,
   /** In a profile. */
   ofProfile: "Tick those that these people can choose when they create something.",
   noneYet: "There is no preset yet.",
   build: "Build a preset",
   byDefault: "Applied by default",
   without: "No preset",
+  gone: "Deleted preset",
   /** Where something is created. */
   chooseHelp: "Changing it keeps what you typed.",
 };

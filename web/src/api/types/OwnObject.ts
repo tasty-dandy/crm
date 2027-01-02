@@ -4,7 +4,7 @@ import type { Labels } from "./Labels";
 /**
  * An object that the tenant made.
  */
-export type OwnObject = { 
+export type OwnObject = { id: string, 
 /**
  * Key of its module.
  */
@@ -12,4 +12,12 @@ module: string, key: string,
 /**
  * One of them, then several.
  */
-labels: Labels, plurals: Labels, };
+labels: Labels, plurals: Labels, 
+/**
+ * How long its records are kept after the last time that counts. None: for ever.
+ */
+retention_years: number | null, 
+/**
+ * `extended.` then the key of the date that it is counted from. None: their last activity.
+ */
+retention_from: string | null, };

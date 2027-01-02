@@ -16,6 +16,10 @@ place: string,
  */
 labels: Labels | null, kind: InformationKind, 
 /**
+ * What to ask for to have the records in its order. None if it gives none.
+ */
+sort: string | null, 
+/**
  * Key of the list that has the name of the values.
  */
 list: string | null, 

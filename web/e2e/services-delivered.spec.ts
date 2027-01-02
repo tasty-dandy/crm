@@ -40,26 +40,37 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   test.slow();
   const all = await norelia();
   const { claire, copy, production } = all;
-  await postal(all);
+  await postal(all, site);
   const recette = `${HOME}/${copy.slug}`;
   const page = await pageOf(browser, all.token);
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
 
   // From a test, a service that sends only gives its example.
-  const sending = await claire<{ id: string }>(copy.id, "POST", "/services", sms(`${site.state.url}/sms`));
+  const sending = await claire<{ id: string }>(copy.id, "POST", "/services", sms());
   await page.goto(`${recette}/objets/services/${sending.id}`);
   const attempt = page.getByRole("region", { name: "Essayer" });
   await attempt.getByLabel("Numéro").fill("0601020304", SLOW);
   await attempt.getByLabel("Message").fill("Bonjour");
   await expect(attempt.getByText(/^En test, rien ne part vraiment\./)).toBeVisible();
-  await attempt.getByRole("button", { name: "Appeler" }).click();
-  await expect(attempt.getByText("Réponse d'exemple, rien n'est parti : exemple-1")).toBeVisible();
+  // What would leave is there before anything does.
+  await expect(attempt.getByText("Conforme au contrat.")).toBeVisible();
+  await expect(attempt.getByText('"to": "0601020304"')).toBeVisible();
+  const answer = page.getByRole("region", { name: "Réponse" });
+  await attempt.getByRole("button", { name: "Essayer" }).click();
+  await expect(attempt.getByText("Rien n'est parti : c'est la réponse annoncée par le contrat.")).toBeVisible();
+  await expect(answer.getByRole("definition")).toHaveText("exemple-1");
   expect(site.state.calls).toEqual([]);
+  // Even if this is long to save, the call waits for it.
+  await page.route("**/live", async (route) => {
+    await new Promise((later) => setTimeout(later, 1000));
+    await route.continue();
+  });
   await attempt.getByRole("checkbox", { name: "Appeler le vrai service depuis ce test" }).click();
   await expect(attempt.getByText(/^En test, rien ne part vraiment\./)).toHaveCount(0);
-  await attempt.getByRole("button", { name: "Appeler" }).click();
-  await expect(attempt.getByText("Réponse reçue : sent-1")).toBeVisible();
+  await attempt.getByRole("button", { name: "Essayer" }).click();
+  await expect(attempt.getByText("Le site a répondu.")).toBeVisible();
+  await expect(answer.getByRole("definition")).toHaveText("sent-1");
   expect(site.state.calls).toEqual(['POST /sms {"text":"Bonjour","to":"0601020304"}']);
 
   // A form has the services that it ticks called, and never sees their key.
@@ -67,7 +78,7 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
     copy.id,
     "POST",
     "/services",
-    find(`${site.state.url}/private`),
+    find(),
   );
   const key = { access_key: site.state.key };
   await claire(copy.id, "PUT", `/services/${finding.id}/key`, key);
@@ -101,6 +112,7 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   await expect(accepts.getByText("Le module « Adresses postales » appelle un service extérieur.")).toBeVisible();
   await expect(accepts).toContainText(site.state.url.replace("http://", ""));
   await expect(accepts).toContainText("Texte cherché");
+  await expect(accepts.getByText('{ "q": $.text }')).toBeVisible();
   await expect(accepts.getByLabel("Clé d'accès")).toHaveValue("");
   await accepts.getByRole("checkbox", { name: "J'accepte cet envoi" }).check();
   await expect(put).toHaveAttribute("aria-disabled", "true");
@@ -123,7 +135,7 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   await page.goto(`${HOME}/${production.slug}/comptes/${here.id}`);
   await page.getByRole("button", { name: "Ajouter une adresse" }).click(SLOW);
   const entry = page.getByRole("dialog");
-  const search = entry.getByRole("searchbox", { name: "Trouver une adresse" });
+  const search = entry.getByLabel("Adresse", { exact: true });
   await search.fill("12 quai");
   await expect(entry.getByText(/^La recherche ne répond pas\./)).toBeVisible();
   expect(site.state.calls.length).toBe(calls);
@@ -142,13 +154,15 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   await claire(copy.id, "POST", "/environments/batch");
   type Detail = { version: string };
   const { version } = await claire<Detail>(copy.id, "GET", `/services/${finding.id}`);
-  const next = find(`${site.state.url}/private`);
-  next.definition.inputs[0]!.labels.fr = "Texte et ville";
+  const next = find();
+  next.definition.parameters = `{ "q": $.text + " France" }`;
   await claire(copy.id, "PUT", `/services/${finding.id}?version=${version}`, { ...next, confirmed: true });
   await claire(copy.id, "POST", "/environments/batch/close", { name: "Texte et ville" });
   await page.goto(update);
   await expect(accepts.getByText("Ce que ce service envoie a changé : il faut l'accepter de nouveau.")).toBeVisible(SLOW);
-  await expect(accepts.getByText("Avant : Texte cherché")).toBeVisible();
+  await expect(accepts.getByText('{ "q": $.text + " France" }')).toBeVisible();
+  await accepts.getByText("Avant ce changement").click();
+  await expect(accepts.getByText('{ "q": $.text }', { exact: true })).toBeVisible();
   await expect(accepts.getByLabel("Clé d'accès")).toHaveCount(0);
   await expect(put).toHaveAttribute("aria-disabled", "true");
 
@@ -167,7 +181,11 @@ test("nothing leaves a test nor a production unless someone says so", async ({ b
   await page.goto(`${HOME}/${other!.slug}/comptes/${theirs.id}`);
   await page.getByRole("button", { name: "Ajouter une adresse" }).click(SLOW);
   await expect(entry.getByLabel("Ville")).toBeVisible();
-  await expect(search).toHaveCount(0);
+  // It still has the service of the CRM, and not this one.
+  const received = site.state.calls.length;
+  await search.fill("12 quai");
+  await expect(entry.getByText(/^La recherche ne répond pas\./)).toBeVisible();
+  expect(site.state.calls.length).toBe(received);
   await page.goto(`${HOME}/${other!.slug}/objets/services/${finding.id}`);
   await expect(page).toHaveURL(new RegExp(`/${other!.slug}/objets`), SLOW);
   await expect(page.getByText("Trouver une adresse")).toHaveCount(0);

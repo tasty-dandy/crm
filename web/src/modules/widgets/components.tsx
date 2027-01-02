@@ -14,6 +14,8 @@ import { elapsed, monthOf } from "../../ui/format.ts";
 import { Avatar } from "../../ui/tiles.tsx";
 import { type DrawingProps, Nothing } from "./drawing.tsx";
 import { Rail } from "./Rail.tsx";
+import { Still, useArranging, useColumnSorting } from "./Arranging.tsx";
+import { columnOrder } from "./columnOrder.ts";
 import { ToChange } from "../schemas/Withdrawn.tsx";
 import { useValueText, useWithdrawnValue } from "./values.ts";
 
@@ -38,11 +40,16 @@ function useCell(columns: WidgetColumn[]) {
   };
 }
 
-/** The name of a record, which opens it if the widget does so. */
-function Name({ widget, id, children }: { widget: WidgetView; id: string | null; children: string }) {
-  const { path } = useTenant();
+/** Where the records of a type are, once their module told it. */
+export function useLookOf(object: string) {
   const modules = useContext(Modules);
-  const look = modules.map(({ objects }) => objects?.[widget.object]).find(Boolean);
+  return modules.map(({ objects }) => objects?.[object]).find(Boolean);
+}
+
+/** The name of a record, which opens it if the widget does so. */
+export function Name({ widget, id, children }: { widget: WidgetView; id: string | null; children: string }) {
+  const { path } = useTenant();
+  const look = useLookOf(widget.object);
   const to = widget.opens && id !== null && look?.path?.(id);
   const name = children || t.common.notFilled;
   return to ? <Opener to={path(to)}>{name}</Opener> : <strong>{name}</strong>;
@@ -77,22 +84,42 @@ function Figure({ columns, rows }: RowsProps) {
   );
 }
 
-function Details({ columns, rows }: RowsProps) {
+/** Each column with its place in the values: as it was read, or as it is being arranged. */
+function useColumns(read: WidgetColumn[]) {
+  const arranged = useArranging()?.columns?.list;
+  const names = read.map(({ labels }) => (labels ? named(labels) : ""));
+  if (!arranged) return read.map((column, index) => ({ column, index, name: names[index]! }));
+  const wanted = arranged.map(({ name }) => name);
+  const order = columnOrder(wanted, names);
+  return wanted.map((name, place) => {
+    const index = order[place]!;
+    return { column: read[index], index, name };
+  });
+}
+
+function Details({ columns: read, rows }: RowsProps) {
   const text = useValueText();
   const withdrawn = useWithdrawnValue();
+  const columns = useColumns(read);
+  const sorting = useColumnSorting();
   const values = rows[0]?.values;
-  if (!values) return <Nothing />;
   return (
     <dl className="details">
-      {columns.map((column, index) => (
-        <div key={index}>
-          <dt>{column.labels && named(column.labels)}</dt>
-          <dd>
-            {text(column, values[index]) || (
-              <span className="plain muted">{t.common.notFilled}</span>
-            )}
-            {withdrawn(column, values[index]) && <ToChange />}
-          </dd>
+      {columns.map(({ column, index, name }, place) => (
+        <div key={place} {...sorting(place)}>
+          <dt>{name}</dt>
+          {column && values && (
+            <dd>
+              {text(column, values[index]) || (
+                <span className="plain muted">{t.common.notFilled}</span>
+              )}
+              {withdrawn(column, values[index]) && (
+                <Still>
+                  <ToChange />
+                </Still>
+              )}
+            </dd>
+          )}
         </div>
       ))}
     </dl>
@@ -126,32 +153,35 @@ function List({ widget, columns, rows }: RowsProps) {
   );
 }
 
-function Table({ widget, columns, rows }: RowsProps) {
+function Table({ widget, columns: read, rows }: RowsProps) {
   const text = useValueText();
-  return (
-    <table className="widget-table">
+  const columns = useColumns(read);
+  const sorting = useColumnSorting();
+  const arranging = useArranging() !== null;
+  const table = (
+    <table className={`widget-table${arranging ? " arranging" : ""}`}>
       <thead>
         <tr>
-          {columns.map(({ labels }, index) => (
-            <th key={index} scope="col">
-              {labels && named(labels)}
+          {columns.map(({ name }, place) => (
+            <th key={place} scope="col" {...sorting(place)}>
+              {name}
             </th>
           ))}
         </tr>
       </thead>
-      <tbody>
+      <tbody inert={arranging}>
         {rows.map((row, line) => (
           <tr key={row.id ?? line} className={opens(widget) || undefined}>
-            {columns.map((column, index) => {
-              const value = text(column, row.values[index]);
-              return index === 0 ? (
-                <th key={index} scope="row">
+            {columns.map(({ column, index }, place) => {
+              const value = column ? text(column, row.values[index]) : "";
+              return place === 0 ? (
+                <th key={place} scope="row">
                   <Name widget={widget} id={row.id}>
                     {value}
                   </Name>
                 </th>
               ) : (
-                <td key={index}>{value}</td>
+                <td key={place}>{value}</td>
               );
             })}
           </tr>
@@ -159,6 +189,8 @@ function Table({ widget, columns, rows }: RowsProps) {
       </tbody>
     </table>
   );
+  // Many columns may not fit beside the settings.
+  return arranging ? <div className="widget-table-scroll">{table}</div> : table;
 }
 
 const amount = (value: JsonValue | undefined) => (typeof value === "number" ? value : 0);
@@ -204,10 +236,53 @@ function Timeline({ columns, rows }: RowsProps) {
   );
 }
 
+/** The average of a step says little without the longest one beside it. */
+function StepTimes({ columns, rows }: RowsProps) {
+  const text = useValueText();
+  return (
+    <table className="widget-table">
+      <thead>
+        <tr>
+          {columns.map(({ place, labels }) => (
+            <th key={place} scope="col">
+              {labels && named(labels)}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ values }, line) => (
+          <tr key={line}>
+            {columns.map((column, index) => {
+              const value = text(column, values[index]) || "–";
+              return index === 0 ? (
+                <th key={column.place} scope="row">
+                  {value}
+                </th>
+              ) : (
+                <td key={column.place}>{value}</td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Records, or a message when there is none, and how many more there are. */
 const ofRows = (Drawing: ComponentType<RowsProps>, many = false) =>
   function OfRows({ data, widget }: DrawingProps) {
-    if (data.type !== "rows" || data.rows.length === 0) return <Nothing />;
+    const columns = useArranging()?.columns;
+    if (data.type !== "rows" || data.rows.length === 0) {
+      return (
+        <>
+          {/* Its columns are there to be arranged, even without a record. */}
+          {data.type === "rows" && columns && <Drawing {...data} widget={widget} />}
+          <Nothing />
+        </>
+      );
+    }
     return (
       <>
         <Drawing {...data} widget={widget} />
@@ -227,4 +302,5 @@ export const COMPONENTS: Record<string, ComponentType<DrawingProps>> = {
   bars: ofRows(Bars, true),
   timeline: ofRows(Timeline, true),
   rail: Rail,
+  step_times: ofRows(StepTimes),
 };

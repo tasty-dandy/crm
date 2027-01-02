@@ -17,4 +17,9 @@ industry: string | null, parent_id: string | null, assigned_user_id: string | nu
 /**
  * Values of the custom properties, by property key.
  */
-extended: { [key in string]: JsonValue }, };
+extended: { [key in string]: JsonValue }, 
+/**
+ * Values of the specializations, by key then by property. Those that are not there stay
+ * as they are.
+ */
+specializations: { [key in string]: JsonValue }, };

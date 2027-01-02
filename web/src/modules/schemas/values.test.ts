@@ -14,7 +14,7 @@ function field(key: string, type: Field["type"], more: Partial<Field> = {}): Fie
     multiple: false,
     required: false,
     list: null,
-    nested_schema_id: null, target: null, norm: null, minimum: null, maximum: null,
+    nested_schema_id: null, target: null, format: null, masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, formula: null, numbering: null, among_team: null, opens_record: false, tells_history: false, only_one: false, always_one: false, personal: false, searchable: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
     position: 0,
     archived_at: null,
     column_name: null,

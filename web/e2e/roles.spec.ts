@@ -46,7 +46,7 @@ test("an administrator chooses what each role allows", async ({
   await name.fill("Commercial");
   await submit.click();
   await expect(row(page, "Commercial")).toContainText(
-    "Comptes : tout. Contacts : voir, créer et modifier.",
+    "Comptes : voir, créer et modifier, archiver. Contacts : voir, créer et modifier.",
   );
   await expect(row(page, "Commercial")).toContainText("Personne");
 
@@ -71,7 +71,7 @@ test("an administrator chooses what each role allows", async ({
   await expect(page.getByText("à la personne qui a ce rôle")).toBeVisible();
   await read.uncheck();
   await page.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(row(page, "Commercial")).toContainText("Comptes : tout.");
+  await expect(row(page, "Commercial")).toContainText("Comptes : voir, créer et modifier, archiver.");
   await expect(row(page, "Commercial")).not.toContainText("Contacts");
   await paul.goto(`/${company.slug}/comptes`);
   await expect(paul.getByRole("link", { name: "Nouveau compte" }).first()).toBeVisible();
@@ -111,7 +111,7 @@ test("the right to make modules tells all that it gives", async ({ page, company
   const right = page.getByRole("checkbox", { name: "Créer des modules", exact: true });
   await expect(right).not.toBeChecked();
   await expect(right).toHaveAccessibleDescription(
-    /ouvrir et fermer un lot dans un environnement de test/,
+    /enregistrer une version dans un environnement de test/,
   );
   await page.getByLabel("Nom", { exact: true }).fill("Référent métier");
   await right.check();

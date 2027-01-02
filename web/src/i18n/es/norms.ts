@@ -1,11 +1,12 @@
 import type { Texts } from "../index.ts";
 
 const norms: Texts["norms"] = {
+  title: "Normas",
+  intro: "Una norma dice cómo debe ser un texto, como un número de contrato.",
   norm: "Norma",
   none: "Ninguna",
   ofCrm: "Del CRM",
   ofTenant: (tenant) => `De ${tenant}`,
-  own: (tenant) => `Normas de ${tenant}`,
   oneOf: (tenant) => `Norma de ${tenant}`,
 
   rule: "Regla",
@@ -25,10 +26,8 @@ const norms: Texts["norms"] = {
   refused: "✕ Rechazado",
 
   add: "Nueva norma",
-  create: "Crear la norma",
   created: (name) => `La norma «${name}» se ha creado y elegido. Guarde ahora el campo.`,
   createdAlone: (name) => `La norma «${name}» se ha creado. Elíjala en un campo «Texto».`,
-  delete: "Eliminar la norma",
   deleted: (name) => `La norma «${name}» se ha eliminado.`,
   unused: "Ningún campo la usa.",
   stays: (fields) =>

@@ -4,12 +4,21 @@ import { plural } from "../words.ts";
 const objects: Texts["objects"] = {
   title: "Module",
   module: "Modul",
-  itsObjects: "Seine Objekte",
+  objects: "Objekte",
+  lists: "Wertelisten",
+  groups: {
+    data: "Daten",
+    screens: "Bildschirme",
+    automation: "Automatisierung",
+    company: "Für das ganze Unternehmen",
+  },
+  seeAll: "Liste ansehen",
+  /** Back to the module where someone was. */
+  backTo: (module) => `Zu ${module}`,
   /** Those that the tenant made. */
-  ownLists: (tenant) => `Listen von ${tenant}`,
   diagramOf: (object) => `Diagramm des Objekts ${object}`,
   diagramOfList: (list) => `Diagramm der Liste ${list}`,
-  tableHelp: "Pfeiltasten nach oben und unten, um die Felder zu durchlaufen.",
+  tableHelp: "Pfeiltasten nach oben und unten, um die Felder zu durchlaufen. F2 zum Umbenennen.",
   linkHelp: "Eingabetaste, um die Verknüpfung zu sehen.",
   zoomIn: "Vergrößern",
   zoomOut: "Verkleinern",
@@ -50,6 +59,7 @@ const objects: Texts["objects"] = {
     url: "Link",
     country: "Land",
     value: "Liste",
+    file: "Datei",
     group: "Gruppe",
   },
 
@@ -80,6 +90,8 @@ const objects: Texts["objects"] = {
   nowhere: "Kein Eintrag",
   unused: "Nicht verwendet",
   usedBy: "Verwendet von",
+  /** Under a family of the menu that has nothing. */
+  noneYet: "Noch nichts",
   noUser: "Kein Feld",
   archivedUser: (user) => `${user} (archiviert)`,
   tree: "Hierarchie",
@@ -104,13 +116,24 @@ const objects: Texts["objects"] = {
   keptThere: "Er bleibt, mit „Zu ändern“",
   open: (name) => `${name} öffnen`,
 
+  newFieldName: "Name des neuen Feldes",
+  rename: "Zum Umbenennen doppelklicken",
+  addFieldTo: (table) => `Neues Feld in „${table}“`,
+  singularName: "Name im Singular",
+  englishMissing: "Geben Sie den englischen Namen an: Daraus wird der Schlüssel gebildet.",
   addField: "Feld hinzufügen",
   newField: "Neues Feld",
   createField: "Feld anlegen",
+  createFieldAndAnother: "Anlegen und ein weiteres hinzufügen",
   fieldCreated: (name) => `Das Feld „${name}“ wurde angelegt.`,
   fieldDeleted: (name) => `Das Feld „${name}“ wurde gelöscht.`,
   deleteField: "Feld löschen",
   fieldUnused: "Kein Eintrag verwendet es.",
+
+  /** What opens with the right button, in the diagram. */
+  menu: {
+    background: "Hintergrund des Diagramms",
+  },
   fieldArchived:
     "Archiviertes Feld: Es erscheint nicht mehr in den Einträgen, seine Werte bleiben aber erhalten.",
   noField: "Noch kein Feld.",
@@ -152,6 +175,8 @@ const objects: Texts["objects"] = {
   /** One of a list. */
   oneValue: "Wert",
   newList: "Neue Liste",
+  createList: "Liste erstellen",
+  listMade: "Die Liste ist erstellt. Fügen Sie jetzt ihre Werte hinzu.",
   listName: "Name der Liste",
   listExample: "Beispiel: Herkunft des Kontakts",
   treeHelp: "Ein Wert kann zu einem anderen gehören.",
@@ -163,6 +188,7 @@ const objects: Texts["objects"] = {
   /** Asked when something is created, when the company has another language. */
   englishName: "Name auf Englisch",
   englishHelp: "Daraus wird der Schlüssel gebildet.",
+  proposed: "Automatisch übersetzt: bei Bedarf korrigieren.",
   englishListName: "Name der Liste auf Englisch",
   listKey: "Schlüssel der Liste",
   keyHelp: "Aus dem englischen Namen gebildet. Er ändert sich nicht mehr.",
@@ -171,7 +197,6 @@ const objects: Texts["objects"] = {
   addInCopy: "Fügen Sie den Wert in einer Testumgebung hinzu und übernehmen Sie ihn dann in die Produktion.",
   changeInCopy:
     "Die Einstellungen der Produktion sind gesperrt. Ändern Sie die Liste in einer Testumgebung und übernehmen Sie sie dann in die Produktion.",
-  renameListHelp: "Die Einträge ändern sich nicht.",
   listNameTaken: (name) => `„${name}“ gibt es bereits: Wählen Sie einen anderen Namen.`,
   listStays: (fields) =>
     fields === 1
@@ -184,7 +209,7 @@ const objects: Texts["objects"] = {
   },
   listDeleted: (name) => `Die Liste „${name}“ wurde gelöscht.`,
   /** After its last field is deleted. */
-  listKept: (name, tenant) => `Seine Liste „${name}“ bleibt unter „Listen von ${tenant}“.`,
+  listKept: (name) => `Seine Liste „${name}“ bleibt unter „Wertelisten“.`,
   saved: "Änderungen gespeichert.",
 };
 export default objects;

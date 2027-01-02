@@ -89,9 +89,10 @@ pub async fn start(db: &Db, ctx: &Context) -> Result<()> {
 pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
     let mut tx = db.begin(ctx, Permission::Admin).await?;
     // Waits for the changes in progress.
-    sqlx::query("UPDATE kernel.settings_lock SET locked = true")
-        .execute(tx.conn())
-        .await?;
+    let kept: bool =
+        sqlx::query_scalar("UPDATE kernel.settings_lock SET locked = true RETURNING kept")
+            .fetch_one(tx.conn())
+            .await?;
     let state = db.settings().read(&mut tx).await?;
     tx.commit().await?;
     let mut tx = db.begin_system(ctx, Permission::Admin).await?;
@@ -107,10 +108,13 @@ pub async fn settle(db: &Db, ctx: &Context) -> Result<Uuid> {
     )
     .fetch_optional(tx.conn())
     .await?;
-    if let Some((id, files)) = current
-        && state_of(db.settings(), &files)? == state
-    {
-        return Ok(id);
+    if let Some((id, files)) = current {
+        let known = state_of(db.settings(), &files)?;
+        // What a production that has copies changes by itself makes no version: those that
+        // the copies prepare would take it away.
+        if known == state || (kept && db.settings().same_but_live(&known, &state)) {
+            return Ok(id);
+        }
     }
     let id = adopt(&mut tx, db.settings(), &state).await?;
     tx.commit().await?;
@@ -148,6 +152,25 @@ pub async fn give(tx: &mut SystemTx, tenant: Uuid, version: Uuid) -> Result<()> 
         .execute(tx.conn())
         .await?;
     events::record_system(tx, auth::TENANT_VERSION_CHANGED, tenant).await
+}
+
+/// Records which version a production has once it went back to settings of before: the one that
+/// was `known` then, unless they had changed since. None, as long as there is no version at all.
+pub async fn bring_back(
+    tx: &mut SystemTx,
+    settings: &Settings,
+    known: Option<Uuid>,
+    now: &SettingsState,
+) -> Result<()> {
+    if let Some(known) = known
+        && settings.same_but_live(&state(tx, settings, known).await?, now)
+    {
+        return give(tx, tx.tenant_id(), known).await;
+    }
+    if last(tx).await?.is_some() {
+        adopt(tx, settings, now).await?;
+    }
+    Ok(())
 }
 
 /// The files that lead from nothing to a version, in order, with the settings
@@ -399,6 +422,10 @@ fn state_of(settings: &Settings, files: &Files) -> Result<SettingsState> {
             state.entry(table.to_owned()).or_default().extend(rows);
         }
     }
+    let made = files
+        .get(REQUIREMENTS)
+        .map(|made| serde_json::from_str(made));
+    settings.complete(&mut state, &made.transpose()?.unwrap_or_default());
     // As the database gives them, whichever files they come from.
     for rows in state.values_mut() {
         rows.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
@@ -413,9 +440,12 @@ fn message(number: i32, name: Option<&str>) -> String {
     }
 }
 
-/// One value on each line, to be compared at a glance.
+/// One value on each line, to be compared at a glance. Always in the same order: that
+/// of the maps of `serde_json` depends on what the other crates ask from it.
 fn pretty(value: &impl Serialize) -> Result<String> {
-    Ok(serde_json::to_string_pretty(value)? + "\n")
+    let mut value = serde_json::to_value(value)?;
+    value.sort_all_objects();
+    Ok(serde_json::to_string_pretty(&value)? + "\n")
 }
 
 /// The files that lead from each version to the next, by path.
@@ -555,4 +585,19 @@ async fn pack(db: &Db, ctx: &Context, versions: &[Stored], known: i32) -> Result
         parent = Some(version.commit_id.as_str());
     }
     Ok(pack.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_file_is_written_the_same_whatever_the_order_of_its_columns() {
+        let written = pretty(&[json!({ "id": 1, "definition": { "b": 1, "a": 2 } })]).unwrap();
+        let other = pretty(&[json!({ "definition": { "a": 2, "b": 1 }, "id": 1 })]).unwrap();
+        assert_eq!(written, other);
+        assert!(written.find("definition") < written.find("id\""));
+    }
 }

@@ -16,6 +16,9 @@ export function PropertyGrid({
   onChange,
   errors,
   onSubmit,
+  startsAt,
+  form,
+  actions,
   footer,
   texts,
   locale,
@@ -47,13 +50,24 @@ export function PropertyGrid({
     if (inside.current && document.activeElement === document.body) heading.current?.focus();
   }, [subject]);
 
+  // After the title took it, if it did.
+  const grid = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (!startsAt) return;
+    const line = grid.current?.querySelector(`[data-property="${CSS.escape(startsAt)}"]`);
+    line?.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
+  }, [subject, startsAt]);
+
   const content = (
     <>
       <header className="pg-header">
-        {kind && <p className="pg-kind">{kind}</p>}
-        <h2 id={id} className="pg-title" ref={heading} tabIndex={-1}>
-          {title}
-        </h2>
+        <div className="pg-heading">
+          {kind && <p className="pg-kind">{kind}</p>}
+          <h2 id={id} className="pg-title" ref={heading} tabIndex={-1}>
+            {title}
+          </h2>
+        </div>
+        {actions}
       </header>
       {about && <div className="pg-notice pg-state">{about}</div>}
       {/* Always there: a screen reader only tells what changes inside. */}
@@ -102,6 +116,7 @@ export function PropertyGrid({
     // Only watches where the focus is.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <section
+      ref={grid}
       className="pg"
       aria-labelledby={id}
       onFocus={() => {
@@ -114,12 +129,14 @@ export function PropertyGrid({
     >
       {onSubmit ? (
         <form
+          ref={form}
           // What is missing is told beside it, in the language of the person.
           noValidate
           className="pg-content"
           onSubmit={(event) => {
             event.preventDefault();
-            onSubmit();
+            const { submitter } = event.nativeEvent as SubmitEvent;
+            onSubmit((submitter as HTMLButtonElement | null)?.value || undefined);
           }}
         >
           {content}
@@ -132,7 +149,7 @@ export function PropertyGrid({
 }
 
 function Section({
-  group: { label, help, rows },
+  group: { label, help, note, rows },
   open,
   onToggle,
   children,
@@ -153,6 +170,9 @@ function Section({
       <div id={id} hidden={!open}>
         {help && <p className="pg-help pg-about">{help}</p>}
         {children}
+        {note !== undefined && (
+          <output className={`pg-notice pg-note pg-${note.tone}`}>{note.text}</output>
+        )}
         {rows?.items.length === 0 && <p className="pg-empty">{rows.empty}</p>}
         {rows && rows.items.length > 0 && (
           <ul className="pg-rows">
@@ -169,6 +189,13 @@ function Section({
               </li>
             ))}
           </ul>
+        )}
+        {rows?.add && (
+          <p className="pg-add">
+            <button type="button" className="pg-link" onClick={rows.add.onClick}>
+              {rows.add.label}
+            </button>
+          </p>
         )}
       </div>
     </>

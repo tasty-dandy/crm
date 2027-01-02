@@ -7,6 +7,13 @@ const links: typeof fr = {
   pick: "Choose in the diagram",
   picking: "In the diagram, click the object that this field leads to.",
   missing: "Is an object missing? Its module is not ticked in “Needs”.",
+  /** The guards of a link. */
+  constraint: "Constraint",
+  constraintHelp: "The record chosen has to meet this guard. Otherwise, nothing is saved.",
+  noConstraint: "None",
+  searchFilter: "Search filter",
+  searchFilterHelp: "The search only offers the records that meet this guard. Nothing is refused.",
+  noSearchFilter: "None",
   chooseModules: "Choose the modules needed",
   saveAndReturn: "Save and go back to the field",
   modulesSaved: "The modules needed are saved. Carry on with your field.",

@@ -1,0 +1,288 @@
+/* Boxes and arrows. Same sizes as in drawing.ts. */
+.chart {
+  --dg-page: #fff;
+  flex: none;
+  height: clamp(440px, 64vh, 820px);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: #fff;
+}
+.chart-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chart .chart-box {
+  height: 100%;
+  font-size: 14px;
+  /* The chart itself receives no click. */
+  pointer-events: all;
+}
+.chart-box > strong,
+.chart-box > span {
+  overflow-wrap: anywhere;
+}
+.chart .chart-box > strong,
+.chart .chart-box > span {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chart-box > span,
+.chart .chart-box > span {
+  color: var(--muted);
+}
+.chart-box:hover {
+  border-color: var(--blue);
+}
+.chart-start {
+  border-color: transparent;
+  background: var(--blue-soft);
+}
+.chart-box[aria-pressed="true"] {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+}
+.chart-box.refused {
+  border-color: #a3211b;
+  box-shadow: 0 0 0 1px #a3211b;
+}
+.chart-box:focus-visible,
+.chart-label:focus-visible,
+.schema-remove:focus-visible,
+.chart-way:focus-visible,
+.chart-views button:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+/* Where an arrow is tied is told by the layout: these only have to be there. */
+.chart .react-flow__handle.chart-in {
+  top: 50%;
+  left: 50%;
+  opacity: 0;
+}
+.chart .react-flow__handle.chart-out {
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  opacity: 0;
+}
+.chart .react-flow__handle.chart-out.shown {
+  opacity: 1;
+  pointer-events: all;
+  cursor: crosshair;
+}
+.chart .react-flow__connection-path {
+  stroke: var(--blue);
+  stroke-width: 2;
+}
+.chart .react-flow__edge-path.chart-line {
+  stroke: #7f89a3;
+  stroke-width: 2;
+}
+.chart-label {
+  position: absolute;
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: #eceff6;
+  color: #3b4359;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: all;
+  cursor: pointer;
+}
+.chart-label:hover,
+.chart-label[aria-pressed="true"] {
+  border-color: currentColor;
+}
+
+/* What someone may want to change. */
+.chart-way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 16px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.chart-way:hover,
+.chart-way[aria-pressed="true"] {
+  background: var(--blue-soft);
+}
+.chart-way.refused {
+  border-color: #a3211b;
+  color: #a3211b;
+}
+.chart-warning {
+  color: var(--orange);
+  font-weight: 600;
+}
+.chart-remarks {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chart-remarks > li {
+  overflow-wrap: anywhere;
+}
+.chart-remarks .chart-way {
+  padding: 4px 0;
+  color: var(--blue);
+  font-weight: 600;
+}
+
+/* Chart or list. */
+.chart-views {
+  flex: none;
+  flex-direction: row;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.chart-views button {
+  min-height: 38px;
+  padding: 4px 18px;
+  border: 0;
+  border-radius: 11px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.chart-views button[aria-pressed="true"] {
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  font-weight: 600;
+}
+
+/* The steps of a workflow. */
+.chart .chart-box.here {
+  border-color: var(--blue);
+}
+.chart .chart-box.alone {
+  border-color: var(--orange);
+  background: #fff6ea;
+}
+.chart .chart-box.alone > span {
+  color: var(--orange);
+  font-weight: 600;
+}
+/* All of a box receives an arrow while one is being drawn. */
+.chart .react-flow__handle.schema-in {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  opacity: 0;
+  transform: none;
+}
+.chart .react-flow__handle.schema-in.linking {
+  pointer-events: all;
+}
+.chart .react-flow__handle.schema-in.connectingto {
+  background: var(--blue);
+  opacity: 0.2;
+}
+.chart .react-flow__handle.schema-dot {
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--blue);
+  opacity: 0;
+}
+.chart .react-flow__node:hover .schema-dot.connectable,
+.chart .schema-dot.connectable.shown {
+  opacity: 1;
+  pointer-events: all;
+  cursor: crosshair;
+}
+.chart .react-flow__edge-path.schema-line {
+  stroke: var(--blue);
+}
+.chart .react-flow__edge-path.schema-line.expires {
+  stroke-dasharray: 6 5;
+}
+.chart .react-flow__edge-path.schema-line.chosen {
+  stroke: #e08a00;
+  stroke-width: 3;
+}
+.schema-tag {
+  position: absolute;
+  pointer-events: all;
+}
+.schema-remove {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 4px);
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #8a4b00;
+  border-radius: 50%;
+  background: #fff;
+  color: #8a4b00;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.schema-remove:hover {
+  background: #8a4b00;
+  color: #fff;
+}
+.chart-label.schema-label {
+  position: relative;
+  display: grid;
+  padding: 1px 8px;
+  background: #fff;
+  color: #3b4766;
+  font-weight: 400;
+  line-height: 17px;
+  text-align: center;
+}
+.chart-label.schema-label.chosen {
+  color: #8a4b00;
+  font-weight: 700;
+}
+.chart-label.schema-label.unsent {
+  color: var(--orange);
+}
+.schema-label > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.schema-label > span:first-child {
+  font-weight: 600;
+}

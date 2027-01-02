@@ -1,5 +1,6 @@
 /** Values to start with, that the profiles give to people. */
 import type { Texts } from "../index.ts";
+import { list } from "../../ui/format.ts";
 import { number, plural } from "../words.ts";
 
 const presets: Texts["presets"] = {
@@ -7,8 +8,6 @@ const presets: Texts["presets"] = {
   one: "Preset",
   intro: "Ein Preset füllt Felder vorab aus, wenn etwas angelegt wird. Ein Profil legt dann fest, wer es verwenden kann.",
   create: "Neues Preset",
-  submit: "Preset erstellen",
-  delete: "Preset löschen",
   name: "Name des Presets",
   example: "Beispiel: Frankreich",
   none: "Kein Preset",
@@ -32,12 +31,19 @@ const presets: Texts["presets"] = {
       : count === 1
         ? "Ein Profil verwendet es und bietet es dann nicht mehr an."
         : `${number(count)} Profile verwenden es und bieten es dann nicht mehr an.`,
+  imports: (count) => plural(count, "Import", "Importe"),
+  /** The imports that have it. */
+  deletionFor: (imports) =>
+    imports.length === 1
+      ? `Ein Import verwendet es und wartet dann auf eine andere Wahl: ${imports[0]}.`
+      : `${number(imports.length)} Importe verwenden es und warten dann auf eine andere Wahl: ${list(imports)}.`,
   /** In a profile. */
   ofProfile: "Wählen Sie die Presets aus, die diese Personen beim Anlegen verwenden können.",
   noneYet: "Es gibt noch kein Preset.",
   build: "Preset erstellen",
   byDefault: "Standardmäßig angewendet",
   without: "Kein Preset",
+  gone: "Gelöschtes Preset",
   /** Where something is created. */
   chooseHelp: "Beim Wechsel bleibt erhalten, was Sie eingegeben haben.",
 };

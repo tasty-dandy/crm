@@ -11,6 +11,8 @@ import { useAction } from "../api/useAction.ts";
 import { t } from "../i18n/index.ts";
 import { problemOf, textOf } from "../i18n/messages.ts";
 import { named } from "../i18n/names.ts";
+import type { Reason } from "../i18n/words.ts";
+import { MergeLink } from "../modules/records/merging/MergeLink.tsx";
 import { heldText } from "../modules/schemas/held.ts";
 import { KeyMissing, ServiceAcceptance } from "../modules/services/ServiceAcceptance.tsx";
 import {
@@ -34,6 +36,9 @@ import {
   pageOf,
   versionName,
 } from "./environments.ts";
+import { Sooner } from "./Sooner.tsx";
+import { TouchedCard } from "./Touched.tsx";
+import { BrokenViews } from "./ViewReaders.tsx";
 import { useRefreshAccess } from "./queries.ts";
 import { useTenant } from "./tenant.ts";
 import { WidgetDeliveries } from "./WidgetDeliveries.tsx";
@@ -78,6 +83,8 @@ function Update({ copy }: { copy: Environment }) {
     onSettled: refresh,
     onDone: () => void navigate(path(ENVIRONMENTS_PAGE), { replace: true }),
   });
+  /** With what the production changed by itself since. */
+  const refused = (preview.data?.refused ?? null) as Reason | null;
   const changes = preview.data?.changes ?? [];
   const choices: Record<string, SettingChoice> = {};
   let missing = false;
@@ -125,14 +132,48 @@ function Update({ copy }: { copy: Environment }) {
         )
       ) : (
         <>
+          {refused && (
+            <p role="alert" className="banner alert">
+              <span>
+                <strong>{texts.notPut}</strong> {textOf(refused) ?? t.failures.invalid}
+              </span>
+            </p>
+          )}
           <section className="card stack">
             <h2>{texts.whatChanges}</h2>
             <SettingChanges
               changes={changes}
-              below={({ used, several, back }) => (
+              below={({ used, several, duplicates, adjusted, back, replaces }) => (
                 <>
+                  {replaces && <p className="muted">{t.relations.replaces}</p>}
                   {several !== null && (
                     <p className="error">{textOf({ reason: "several_values", count: several })}</p>
+                  )}
+                  {duplicates && (
+                    <div className="stack tight">
+                      <p className="error">{t.duplicates.some(duplicates.count)}</p>
+                      <ul>
+                        {duplicates.groups.map(({ records, hidden }) => (
+                          <li key={records.map(({ id }) => id).join(" ")}>
+                            {[
+                              ...records.map(({ name }) => name),
+                              ...(hidden > 0 ? [t.duplicates.hidden(hidden)] : []),
+                            ].join(", ")}{" "}
+                            <MergeLink records={records} />
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="muted">{t.duplicates.correctThere}</p>
+                    </div>
+                  )}
+                  {adjusted && adjusted.several > 0 && (
+                    <p className="banner warm">{texts.severalTicked(adjusted.several)}</p>
+                  )}
+                  {adjusted && adjusted.none > 0 && (
+                    <p className="banner info">{texts.noneTicked(adjusted.none)}</p>
+                  )}
+                  {adjusted && adjusted.numbered > 0 && (
+                    <p className="banner info">{texts.numbered(adjusted.numbered)}</p>
                   )}
                   {back.length > 0 && (
                     <p className="banner info">
@@ -155,6 +196,9 @@ function Update({ copy }: { copy: Environment }) {
           </section>
           <Deliveries deliveries={preview.data.deliveries} copy={environmentName(copy)} />
           <WidgetDeliveries deliveries={preview.data.widgets} />
+          <BrokenViews views={preview.data.views} />
+          <Sooner sooner={preview.data.sooner} />
+          <TouchedCard messages={preview.data.messages} />
           {code.map((one) =>
             one.sends ? (
               <ServiceAcceptance
@@ -197,12 +241,12 @@ function Update({ copy }: { copy: Environment }) {
                 primary
                 writes
                 busy={start.isPending}
-                idle={missing || toAccept}
+                idle={missing || toAccept || refused !== null}
                 onClick={() =>
                   start.mutate({ version: preview.data.to.number, choices, accepted, keys })
                 }
               >
-                {texts.put}
+                {preview.data.views.length > 0 ? t.readers.applyAnyway : texts.put}
               </Button>
               <LinkButton to={path(pageOf(copy))}>{t.common.cancel}</LinkButton>
             </div>
@@ -223,7 +267,7 @@ const choiceOf = (
 ) => chosen[id] ?? (can_keep && held !== "records" ? "keep" : null);
 
 function Choice({
-  used: { count, held, can_keep, archived, tables },
+  used: { count, held, can_keep, can_erase, archived, tables },
   value,
   onChange,
 }: {
@@ -249,7 +293,12 @@ function Choice({
                 : texts.cannotKeep,
             disabled: !can_keep,
           },
-          { value: "erase", label: texts.erase, help: t.removal.eraseHelp },
+          {
+            value: "erase",
+            label: texts.erase,
+            help: can_erase ? t.removal.eraseHelp : t.removal.neverErased,
+            disabled: !can_erase,
+          },
         ]}
       />
     );

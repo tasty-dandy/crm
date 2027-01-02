@@ -15,9 +15,6 @@ const removal: Texts["removal"] = {
   on: "Il",
   by: "Da",
   kept: "Dati conservati",
-  restore: "Ripristinare",
-  erase: "Eliminare definitivamente",
-  openFirst: "Per ripristinarlo, inizi a modificare le impostazioni di questo ambiente.",
   elsewhere: "Un modulo si ripristina in un ambiente di prova, poi si applica in produzione.",
   withModule: "Il modulo è archiviato: prima lo ripristini.",
   restoring: (name) => `Ripristinare «${name}»?`,
@@ -41,6 +38,7 @@ const removal: Texts["removal"] = {
   contains: (held) => `La produzione contiene ${held}: che cosa fare?`,
   archiveHelp: "Scompare dalle schermate. I dati restano e possono tornare.",
   eraseHelp: "I dati sono cancellati. Un backup è fatto subito prima.",
+  neverErased: "Alcune schede hanno informazioni al suo interno: vengono conservate. Può solo archiviarla.",
   alreadyArchived:
     "È già archiviato. Per conservarlo, lo ripristini nell'ambiente di prova o rinunci a questa modifica.",
   comesBack: (held) =>

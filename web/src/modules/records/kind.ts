@@ -1,5 +1,6 @@
 import type { Field } from "../../api/types/Field.ts";
 import type { LinkedTable } from "../../api/types/LinkedTable.ts";
+import type { Specialization } from "../../api/types/Specialization.ts";
 import type { JsonValue } from "../../api/types/serde_json/JsonValue.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import type { MenuItem } from "../../core/module.ts";
@@ -63,7 +64,11 @@ export interface AnyRecord {
   version: number;
   updated_at: string;
   archived_at: string | null;
+  /** When its personal data was emptied, for good, for the types of record that say it so. */
+  anonymised_at?: string | null;
   extended: Values;
+  /** What only some records of its object have. Of this one, even those that it does not. */
+  specializations?: Specialization[];
 }
 
 /** What is needed to put names on the data of a record. */
@@ -75,6 +80,8 @@ export interface Words<Key extends string> {
   linked?: LinkedTable[];
   /** A value of one of its own fields, when it is not shown as it is. */
   own?: (key: Key, value: JsonValue) => string | undefined;
+  /** Name of a member. */
+  member?: (id: string) => string;
 }
 
 /** Name of a field in this record. */
@@ -95,7 +102,7 @@ export const propertiesOf = (kind: RecordKind<string>, schemas: ExtendedSchema[]
   fieldsOf(targetOf(kind), schemas);
 
 /** Address of its records on the server, after `/api`. */
-export const apiOf = ({ name, made }: RecordKind<string>) => `/${made?.api ?? name}`;
+export const apiOf = ({ name, made }: Pick<RecordKind<string>, "name" | "made">) => `/${made?.api ?? name}`;
 /** Name of its properties in the schemas. */
 export const targetOf = ({ name, made }: RecordKind<string>) => made?.table ?? name;
 /** Several of them, at the top of their list. */
@@ -103,7 +110,6 @@ export const titleOf = ({ name, made }: RecordKind<string>) => made?.title ?? ta
 
 export const readOf = (kind: RecordKind<string>) => `${kind.name}.read`;
 export const writeOf = (kind: Pick<RecordKind<string>, "name">) => `${kind.name}.write`;
-export const archiveOf = (kind: RecordKind<string>) => `${kind.name}.archive`;
 
 export function menuItemOf(kind: RecordKind<string>): MenuItem {
   const { one, path, icon, color } = kind;

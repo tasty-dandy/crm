@@ -3,17 +3,23 @@ import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import type { ExtendedReach } from "../../api/types/ExtendedReach.ts";
 import type { ReachInput } from "../../api/types/ReachInput.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
+import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
+import { named } from "../../i18n/names.ts";
 import { Button, Dialog, ErrorNote, Opener, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { ToChange } from "../schemas/Withdrawn.tsx";
+import { type RowActions, useRowActions } from "../records/actions.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
+import { Badges, UseFor, useReplacements } from "../records/OnlyOne.tsx";
 import { useRecordChange } from "../records/queries.ts";
+import { OfRecord, RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { valuesOf } from "../schemas/values.ts";
 import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schemas/typeLists.ts";
@@ -55,51 +61,75 @@ interface Open {
   removing?: boolean;
 }
 
+const NONE: RowActions = { add: undefined, edit: undefined, remove: undefined };
+
 /** How to reach a contact, on its page. */
 export function Reaches({
   contact,
   frozen,
-  locked,
   schemas,
 }: {
   contact: ContactDetail;
   frozen: boolean;
-  locked: boolean;
   schemas: ExtendedSchema[];
 }) {
+  const { perform } = useTenant();
   const [open, setOpen] = useState<Open | null>(null);
   const names = useNames();
   const withdrawn = {
     emails: useWithdrawnTypes(EMAILS.types),
     phones: useWithdrawnTypes(PHONES.types),
   };
+  const actions: Record<Channel["name"], RowActions> = {
+    emails: useRowActions(CONTACTS, contact.id, EMAILS.one),
+    phones: useRowActions(CONTACTS, contact.id, PHONES.one),
+  };
   const close = () => setOpen(null);
+  const { edit: saving, add: adding, remove: removing } = open ? actions[open.channel.name] : NONE;
+  const action = !open?.reach ? adding : open.removing ? removing : saving;
+  const title = useBlockTitle(t.contacts.reach);
   return (
     <section className="card stack">
-      <h2>{t.contacts.reach}</h2>
+      <h2>{title}</h2>
       {contact.emails.length + contact.phones.length === 0 ? (
         <p className="muted">{t.contacts.noReach}</p>
       ) : (
         <ul className="stack tight">
-          {CHANNELS.flatMap((channel) =>
-            contact[channel.name].map((reach) => (
+          {CHANNELS.flatMap((channel) => {
+            const { edit, remove } = actions[channel.name];
+            return contact[channel.name].map((reach) => (
               <li key={reach.id} className="row apart opens">
                 <span className="identity">
                   <IconTile icon={channel.icon} color={channel.color} />
                   <span className="lines">
                     <span className="muted">
                       {names[channel.name](reach.kind)}
-                      {withdrawn[channel.name](reach.kind) && <ToChange />}
+                      {withdrawn[channel.name](reach.kind) && <ToChange />}{" "}
+                      <Badges target={channel.table} schemas={schemas} row={reach} />
                     </span>
                     <strong>
                       <ReachLink channel={channel} value={reach.value} />
                     </strong>
-                    <AddedLines target={channel.table} values={reach.extended} schemas={schemas} />
+                    <AddedLines target={channel.table} values={reach.extended} schemas={schemas} row={reach.id} />
+                    <SpecializedLines all={reach.specializations} schemas={schemas} />
                   </span>
                 </span>
                 {!frozen && (
                   <span className="actions">
-                    {!locked &&
+                    <UseFor
+                      target={channel.table}
+                      schemas={schemas}
+                      row={reach}
+                      name={reach.value}
+                      kind={CONTACTS}
+                      edit={edit}
+                      save={(action, values) => {
+                        const body: ReachInput = { kind: reach.kind, value: reach.value, ...values };
+                        return perform(action, "PUT", `/contacts/${contact.id}/${channel.name}/${reach.id}`, body);
+                      }}
+                    />
+                    {edit &&
+                      !edit.off &&
                       (withdrawn[channel.name](reach.kind) ||
                         hasWithdrawn(channel.table, reach.extended, schemas)) && (
                         <Button
@@ -110,46 +140,68 @@ export function Reaches({
                           {t.records.chooseAnother}
                         </Button>
                       )}
-                    <Button
-                      aria-label={t.common.removeThis(reach.value)}
-                      locked={locked}
-                      onClick={() => setOpen({ channel, reach, removing: true })}
-                    >
-                      {t.common.remove}
-                    </Button>
+                    {remove && (
+                      <Button
+                        aria-label={t.common.removeThis(reach.value)}
+                        locked={remove.off !== null}
+                        onClick={() => setOpen({ channel, reach, removing: true })}
+                      >
+                        {t.common.remove}
+                      </Button>
+                    )}
                     {/* Its name already writes or calls. */}
-                    <Opener
-                      writes
-                      aria-label={t.common.editThis(reach.value)}
-                      locked={locked}
-                      onOpen={() => setOpen({ channel, reach })}
-                    >
-                      <Icon name="right" />
-                    </Opener>
+                    {edit && (
+                      <Opener
+                        writes
+                        aria-label={t.common.editThis(reach.value)}
+                        locked={edit.off !== null}
+                        onOpen={() => setOpen({ channel, reach })}
+                      >
+                        <Icon name="right" />
+                      </Opener>
+                    )}
                   </span>
                 )}
               </li>
-            )),
-          )}
+            ));
+          })}
         </ul>
       )}
       {!frozen && (
         <div className="row">
-          {CHANNELS.map((channel) => (
-            <Button writes key={channel.name} locked={locked} onClick={() => setOpen({ channel })}>
-              {channel.texts.add}
-            </Button>
-          ))}
+          {CHANNELS.map((channel) => {
+            const { add } = actions[channel.name];
+            return (
+              add && (
+                <Button
+                  writes
+                  key={channel.name}
+                  locked={add.off !== null}
+                  onClick={() => setOpen({ channel })}
+                >
+                  {named(add.names)}
+                </Button>
+              )
+            );
+          })}
         </div>
       )}
-      {open?.reach && open.removing ? (
-        <RemoveReach {...open} contactId={contact.id} reach={open.reach} onClose={close} />
+      {!action ? null : open?.reach && open.removing ? (
+        <RemoveReach
+          {...open}
+          action={action}
+          contact={contact}
+          reach={open.reach}
+          schemas={schemas}
+          onClose={close}
+        />
       ) : (
         open && (
           <WithPresets target={open.channel.table} parent={contact.id}>
             {(presets) => (
               <ReachForm
                 {...open}
+                action={action}
                 contactId={contact.id}
                 presets={open.reach ? [] : presets}
                 schemas={schemas}
@@ -164,6 +216,7 @@ export function Reaches({
 }
 
 function ReachForm({
+  action,
   contactId,
   channel,
   reach,
@@ -171,12 +224,13 @@ function ReachForm({
   schemas,
   onClose,
 }: Open & {
+  action: ScreenAction;
   contactId: string;
   presets: AvailablePreset[];
   schemas: ExtendedSchema[];
   onClose: () => void;
 }) {
-  const { api } = useTenant();
+  const { perform } = useTenant();
   const start = useStart({
     target: channel.table,
     schemas,
@@ -188,9 +242,21 @@ function ReachForm({
   const types = typeOptions(useTypes(channel.types).data ?? [], reach?.kind);
   const kind = draft.kind || (types[0]?.value ?? "");
   const url = `/contacts/${contactId}/${channel.name}`;
+  const input = { kind, value: draft.value, extended: valuesOf(start.properties, start.extended, schemas) };
+  const specialized = useRowSpecializations({
+    target: channel.table,
+    schemas,
+    record: { ...input, id: reach?.id, contact_id: contactId },
+    saved: reach?.specializations,
+  });
   const save = useRecordChange(
     CONTACTS,
-    (input: ReachInput) => (reach ? api("PUT", `${url}/${reach.id}`, input) : api("POST", url, input)),
+    async () => {
+      const body: ReachInput = await specialized.sent(input);
+      return reach
+        ? perform(action, "PUT", `${url}/${reach.id}`, body)
+        : perform(action, "POST", url, body);
+    },
     onClose,
   );
   const problems = {
@@ -198,39 +264,44 @@ function ReachForm({
     value: problemOf(save.error, "value"),
   };
   return (
-    <Dialog title={reach ? channel.texts.edit : channel.texts.add} onClose={onClose}>
+    <Dialog title={named(action.names)} onClose={onClose}>
       <form
         noValidate
         className="stack tight"
         onSubmit={(event) => {
           event.preventDefault();
           if (save.isPending) return;
-          save.mutate({ kind, value: draft.value, extended: valuesOf(start.properties, start.extended, schemas) });
+          save.mutate(undefined);
         }}
       >
-        {start.choice}
-        <Select
-          label={t.common.type}
-          value={kind}
-          onChange={(kind) => set({ kind })}
-          options={types}
-          error={problems.kind}
-        />
-        <TextInput
-          label={channel.texts.label}
-          type={channel.input}
-          required
-          value={draft.value}
-          onChange={(value) => set({ value })}
-          error={problems.value}
-        />
-        <AddedInputs
-          fields={start.properties}
-          drafts={start.extended}
-          onChange={start.setExtended}
-          schemas={schemas}
-          error={save.error}
-        />
+        <OfRecord kind={CONTACTS}>
+          {start.choice}
+          <Select
+            label={t.common.type}
+            value={kind}
+            onChange={(kind) => set({ kind })}
+            options={types}
+            error={problems.kind}
+          />
+          <TextInput
+            label={channel.texts.label}
+            type={channel.input}
+            required
+            value={draft.value}
+            onChange={(value) => set({ value })}
+            error={problems.value}
+          />
+          <AddedInputs
+            fields={start.properties}
+            drafts={start.extended}
+            onChange={start.setExtended}
+            schemas={schemas}
+            error={save.error}
+            saved={reach?.extended}
+            live={{ target: channel.table, record: { ...input, id: reach?.id }, of: contactId }}
+          />
+        </OfRecord>
+        <RowSpecializationParts of={specialized} refused={save.error} />
         {!problems.kind && !problems.value && !isAboutAdded(save.error) && (
           <ErrorNote error={save.error} />
         )}
@@ -246,15 +317,32 @@ function ReachForm({
 }
 
 function RemoveReach({
-  contactId,
+  action,
+  contact,
   channel,
   reach,
+  schemas,
   onClose,
-}: Open & { contactId: string; reach: ExtendedReach; onClose: () => void }) {
-  const { api } = useTenant();
+}: Open & {
+  action: ScreenAction;
+  contact: ContactDetail;
+  reach: ExtendedReach;
+  schemas: ExtendedSchema[];
+  onClose: () => void;
+}) {
+  const { perform } = useTenant();
+  const replacements = useReplacements({
+    target: channel.table,
+    schemas,
+    row: reach,
+    others: contact[channel.name]
+      .filter(({ id }) => id !== reach.id)
+      .map((one) => ({ ...one, name: one.value })),
+  });
+  const url = `/contacts/${contact.id}/${channel.name}/${reach.id}`;
   const remove = useRecordChange(
     CONTACTS,
-    () => api("DELETE", `/contacts/${contactId}/${channel.name}/${reach.id}`),
+    () => perform(action, "DELETE", url + replacements.query),
     onClose,
   );
   return (
@@ -262,7 +350,8 @@ function RemoveReach({
       <p>
         {reach.value}. {t.records.staysInHistory}
       </p>
-      <ErrorNote error={remove.error} />
+      {replacements.inputs(remove.error)}
+      {!replacements.tells(remove.error) && <ErrorNote error={remove.error} />}
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate(undefined)}>
           {t.common.remove}

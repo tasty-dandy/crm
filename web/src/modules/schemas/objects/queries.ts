@@ -1,9 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ListValueDetail } from "../../../api/types/ListValueDetail.ts";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
+import type { ModuleActions } from "../../../api/types/ModuleActions.ts";
+import type { PersonalFields } from "../../../api/types/PersonalFields.ts";
+import type { SearchableFields } from "../../../api/types/SearchableFields.ts";
 import type { OwnObject } from "../../../api/types/OwnObject.ts";
 import type { ReferenceRecord } from "../../../api/types/ReferenceRecord.ts";
 import type { TablePlace } from "../../../api/types/TablePlace.ts";
 import type { ValueUse } from "../../../api/types/ValueUse.ts";
+import type { SpecializationConcerned } from "../../../api/types/SpecializationConcerned.ts";
 import type { Structure } from "../../../api/types/Structure.ts";
 import { useAction } from "../../../api/useAction.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -16,6 +21,51 @@ export function useStructure() {
     // Read again with the schemas: an object can be new.
     queryKey: [tenant.id, "schemas", "structure"],
     queryFn: () => api<Structure>("GET", "/structure"),
+  });
+}
+
+/** What can be done with each thing that the diagrams of a module show, as the server tells it. */
+export function useModuleActions(module: string) {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    // Another answer once the settings are locked or not any more.
+    queryKey: [tenant.id, "schemas", "actions", module, tenant.settings_locked],
+    queryFn: () => api<ModuleActions>("GET", `/schemas/modules/${module}/actions`),
+  });
+}
+
+/** What deletes this object, or this linked table, from the diagrams of a module. */
+export const useTableDeletion = (module: string, table: string) =>
+  useModuleActions(module).data?.tables[table]?.find(({ key }) => key === "delete");
+
+/** Which fields tell who someone is, and whether it can be changed, as the server tells it. */
+export function usePersonalFields() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "personal", tenant.settings_locked],
+    queryFn: () => api<PersonalFields>("GET", "/schemas/personal"),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Which fields the search of the whole CRM looks in, told the same way. */
+export function useSearchableFields() {
+  const { tenant, api } = useTenant();
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "searchable", tenant.settings_locked],
+    queryFn: () => api<SearchableFields>("GET", "/schemas/searchable"),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** What is asked to make something, or to change it, as the server tells it. */
+export function useActionForm<Form extends ActionForm>(path: string, query = "") {
+  const { tenant, api } = useTenant();
+  const { culture, cultures, settings_locked } = tenant;
+  return useQuery({
+    queryKey: [tenant.id, "schemas", "form", path, query, culture, cultures, settings_locked],
+    queryFn: () => api<Form>("GET", `/schemas/${path}/form${query}`),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -124,5 +174,23 @@ export function useArrange(object: string) {
         void queryClient.invalidateQueries({ queryKey });
       }
     },
+  });
+}
+
+/**
+ * How many records have a specialization with this guard. `key`: the one that is there, `null` for
+ * one to come. Nothing until the object is known.
+ */
+export function useConcerned(target: string | null, key: string | null, guard: string | null) {
+  const { tenant, api } = useTenant();
+  const query = new URLSearchParams({ ...(key && { key }), ...(guard && { guard }) }).toString();
+  return useQuery({
+    // Read again with the guards, and each time: the records change meanwhile.
+    queryKey: [tenant.id, "guards", "concerned", target, query],
+    queryFn: () =>
+      api<SpecializationConcerned>("GET", `/schemas/specializations/${target}/concerned?${query}`),
+    enabled: target !== null,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
   });
 }

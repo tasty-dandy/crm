@@ -1,14 +1,17 @@
 /** Writing a form in « Modules »: its code, its places, and what it may do. */
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Navigate, useLocation, useParams, useSearchParams } from "react-router";
+import type { Action } from "../../../api/types/Action.ts";
 import type { FormDetail } from "../../../api/types/FormDetail.ts";
 import type { FormInput } from "../../../api/types/FormInput.ts";
 import type { FormPlaceType } from "../../../api/types/FormPlaceType.ts";
 import type { Labels } from "../../../api/types/Labels.ts";
+import type { ModuleAction } from "../../../api/types/ModuleAction.ts";
 import type { OwnModule } from "../../../api/types/OwnModule.ts";
 import type { Service } from "../../../api/types/Service.ts";
 import { ApiError } from "../../../api/error.ts";
 import { languagesOf } from "../../../core/languages.ts";
+import { useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
 import { UnknownPage } from "../../../core/TenantShell.tsx";
 import { Uses } from "../../../core/Uses.tsx";
@@ -22,11 +25,12 @@ import {
   LinkButton,
   LoadFailure,
   Loading,
+  SaveButton,
   usePageTitle,
   useUnsavedChanges,
 } from "../../../ui/controls.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
-import { ItsServices } from "../../services/ItsServices.tsx";
+import { useTyping } from "../../../ui/typing.ts";
 import { fullName, useServices } from "../../services/queries.ts";
 import { objectKeyFor } from "../../schemas/keys.ts";
 import {
@@ -40,18 +44,18 @@ import {
   renamed,
   translations,
 } from "../../schemas/objects/Grid.tsx";
-import { ItsObjects, Layout, Side } from "../../schemas/objects/Layout.tsx";
+import { Layout } from "../../schemas/objects/Layout.tsx";
+import { ModuleSide } from "../../schemas/objects/ModuleSide.tsx";
 import { READ_ONLY } from "../../schemas/objects/ListGrid.tsx";
 import { useModuleLock } from "../../schemas/objects/ModuleGrid.tsx";
 import { keyOf, namesToSend } from "../../schemas/objects/naming.ts";
 import { reachOf } from "../../schemas/objects/needs.ts";
 import { pathToModule } from "../../schemas/objects/place.ts";
-import type { Arrival } from "../../schemas/objects/scope.ts";
+import { type Arrival, useDeleting } from "../../schemas/objects/scope.ts";
 import { sorted } from "../arrange/editor.ts";
 import { Others } from "../arrange/grids.tsx";
 import { type Building, useBuilding, useWidgetChange } from "../arrange/queries.ts";
 import { blockOf } from "../blocks.ts";
-import { ItsWidgets } from "../build/ItsWidgets.tsx";
 import { MODULE } from "../roundTrip.ts";
 import { formPath } from "./address.ts";
 import {
@@ -69,8 +73,7 @@ import {
 } from "./draft.ts";
 import { FormFiles } from "./FormFiles.tsx";
 import { FormTry } from "./FormTry.tsx";
-import { ItsForms } from "./ItsForms.tsx";
-import { formAddress, useForm, useFormPreview } from "./queries.ts";
+import { formAddress, useAddForm, useForm, useFormPreview } from "./queries.ts";
 import "../settings.css";
 import "../arrange/arrange.css";
 import "../build/build.css";
@@ -79,9 +82,15 @@ import "./forms.css";
 export function NewForm() {
   const [params] = useSearchParams();
   const { data, error, refetch } = useBuilding();
-  if (!data) return error ? <LoadFailure error={error} retry={() => void refetch()} /> : <Loading />;
+  const adding = useAddForm();
+  const failed = error ?? adding.error;
+  if (!data || !adding.data) {
+    const again = () => void Promise.all([refetch(), adding.refetch()]);
+    return failed ? <LoadFailure error={failed} retry={again} /> : <Loading />;
+  }
   const module = data.modules.find(({ key }) => key === params.get(MODULE));
-  return module ? <Editing key={module.key} data={data} module={module} form={null} /> : <UnknownPage />;
+  if (!module) return <UnknownPage />;
+  return <Editing key={module.key} data={data} module={module} form={null} saving={adding.data} />;
 }
 
 export function EditForm() {
@@ -107,6 +116,7 @@ export function EditForm() {
       data={data}
       module={module}
       form={form.data}
+      saving={form.data.actions[0]}
       again={async () => {
         await form.refetch();
         setRound(round + 1);
@@ -133,8 +143,7 @@ const samples = (languages: string[]): DraftPlace[] => {
 
 type Question =
   | { type: "places"; widgets: Extract<NonNullable<ApiError["reason"]>, { reason: "places_used" }>["widgets"] }
-  | { type: "conflict"; by: string | null }
-  | { type: "delete" };
+  | { type: "conflict"; by: string | null };
 
 const PLACES = "places";
 const RIGHT = "rights.";
@@ -144,18 +153,22 @@ function Editing({
   data,
   module,
   form,
+  saving,
   again,
 }: {
   data: Building;
   module: OwnModule;
   /** `null` for a new one. */
   form: FormDetail | null;
+  /** What makes it, or what changes it. */
+  saving: Action<ModuleAction>;
   again?: () => Promise<void>;
 }) {
   const { tenant, path } = useTenant();
   const { state, pathname } = useLocation();
   const languages = languagesOf(tenant);
   const [own] = languages;
+  const origin = useOrigin();
   const lock = useModuleLock();
   const readOnly = lock !== null;
   const [first, setFirst] = useState<FormSettings>(() =>
@@ -166,8 +179,11 @@ function Editing({
   const [settings, setSettings] = useState(first);
   const [version, setVersion] = useState(form?.version ?? "");
   const [question, setQuestion] = useState<Question | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
-  const unsaved = useUnsavedChanges(JSON.stringify(settings) !== JSON.stringify(first));
+  const toSave = useRef<HTMLFormElement>(null);
+  const changed = JSON.stringify(settings) !== JSON.stringify(first);
+  const unsaved = useUnsavedChanges(changed, toSave);
   const key = form?.key ?? keyOf(settings.labels, [], objectKeyFor);
   const name = named(settings.labels) || t.forms.create;
   usePageTitle(name);
@@ -189,8 +205,10 @@ function Editing({
       places: settings.places.map((place) => (place.id === id ? { ...place, ...more } : place)),
     });
 
+  const { sends, keeps } = useTyping(settings, setSettings, setFirst);
   const save = useWidgetChange<boolean, FormDetail>(
-    (api, confirmed) => {
+    (_, confirmed, perform) => {
+      sends(settings);
       const { labels, rights, services } = settings;
       const input: FormInput = {
         module: module.key,
@@ -209,8 +227,8 @@ function Editing({
         ...(confirmed && { confirmed }),
       };
       return form
-        ? api("PUT", `${formAddress(form.id)}?${new URLSearchParams({ version })}`, input)
-        : api("POST", "/widgets/forms", input);
+        ? perform(saving, "PUT", `${formAddress(form.id)}?${new URLSearchParams({ version })}`, input)
+        : perform(saving, "POST", "/widgets/forms", input);
     },
     {
       onSaved: () => {
@@ -221,12 +239,9 @@ function Editing({
           const arrival: Arrival = { notice: t.forms.created };
           return unsaved.leave(path(formPath(saved.id)), { replace: true, state: arrival });
         }
-        const next = settingsOf(saved);
-        setFirst(next);
-        setSettings(next);
         setVersion(saved.version);
         setQuestion(null);
-        setDone(t.forms.saved);
+        setDone(keeps(settingsOf(saved)) ? t.forms.saved : null);
       },
     },
   );
@@ -243,10 +258,14 @@ function Editing({
         );
       },
     });
-  const remove = useWidgetChange<void>((api) => api("DELETE", formAddress(form!.id)), {
-    onSaved: unsaved.release,
-    onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
-  });
+  const deleting = form?.actions[1];
+  const remove = useWidgetChange<void>(
+    (_, _input, perform) => perform(deleting!, "DELETE", formAddress(form!.id)),
+    {
+      onSaved: unsaved.release,
+      onDone: () => unsaved.leave(path(pathToModule(module.key)), { replace: true }),
+    },
+  );
 
   // The records it is tried with: those of its module first.
   const [asked, setAsked] = useState<string | null>(null);
@@ -395,21 +414,12 @@ function Editing({
     <>
       <Layout
         side={
-          <Side structure={data.structure} modules={data.modules} module={module.key}>
-            <ItsObjects
-              structure={data.structure}
-              modules={data.modules}
-              module={module.key}
-              current={null}
-            />
-            <ItsWidgets structure={data.structure} module={module.key} />
-            <ItsForms module={module.key} />
-            <ItsServices module={module.key} />
-          </Side>
+          <ModuleSide structure={data.structure} modules={data.modules} module={module.key} />
         }
         path={pathname}
         grid={() => (
           <Grid
+            form={toSave}
             subject={`${form?.id ?? "new"}${readOnly ? " locked" : ""}`}
             kind={t.forms.kind(named(module.labels))}
             title={form ? name : t.forms.create}
@@ -441,15 +451,19 @@ function Editing({
               ) : (
                 <>
                   <Others texts={others} />
-                  <Button type="submit" primary busy={save.isPending} idle={wrong !== null}>
-                    {form ? t.common.save : t.forms.submit}
-                  </Button>
                   {form ? (
-                    <Button onClick={() => setQuestion({ type: "delete" })}>
+                    <SaveButton changed={changed} busy={save.isPending} idle={wrong !== null} />
+                  ) : (
+                    <Button type="submit" primary busy={save.isPending} idle={wrong !== null}>
+                      {t.forms.submit}
+                    </Button>
+                  )}
+                  {form ? (
+                    <Button danger onClick={() => setAsksDelete(true)}>
                       {t.common.delete}
                     </Button>
                   ) : (
-                    <LinkButton to={path(pathToModule(module.key))}>{t.common.cancel}</LinkButton>
+                    <LinkButton to={path(origin ?? pathToModule(module.key))}>{t.common.cancel}</LinkButton>
                   )}
                 </>
               )
@@ -509,15 +523,15 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question?.type === "delete" && (
+      {asksDelete && (
         <Deletion
           name={name}
-          what={t.forms.delete}
+          what={named(deleting!.names)}
           error={remove.error}
           busy={remove.isPending}
           onConfirm={() => remove.mutate()}
           onClose={() => {
-            setQuestion(null);
+            setAsksDelete(false);
             remove.reset();
           }}
         >

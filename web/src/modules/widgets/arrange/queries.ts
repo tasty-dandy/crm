@@ -1,6 +1,8 @@
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ActionForm } from "../../../api/types/ActionForm.ts";
 import type { ArrangedScreen } from "../../../api/types/ArrangedScreen.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
+import type { OwnPageKind } from "../../../api/types/OwnPageKind.ts";
 import type { GuardRecord } from "../../../api/types/GuardRecord.ts";
 import type { ScreenLayout } from "../../../api/types/ScreenLayout.ts";
 import type { WidgetComponent } from "../../../api/types/WidgetComponent.ts";
@@ -14,10 +16,12 @@ import { useTenant } from "../../../core/tenant.ts";
 import { useSettled } from "../../../ui/useSettled.ts";
 import { useGuards } from "../../guards/queries.ts";
 import { useStructure } from "../../schemas/objects/queries.ts";
-import { useOwnModules } from "../../schemas/queries.ts";
+import { fieldsOf } from "../../records/kind.ts";
+import { useOwnModules, useSchemas } from "../../schemas/queries.ts";
 import { WIDGETS } from "../../records/queries.ts";
 import type { Shown } from "../queries.ts";
 import type { Names } from "../telling.ts";
+import { type Settings, shapeOf } from "../definition.ts";
 import { type Node, nodesOf } from "../tree/paths.ts";
 import { placedIn } from "./sections.ts";
 
@@ -29,10 +33,16 @@ function useRead<T>(name: string, address: string) {
   });
 }
 
-const useScreens = () => useRead<ArrangedScreen[]>("screens", "/widgets/screens");
+export const useScreens = () => useRead<ArrangedScreen[]>("screens", "/widgets/screens");
 export const useWidgets = () => useRead<WidgetDetail[]>("widgets", "/widgets");
 const useWidgetObjects = () => useRead<WidgetObject[]>("objects", "/widgets/objects");
 const useComponents = () => useRead<WidgetComponent[]>("components", "/widgets/components");
+
+/** The properties of a table, by its full name. None until they are read. */
+export function useFieldsOf() {
+  const schemas = useSchemas().data ?? [];
+  return (target: string) => fieldsOf(target, schemas);
+}
 
 /** The names that the journal needs, as far as they are known. */
 export const useNames = (): Names => ({
@@ -41,6 +51,7 @@ export const useNames = (): Names => ({
   objects: useWidgetObjects().data ?? [],
   components: useComponents().data ?? [],
   guards: useGuards().data ?? [],
+  fields: useFieldsOf(),
 });
 
 /** What the settings of a widget are chosen from. */
@@ -99,6 +110,21 @@ export function useArrangement(screen: string) {
     error: building.error ?? layout.error,
     refetch: () => Promise.all([building.refetch(), layout.refetch()]),
   };
+}
+
+/** What was just read again, before the page shows it. `page`: its id, when it is one of the tenant. */
+export function useSavedArrangement(screen: string, page: string | undefined) {
+  const { tenant } = useTenant();
+  const queryClient = useQueryClient();
+  const read = <T,>(name: string) =>
+    queryClient.getQueryData<T>([tenant.id, WIDGETS, "arrange", name]);
+  return () => ({
+    layout: read<ScreenLayout>(`layout ${screen}`),
+    widgets: read<WidgetDetail[]>("widgets") ?? [],
+    page: queryClient
+      .getQueryData<OwnPage[]>([tenant.id, "pages"])
+      ?.find(({ id }) => id === page),
+  });
 }
 
 export type Arrangement = NonNullable<ReturnType<typeof useArrangement>["data"]>;
@@ -202,15 +228,62 @@ export function useOwnPages() {
   });
 }
 
+function usePagesForm(path: string) {
+  const { tenant, api } = useTenant();
+  const { culture, cultures, settings_locked } = tenant;
+  return useQuery({
+    queryKey: [tenant.id, "pages", "form", path, culture, cultures, settings_locked],
+    queryFn: () => api<ActionForm>("GET", path),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** What is asked to make a page, as the server tells it. */
+export const useNewPageForm = (module: string, kind: OwnPageKind) =>
+  usePagesForm(`/widgets/new-page/${module}/form?${new URLSearchParams({ kind })}`);
+
+/** The same for one that exists. Its place in the menu depends on what is chosen so far. */
+export function usePageForm(
+  { module, key }: Pick<OwnPage, "module" | "key">,
+  { in_menu, under }: Pick<OwnPage, "in_menu" | "under">,
+) {
+  const query = new URLSearchParams({ in_menu: String(in_menu), ...(under && { under }) });
+  return usePagesForm(`/widgets/pages/${module}/${key}/form?${query}`);
+}
+
+/**
+ * What a widget is set with, as the server tells it for what it is so far. `id`: none for one that
+ * is not saved.
+ */
+export function useWidgetForm(id: string | null, settings: Settings | null) {
+  const { tenant, api } = useTenant();
+  const { culture, cultures, settings_locked } = tenant;
+  const kind = settings && `${settings.component} ${settings.object}`;
+  const draft = settings && JSON.stringify(shapeOf(settings));
+  const query = new URLSearchParams({ ...(id && { id }), draft: draft ?? "" }).toString();
+  return useQuery({
+    queryKey: [tenant.id, WIDGETS, "form", kind, query, culture, cultures, settings_locked],
+    queryFn: () => api<ActionForm>("GET", `/widgets/form?${query}`),
+    enabled: settings !== null,
+    // The settings of another form would mean nothing.
+    placeholderData: (before, { queryKey } = {} as never) =>
+      queryKey?.[3] === kind ? before : undefined,
+  });
+}
+
 /** Changes a screen or a widget, after which all of them are read again. */
 export function useWidgetChange<Input, Output = unknown>(
-  change: (api: ReturnType<typeof useTenant>["api"], input: Input) => Promise<Output>,
+  change: (
+    api: ReturnType<typeof useTenant>["api"],
+    input: Input,
+    perform: ReturnType<typeof useTenant>["perform"],
+  ) => Promise<Output>,
   { onSaved, onDone }: { onSaved?: () => void; onDone?: (output: Output) => void },
 ) {
-  const { tenant, api } = useTenant();
+  const { tenant, api, perform } = useTenant();
   const queryClient = useQueryClient();
   return useAction<Output, Input>({
-    mutationFn: (input) => change(api, input),
+    mutationFn: (input) => change(api, input, perform),
     onSuccess: () => {
       onSaved?.();
       // Nobody should see the former page, even for a moment.

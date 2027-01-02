@@ -1,11 +1,13 @@
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
 use crm_kernel::text::{optional, required};
+use crm_schemas::Specialization;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::anonymising::Done;
 use crate::reach::{ExtendedReach, ReachInput};
 
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
@@ -21,6 +23,9 @@ pub struct Contact {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+    /// Nobody can tell who it was: their name is gone, and nothing changes any more.
+    #[serde(default)]
+    pub anonymised_at: Option<DateTime<Utc>>,
 }
 
 /// A contact with the values of its custom properties.
@@ -50,12 +55,16 @@ pub struct NewContact {
 #[derive(Debug, Serialize, TS)]
 #[ts(export)]
 pub struct ContactAccount {
+    /// Of the link itself.
+    pub link_id: Uuid,
     pub account_id: Uuid,
     pub name: String,
     /// What the person does there.
     pub job_title: Option<String>,
     /// Values of the custom properties of the link.
     pub extended: Map<String, Value>,
+    /// What only some links have.
+    pub specializations: Vec<Specialization>,
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -68,10 +77,12 @@ pub struct Detail {
     pub phones: Vec<ExtendedReach>,
     /// Empty for people who may not see accounts.
     pub accounts: Vec<ContactAccount>,
+    pub anonymised: Option<Done>,
+    pub specializations: Vec<Specialization>,
 }
 
 /// Editable fields, as sent by the client.
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct ContactInput {
@@ -81,6 +92,10 @@ pub struct ContactInput {
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations, by key then by property. Those that are not there stay
+    /// as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 impl ContactInput {
@@ -97,6 +112,7 @@ impl ContactInput {
             last_name: required("last_name", self.last_name)?,
             assigned_user_id: self.assigned_user_id,
             extended: self.extended,
+            specializations: self.specializations,
         })
     }
 }
@@ -110,6 +126,10 @@ pub struct LinkInput {
     /// Values of the custom properties, by property key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations of its rows, by key then by property. Those that are not
+    /// there stay as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 /// What can be changed in the link with an account.
@@ -120,4 +140,8 @@ pub struct LinkUpdate {
     pub job_title: Option<String>,
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations of its rows, by key then by property. Those that are not
+    /// there stay as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }

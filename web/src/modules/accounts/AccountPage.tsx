@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import type { AccountDetail } from "../../api/types/AccountDetail.ts";
 import type { AccountInput } from "../../api/types/AccountInput.ts";
+import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { Status } from "../../api/types/Status.ts";
 import { useCountryName } from "../../core/countries.ts";
 import { useSupplied } from "../../core/module.ts";
@@ -9,26 +10,30 @@ import { Button, usePageTitle } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ChooseAnother } from "../records/ChooseAnother.tsx";
-import { labelOf } from "../records/kind.ts";
+import { propertiesOf } from "../records/kind.ts";
+import { MergedChip } from "../records/merging/Merged.tsx";
 import { useSave } from "../records/queries.ts";
 import {
   Fact,
   RecordActions,
+  RecordMenu,
   RecordNotices,
   RecordPage,
-  type RecordProps,
+  type PageProps,
   useRecordState,
 } from "../records/RecordPage.tsx";
+import { RecordImage } from "../schemas/files/Files.tsx";
 import { ToChange, ToChoose } from "../schemas/Withdrawn.tsx";
 import { CustomizeButton } from "../widgets/CustomizeButton.tsx";
 import { Screen } from "../widgets/Screen.tsx";
 import { IndustryInput } from "./IndustryInput.tsx";
 import { useIndustryNames, useWithdrawnIndustry } from "./industries.ts";
 import { ParentLink } from "./ParentLink.tsx";
-import { ACCOUNTS } from "./kind.ts";
+import { ACCOUNTS, cityOf } from "./kind.ts";
 import { inputOf } from "./queries.ts";
 import { ownWidgets } from "./supplied.tsx";
 import { t } from "../../i18n/index.ts";
+import { named } from "../../i18n/names.ts";
 import { problemOf } from "../../i18n/messages.ts";
 
 export function AccountPage() {
@@ -39,7 +44,7 @@ export function AccountPage() {
   );
 }
 
-function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
+function Account({ record: account, at, schemas, head }: PageProps<AccountDetail>) {
   usePageTitle(account.name);
   const industry = useIndustryNames().full;
   const withdrawn = useWithdrawnIndustry();
@@ -53,13 +58,14 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
   const archiving = useRecordState(ACCOUNTS, account, at);
   const state = {
     ...archiving,
-    archive: (archived: boolean) => {
+    turn: () => {
       save.reset();
       setStatusBefore(null);
-      archiving.archive(archived);
+      archiving.turn();
     },
   };
   const { frozen, locked } = state;
+  const makeCustomer = state.actions.of("make_customer");
   const { labels } = ACCOUNTS;
   const supplied = useSupplied({
     object: ACCOUNTS.one,
@@ -69,21 +75,78 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
     at,
   });
 
-  function changeStatus(status: Status, undo = false) {
+  /** `as`: what does it. Going back is a change like another. */
+  function changeStatus(status: Status, as?: ScreenAction) {
     state.archiving.reset();
     save.mutate(
-      { version: account.version, input: inputOf(account, { status }) },
-      { onSuccess: () => setStatusBefore(undo ? null : account.status) },
+      { version: account.version, input: inputOf(account, { status }), ...(as && { as }) },
+      { onSuccess: () => setStatusBefore(as ? account.status : null) },
     );
   }
 
-  const city = (account.addresses.find(({ kind }) => kind === "billing") ?? account.addresses[0])
-    ?.city;
   const website = account.website && /^https?:\/\//i.test(account.website) && (
     <a href={account.website} target="_blank" rel="noreferrer">
       {account.website}
     </a>
   );
+
+  // The status has its own look, below.
+  const facts: Partial<Record<string, (label: string) => ReactNode>> = {
+    industry: (label) => (
+      <Fact
+        icon="building"
+        color="blue"
+        label={label}
+        value={
+          account.industry && (
+            <>
+              {industry(account.industry)}
+              {toChange && <ToChange />}
+              <ToChoose
+                names={toChange ? [industry(account.industry)] : []}
+                label={label}
+                onChoose={frozen || locked ? undefined : () => setChoosing(true)}
+              />
+            </>
+          )
+        }
+      />
+    ),
+    city: (label) => (
+      <Fact icon="pin" color="pink" label={label} value={cityOf(account.addresses)} />
+    ),
+    website: (label) =>
+      account.website && (
+        <Fact icon="globe" color="teal" label={label} value={website || account.website} />
+      ),
+    country: (label) =>
+      account.country && (
+        <Fact icon="pin" color="teal" label={label} value={country(account.country)} />
+      ),
+    registration_number: (label) =>
+      account.registration_number && (
+        <Fact
+          icon="box"
+          color="purple"
+          // Each country has its own name for it.
+          label={ACCOUNTS.labelIn?.("registration_number", { country: account.country }) ?? label}
+          value={account.registration_number}
+        />
+      ),
+    vat_number: (label) =>
+      account.vat_number && (
+        <Fact icon="box" color="purple" label={label} value={account.vat_number} />
+      ),
+    parent_id: (label) =>
+      account.parent_id && (
+        <Fact
+          icon="building"
+          color="orange"
+          label={label}
+          value={<ParentLink id={account.parent_id} />}
+        />
+      ),
+  };
 
   return (
     <>
@@ -99,68 +162,28 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
       <section className="card stack">
         <div className="row apart">
           <div className="page-title">
-            <LetterTile
-              name={account.name}
-              color={colorOf(account.industry ?? account.name)}
-              size="large"
-            />
+            <RecordImage fields={propertiesOf(ACCOUNTS, schemas)} values={account.extended} schemas={schemas} size="large">
+              <LetterTile
+                name={account.name}
+                color={colorOf(account.industry ?? account.name)}
+                size="large"
+              />
+            </RecordImage>
             <h1>{account.name}</h1>
+            <MergedChip merged={state.merged} />
           </div>
           <div className="row">
             {at === null && <CustomizeButton screen={ACCOUNTS.one} record={account.id} />}
             <RecordActions kind={ACCOUNTS} id={account.id} state={state} />
+            {at === null && <RecordMenu kind={ACCOUNTS} id={account.id} name={account.name} state={state} />}
           </div>
         </div>
         <dl className="facts">
-          <Fact
-            icon="building"
-            color="blue"
-            label={labels.industry}
-            value={
-              account.industry && (
-                <>
-                  {industry(account.industry)}
-                  {toChange && <ToChange />}
-                  <ToChoose
-                    names={toChange ? [industry(account.industry)] : []}
-                    label={labels.industry}
-                    onChoose={frozen || locked ? undefined : () => setChoosing(true)}
-                  />
-                </>
-              )
-            }
-          />
-          <Fact icon="pin" color="pink" label={t.accounts.city} value={city} />
-          {account.website && (
-            <Fact icon="globe" color="teal" label={labels.website} value={website || account.website} />
-          )}
-          {account.country && (
-            <Fact icon="pin" color="teal" label={labels.country} value={country(account.country)} />
-          )}
-          {account.registration_number && (
-            <Fact
-              icon="box"
-              color="purple"
-              label={labelOf(ACCOUNTS, "registration_number", { country: account.country })}
-              value={account.registration_number}
-            />
-          )}
-          {account.vat_number && (
-            <Fact
-              icon="box"
-              color="purple"
-              label={labels.vat_number}
-              value={account.vat_number}
-            />
-          )}
-          {account.parent_id && (
-            <Fact
-              icon="building"
-              color="orange"
-              label={labels.parent_id}
-              value={<ParentLink id={account.parent_id} />}
-            />
-          )}
+          {head.map(({ key, labels }) => (
+            <Fragment key={key}>
+              {facts[key]?.(named(labels))}
+            </Fragment>
+          ))}
         </dl>
         <div className="row">
           {account.status === "inactive" ? (
@@ -170,16 +193,16 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
           ) : (
             <Path status={account.status} />
           )}
-          {!frozen && account.status !== "customer" && (
+          {!frozen && makeCustomer && (
             <Button
               writes
               primary
-              locked={locked}
+              locked={makeCustomer.off !== null}
               busy={save.isPending}
-              onClick={() => changeStatus("customer")}
+              onClick={() => changeStatus("customer", makeCustomer)}
             >
               <Icon name="check" />
-              {account.status === "inactive" ? t.accounts.makeCustomerAgain : t.accounts.makeCustomer}
+              {named(makeCustomer.names)}
             </Button>
           )}
         </div>
@@ -196,7 +219,7 @@ function Account({ record: account, at, schemas }: RecordProps<AccountDetail>) {
                   t.accounts.customerAgain(account.name)
                 )}
               </span>
-              <Button writes busy={save.isPending} onClick={() => changeStatus(statusBefore, true)}>
+              <Button writes busy={save.isPending} onClick={() => changeStatus(statusBefore)}>
                 {t.common.cancel}
               </Button>
             </output>

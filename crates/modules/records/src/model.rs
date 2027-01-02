@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, Utc};
 use crm_kernel::Result;
 use crm_kernel::text::required;
-use crm_schemas::{Original, same_values};
+use crm_schemas::{Original, Specialization, same_values};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -22,6 +22,8 @@ pub struct Record {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub archived_at: Option<DateTime<Utc>>,
+    /// When its personal data was emptied, for good.
+    pub anonymised_at: Option<DateTime<Utc>>,
 }
 
 /// A record with the values of the properties of its object.
@@ -33,6 +35,15 @@ pub struct Extended {
     pub extended: Map<String, Value>,
     /// What the module says of it, when it came with it.
     pub delivered: Option<Delivered>,
+}
+
+/// The same with all that it has, for its page.
+#[derive(Debug, Serialize, TS)]
+#[ts(export, rename = "OwnRecordDetail")]
+pub struct Detail {
+    #[serde(flatten)]
+    pub record: Extended,
+    pub specializations: Vec<Specialization>,
 }
 
 /// A record as the module of its object has it.
@@ -49,14 +60,16 @@ pub struct Delivered {
 
 impl Delivered {
     pub fn of(original: Original, record: &Record, extended: &Map<String, Value>) -> Self {
+        let extended = original.open(extended.clone());
         let Original {
             name,
             extended: delivered,
             changed_tables,
+            ..
         } = original;
         Self {
             changed: name != record.name
-                || !same_values(&delivered, extended)
+                || !same_values(&delivered, &extended)
                 || !changed_tables.is_empty(),
             name,
             extended: delivered,
@@ -66,7 +79,7 @@ impl Delivered {
 }
 
 /// Editable fields, as sent by the client.
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, rename = "OwnRecordInput")]
 pub struct Input {
@@ -75,6 +88,10 @@ pub struct Input {
     /// Values of the properties, by key.
     #[serde(default)]
     pub extended: Map<String, Value>,
+    /// Values of the specializations, by key then by property. Those that are not there stay
+    /// as they are.
+    #[serde(default)]
+    pub specializations: Map<String, Value>,
 }
 
 impl Input {

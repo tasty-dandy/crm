@@ -6,11 +6,9 @@ import { Fragment, type ReactNode, useState } from "react";
 import { t } from "../../i18n/index.ts";
 import { problemOf } from "../../i18n/messages.ts";
 import { named } from "../../i18n/names.ts";
-import { sortedByName } from "../../core/countryList.ts";
 import type { GuardOutcome } from "../../api/types/GuardOutcome.ts";
 import { Button, Checkbox, Dialog } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
-import { keyOptions } from "../schemas/valueTree.ts";
 import {
   type About,
   alike,
@@ -28,6 +26,8 @@ import {
   newField,
   newGroup,
   newRelated,
+  type Option,
+  optionsOf,
   type RelatedDraft,
   relationOf,
   targetOf,
@@ -43,11 +43,6 @@ interface Context {
   error: unknown;
   /** Type of record, such as « compte ». */
   one: string;
-}
-
-interface Option {
-  value: string;
-  label: string;
 }
 
 /** A list without any visible label: the sentence that it is in tells what it is. */
@@ -392,31 +387,6 @@ function Field({
   );
 }
 
-/** The values that can be chosen. One put away stays where it is. */
-function optionsOf(known: Known, information: GuardInformation, current?: string): Option[] | null {
-  switch (information.kind) {
-    case "boolean":
-      return [
-        { value: "true", label: t.common.yes },
-        { value: "false", label: t.common.no },
-      ];
-    case "choice":
-      return information.choices.map(({ key, labels }) => ({ value: key, label: named(labels) }));
-    case "country":
-      return sortedByName(known.countries).map(({ iso2, names }) => ({
-        value: iso2,
-        label: named(names),
-      }));
-    case "list":
-    case "tree": {
-      const list = known.lists.find(({ key }) => key === information.list);
-      return keyOptions(list?.values ?? [], current);
-    }
-    default:
-      return null;
-  }
-}
-
 function Value({
   known,
   information,
@@ -506,7 +476,7 @@ function Value({
       aria-label={label}
       type={information.kind === "date" ? "date" : "text"}
       {...(information.kind === "date" && { max: "9999-12-31" })}
-      inputMode={information.kind === "number" ? "decimal" : undefined}
+      inputMode={["number", "duration"].includes(information.kind) ? "decimal" : undefined}
       autoComplete="off"
       readOnly={readOnly}
       value={values[index] ?? ""}
@@ -517,12 +487,23 @@ function Value({
       }}
     />
   );
-  if (is !== "between") return input(0, texts.value);
+  const unit = information.kind === "duration" && (
+    <span>{t.workflows.expiration.units.day}</span>
+  );
+  if (is !== "between") {
+    return (
+      <>
+        {input(0, texts.value)}
+        {unit}
+      </>
+    );
+  }
   return (
     <>
       {input(0, texts.from)}
       <span>{texts.and}</span>
       {input(1, texts.to)}
+      {unit}
     </>
   );
 }

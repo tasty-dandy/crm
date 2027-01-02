@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use crm_kernel::records::RecordType;
 use crm_kernel::{Error, Result, TenantTx, history};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
@@ -11,7 +12,121 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
-use crate::{Definition, Field, Reason, Table, links, store};
+use crate::{Definition, Field, Reason, Table, calculated, duplicates, held, links, one, store};
+
+async fn hold(tx: &mut TenantTx, table: &'static str) -> Result<()> {
+    sqlx::query(AssertSqlSafe(format!(
+        "LOCK TABLE {table} IN ACCESS SHARE MODE"
+    )))
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Whether a record has nothing there. What fills in only the empty fields of a record, from a
+/// form or from an automation, tells them by this.
+pub fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Array(all) => all.is_empty(),
+        Value::String(text) => text.trim().is_empty(),
+        _ => false,
+    }
+}
+
+/// The same as [`Table::definition`], for whoever only knows the type of the records.
+pub async fn definition_of(tx: &mut TenantTx, record: &RecordType) -> Result<Option<Definition>> {
+    let Some(properties) = &record.object.properties else {
+        return Ok(None);
+    };
+    hold(tx, record.object.table).await?;
+    store::for_target(tx, properties.target).await
+}
+
+/// Values of the active properties of a record, by property key, for whoever only knows
+/// its type. None for one that is not there.
+pub async fn values_of(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<Map<String, Value>> {
+    let definition = definition_of(tx, record).await?;
+    let mut all = read_rows(tx, record.object.table, &[id], definition.as_ref()).await?;
+    Ok(all.remove(&id).unwrap_or_default())
+}
+
+/// The same, with what the masked ones have in full, by key. For what the CRM does by itself:
+/// whoever gives one of them out says so first, with [`crate::note_shown`].
+pub async fn values_with_masked(
+    tx: &mut TenantTx,
+    record: &RecordType,
+    id: Uuid,
+) -> Result<(Map<String, Value>, HashMap<String, (Field, Value)>)> {
+    let definition = definition_of(tx, record).await?;
+    let mut all = whole_rows(tx, record.object.table, &[id], definition.as_ref()).await?;
+    let whole = all.remove(&id).unwrap_or_default();
+    let fields = definition.iter().flat_map(Definition::active_fields);
+    let masked = fields.filter(|field| field.masked).filter_map(|field| {
+        let value = whole.get(&field.key)?.clone();
+        Some((field.key.clone(), (field.clone(), value)))
+    });
+    let masked = masked.collect();
+    Ok((told(definition.as_ref(), whole), masked))
+}
+
+/// What is told of values that someone has just typed: see [`crm_kernel::masks`].
+pub fn told(definition: Option<&Definition>, mut values: Map<String, Value>) -> Map<String, Value> {
+    if let Some(definition) = definition {
+        definition.hide(&mut values);
+    }
+    values
+}
+
+/// Masked values are only told in part.
+async fn read_rows(
+    tx: &mut TenantTx,
+    table: &str,
+    ids: &[Uuid],
+    definition: Option<&Definition>,
+) -> Result<HashMap<Uuid, Map<String, Value>>> {
+    let mut rows = whole_rows(tx, table, ids, definition).await?;
+    if let Some(definition) = definition {
+        rows.values_mut().for_each(|values| definition.hide(values));
+    }
+    Ok(rows)
+}
+
+/// The same with the whole values, for who writes down that they were given.
+pub(crate) async fn whole_rows(
+    tx: &mut TenantTx,
+    table: &str,
+    ids: &[Uuid],
+    definition: Option<&Definition>,
+) -> Result<HashMap<Uuid, Map<String, Value>>> {
+    let columns: Vec<String> = named(definition)
+        .map(|(field, name)| match Storage::of(field) {
+            Storage::Column => format!("t.\"{name}\" AS \"{}\"", field.key),
+            _ => format!("i.data -> '{name}' AS \"{}\"", field.key),
+        })
+        .collect();
+    if columns.is_empty() || ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(Uuid, Json<Map<String, Value>>)> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT t.id, (SELECT to_jsonb(r) FROM (SELECT {}) r)
+         FROM {name} t, LATERAL (SELECT {name}_inner(t.id) AS data) i WHERE t.id = ANY ($1)",
+        columns.join(", "),
+        name = table
+    )))
+    .bind(ids)
+    .fetch_all(tx.conn())
+    .await?;
+    let filled = |(id, Json(mut values)): (Uuid, Json<Map<String, Value>>)| {
+        values.retain(|_, value| !value.is_null());
+        (id, values)
+    };
+    Ok(rows.into_iter().map(filled).collect())
+}
 
 // The name of a `Table` only comes from literals in the code. Keys and columns
 // of the fields are made of [a-z0-9_]: see `FieldInput::validated`.
@@ -25,13 +140,7 @@ impl Table {
 
     /// None of its columns goes away until the end of the transaction.
     pub(crate) async fn hold(&self, tx: &mut TenantTx) -> Result<()> {
-        sqlx::query(AssertSqlSafe(format!(
-            "LOCK TABLE {} IN ACCESS SHARE MODE",
-            self.name
-        )))
-        .execute(tx.conn())
-        .await?;
-        Ok(())
+        hold(tx, self.name).await
     }
 
     /// Values of the active properties of a record, by property key.
@@ -56,29 +165,67 @@ impl Table {
         ids: &[Uuid],
         definition: Option<&Definition>,
     ) -> Result<HashMap<Uuid, Map<String, Value>>> {
-        let columns: Vec<String> = named(definition)
-            .map(|(field, name)| match Storage::of(field) {
-                Storage::Column => format!("t.\"{name}\" AS \"{}\"", field.key),
-                _ => format!("i.data -> '{name}' AS \"{}\"", field.key),
-            })
-            .collect();
-        if columns.is_empty() || ids.is_empty() {
-            return Ok(HashMap::new());
+        read_rows(tx, self.name, ids, definition).await
+    }
+
+    /// The first ids, as many as `most`, of the rows that have all these values, archived or
+    /// not: of this record, for a linked table. Each value is under the key of an active
+    /// property with a single value, or of a text or a link that the table has of its own,
+    /// as [`Definition::key_value`] gives it. If only records that were merged have them, those
+    /// that stand for these.
+    pub async fn with_values(
+        &self,
+        tx: &mut TenantTx,
+        definition: Option<&Definition>,
+        owner: Option<Uuid>,
+        values: &[(String, String)],
+        most: i64,
+    ) -> Result<Vec<Uuid>> {
+        let mut conditions = Vec::new();
+        for (rank, (key, _)) in values.iter().enumerate() {
+            let own = self.columns.iter().find(|column| column.key == key);
+            let (column, kind) = match own {
+                Some(column) if column.key.ends_with("_id") => (column.key, "uuid"),
+                Some(column) => (column.key, "text"),
+                None => {
+                    let mut named = named(definition);
+                    let found = named.find(|(field, _)| field.key == *key);
+                    let Some((field, column)) = found else {
+                        return Err(Error::invalid(Reason::UnknownProperty).on(key));
+                    };
+                    (column, type_of(field))
+                }
+            };
+            conditions.push(format!("\"{column}\" = ($2::text[])[{}]::{kind}", rank + 1));
         }
-        let rows: Vec<(Uuid, Json<Map<String, Value>>)> = sqlx::query_as(AssertSqlSafe(format!(
-            "SELECT t.id, (SELECT to_jsonb(r) FROM (SELECT {}) r)
-             FROM {name} t, LATERAL (SELECT {name}_inner(t.id) AS data) i WHERE t.id = ANY ($1)",
-            columns.join(", "),
-            name = self.name
-        )))
-        .bind(ids)
-        .fetch_all(tx.conn())
-        .await?;
-        let filled = |(id, Json(mut values)): (Uuid, Json<Map<String, Value>>)| {
-            values.retain(|_, value| !value.is_null());
-            (id, values)
+        if let Some(owner) = &self.owner {
+            conditions.push(format!("\"{}\" = $1", owner.key));
+        }
+        let values: Vec<&str> = values.iter().map(|(_, value)| value.as_str()).collect();
+        let found = format!(
+            "SELECT id FROM {} WHERE ($1::uuid IS NULL OR true) AND {}",
+            self.name,
+            conditions.join(" AND ")
+        );
+        let found = match self.owner {
+            Some(_) => found,
+            None => format!(
+                "WITH found AS (
+                     SELECT f.id, m.record_id IS NOT NULL AS merged
+                     FROM ({found}) f LEFT JOIN kernel.merged m ON m.record_id = f.id
+                 )
+                 SELECT DISTINCT kernel.kept(id) AS id FROM found
+                 WHERE merged = (SELECT bool_and(merged) FROM found)"
+            ),
         };
-        Ok(rows.into_iter().map(filled).collect())
+        Ok(
+            sqlx::query_scalar(AssertSqlSafe(format!("{found} ORDER BY id LIMIT $3")))
+                .bind(owner)
+                .bind(values)
+                .bind(most)
+                .fetch_all(tx.conn())
+                .await?,
+        )
     }
 
     /// The same at a past time, with the properties of that time.
@@ -118,7 +265,7 @@ impl Table {
     /// Writes the values that differ from the current ones, and only those.
     /// Values of archived properties are left untouched, so that restoring a
     /// property brings them back.
-    pub async fn save(
+    pub(crate) async fn put(
         &self,
         tx: &mut TenantTx,
         id: Uuid,
@@ -126,11 +273,20 @@ impl Table {
         extended: &Map<String, Value>,
         current: &Map<String, Value>,
     ) -> Result<()> {
-        let Some(definition) = definition else {
-            return Ok(());
-        };
-        links::check_values(tx, definition, extended, current).await?;
-        self.write(tx, id, definition, extended, current).await
+        if let Some(definition) = definition {
+            links::check_values(tx, definition, extended, current).await?;
+            let record = one::make_way(tx, self, id, definition, extended, current).await?;
+            self.write(tx, id, definition, extended, current).await?;
+            if let Some(record) = record {
+                one::settle(tx, self, definition, record).await?;
+            }
+            held::save(tx, self, id, definition, extended, current).await?;
+            if definition.every_field().any(Field::is_calculated) {
+                calculated::settle(tx, self.target, &[id]).await?;
+            }
+        }
+        // Its own columns are written first, and count too.
+        duplicates::refuse(tx, self.object, Some(self.target), id).await
     }
 
     /// The same for what comes with a module: whoever takes it back may not see
@@ -195,9 +351,10 @@ impl Table {
 }
 
 /// The values of the row of this table with this name, as [`Table::read`] gives
-/// them, in SQL.
+/// them, in SQL. The masked ones are left out: what comes with a module has none. So are those that
+/// are worked out.
 pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str) -> String {
-    let columns: Vec<String> = named(definition)
+    let columns: Vec<String> = open(definition)
         .map(|(field, name)| match Storage::of(field) {
             Storage::Column => format!("{row}.\"{name}\" AS \"{}\"", field.key),
             _ => format!(
@@ -217,8 +374,9 @@ pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str)
 
 /// The statement that gives many records their name and all their values at
 /// once: those of the rows of `from`, by the columns `id`, `name` and
-/// `extended`. It has `is_new` for those that were just made. The rows of a linked table only have values: `from` tells
-/// their record.
+/// `extended`. It has `is_new` for those that were just made. The rows of a linked table
+/// only have values: `from` tells their record. The masked ones stay as they are, and so do
+/// those that are worked out.
 pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &str) -> String {
     let mut inner = Writing::default();
     let mut columns = match &table.owner {
@@ -231,7 +389,7 @@ pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &s
     };
     if let Some(definition) = definition {
         let record = Holder::new(table, definition.schema.id);
-        for (field, name) in named(Some(definition)) {
+        for (field, name) in open(Some(definition)) {
             if Storage::of(field) == Storage::Column {
                 columns.push(format!("\"{name}\" = {}", typed(field, "d.extended")));
             } else {
@@ -260,11 +418,16 @@ fn told_at(row: &Map<String, Value>, keys: &HashMap<String, String>) -> Map<Stri
 }
 
 /// The active properties, with the name of their column or of their table.
-fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
+pub(crate) fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
     definition
         .into_iter()
         .flat_map(Definition::active_fields)
         .filter_map(|field| Some((field, field.column_name.as_deref()?)))
+}
+
+/// Those that are told whole, and that someone typed.
+fn open(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
+    named(definition).filter(|(field, _)| !field.masked && !field.is_given())
 }
 
 /// Takes the value of a property from the JSON object `from`, NULL without one.

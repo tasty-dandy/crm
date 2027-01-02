@@ -1,15 +1,18 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use crm_kernel::{Error, Reason as Common, Result};
-use serde_json::{Map, Value};
+use crm_kernel::culture::Labels;
+use crm_kernel::{Error, Reason as Common, Result, masks};
+use serde_json::{Map, Number, Value};
 use uuid::Uuid;
 
 use crate::rules::{self, Budget, Norm, Rule, When};
 use crate::{Field, FieldType, Reason, Schema};
 
-const MAX_TEXT: usize = 10_000;
+/// Of a text property.
+pub const MAX_TEXT: usize = 10_000;
 const MAX_ITEMS: usize = 1_000;
+const MAX_FILES: usize = 50;
 /// Given to the norms for a whole record: they usually take a thousand times less.
 const MAX_TIME: Duration = Duration::from_millis(250);
 
@@ -75,18 +78,68 @@ impl Definition {
     }
 
     /// What comes with a module can have links that lead nowhere yet: nothing of
-    /// the program comes with one.
+    /// the program comes with one. Neither do the files that it had somewhere else.
     pub(crate) fn without_required_links(mut self) -> Self {
         for field in self.fields.values_mut().flatten() {
-            field.required &= field.field_type != FieldType::Link;
+            field.required &= !matches!(field.field_type, FieldType::Link | FieldType::File);
         }
         self
+    }
+
+    /// What comes with a module never has a value for a masked field, nor for one that the
+    /// CRM fills in.
+    pub(crate) fn without_masked(mut self) -> Self {
+        for fields in self.fields.values_mut() {
+            fields.retain(|field| !field.masked && !field.is_given());
+        }
+        self
+    }
+
+    /// Masks what is not to be told of these values, by property key.
+    pub(crate) fn hide(&self, values: &mut Map<String, Value>) {
+        for (key, shown) in self.masked() {
+            if let Some(value) = values.get_mut(key) {
+                *value = masks::masked(value, shown);
+            }
+        }
+    }
+
+    /// The masked fields, each with how many characters are told.
+    fn masked(&self) -> impl Iterator<Item = (&String, usize)> {
+        let fields = self.every_field();
+        fields.filter_map(|field| Some((&field.key, field.shown()?)))
     }
 
     pub fn active_fields(&self) -> impl Iterator<Item = &Field> {
         self.fields_of(self.schema.id)
             .iter()
             .filter(|field| field.archived_at.is_none())
+    }
+
+    /// The archived ones too.
+    pub(crate) fn every_field(&self) -> impl Iterator<Item = &Field> {
+        self.fields_of(self.schema.id).iter()
+    }
+
+    /// Those of these values that a new record can have, and the names of the fields of the
+    /// others.
+    pub(crate) fn fitting(&self, values: &Map<String, Value>) -> (Map<String, Value>, Vec<Labels>) {
+        let nothing = Map::new();
+        let mut checks = self.checks(&nothing);
+        let (mut kept, mut left) = (Map::new(), Vec::new());
+        for field in self.active_fields().filter(|field| !field.is_given()) {
+            let Some(value) = values.get(&field.key) else {
+                continue;
+            };
+            match self.check(field, Some(value), &field.key, &mut checks) {
+                Ok(Some(value)) => {
+                    kept.insert(field.key.clone(), value);
+                }
+                Ok(None) => {}
+                Err(_) => left.push(field.labels.clone()),
+            }
+        }
+        (kept, left)
     }
 
     /// Whether another schema is nested in this one, at any depth.
@@ -97,12 +150,12 @@ impl Definition {
             .any(|field| field.nested_schema_id == Some(schema_id))
     }
 
-    fn fields_of(&self, schema_id: Uuid) -> &[Field] {
+    pub(crate) fn fields_of(&self, schema_id: Uuid) -> &[Field] {
         self.fields.get(&schema_id).map_or(&[], Vec::as_slice)
     }
 
     /// The fields of a group.
-    pub(crate) fn nested(&self, field: &Field) -> &[Field] {
+    pub fn nested(&self, field: &Field) -> &[Field] {
         field
             .nested_schema_id
             .map_or(&[], |schema| self.fields_of(schema))
@@ -112,11 +165,22 @@ impl Definition {
     /// and empty ones are left out.
     ///
     /// A value equal to its `current` one is accepted as is, so that changing
-    /// a schema never prevents from editing the rest of an existing record.
+    /// a schema never prevents from editing the rest of an existing record. One that is worked
+    /// out, or that is a number of the CRM, stays as it is, and can be left out.
     pub fn validate(
         &self,
         values: &Map<String, Value>,
         current: &Map<String, Value>,
+    ) -> Result<Map<String, Value>> {
+        self.validate_but(values, current, &[])
+    }
+
+    /// The same when these required fields can be empty: a value waits for them.
+    pub(crate) fn validate_but(
+        &self,
+        values: &Map<String, Value>,
+        current: &Map<String, Value>,
+        coming: &[Uuid],
     ) -> Result<Map<String, Value>> {
         for key in values.keys() {
             if !self.active_fields().any(|field| field.key == *key) {
@@ -129,6 +193,15 @@ impl Definition {
             let value = values.get(&field.key);
             let value = match value {
                 Some(value) if current.get(&field.key) == Some(value) => Some(value.clone()),
+                None | Some(Value::Null) if field.is_given() => current.get(&field.key).cloned(),
+                // 20 and 20.0 are the same.
+                Some(Value::Number(number))
+                    if field.is_calculated()
+                        && current.get(&field.key).and_then(Value::as_f64) == number.as_f64() =>
+                {
+                    current.get(&field.key).cloned()
+                }
+                None | Some(Value::Null) if coming.contains(&field.id) => None,
                 _ => self.check(
                     field,
                     value,
@@ -138,6 +211,22 @@ impl Definition {
             };
             if let Some(value) = value {
                 result.insert(field.key.clone(), value);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Checks only these values, as they would be now if they were typed. The empty ones
+    /// stay null.
+    pub(crate) fn validate_these(&self, values: &Map<String, Value>) -> Result<Map<String, Value>> {
+        let nothing = Map::new();
+        let mut checks = self.checks(&nothing);
+        let mut result = Map::new();
+        for field in self.active_fields() {
+            if let Some(value) = values.get(&field.key) {
+                let path = format!("extended.{}", field.key);
+                let value = self.check(field, Some(value), &path, &mut checks)?;
+                result.insert(field.key.clone(), value.unwrap_or_default());
             }
         }
         Ok(result)
@@ -173,6 +262,34 @@ impl Definition {
             result.extend(value.map(|value| (key.clone(), value)));
         }
         Ok(result)
+    }
+
+    /// Whether the values of a property can tell its record from the others.
+    pub fn is_key(field: &Field) -> bool {
+        // Whoever looks for a value would learn whether it is there.
+        let kind = !matches!(field.field_type, FieldType::Object | FieldType::File);
+        let told = !field.masked && !field.multiple && kind;
+        told && field.archived_at.is_none()
+    }
+
+    /// A value of such a property as the records have it once it is saved, in text: the
+    /// same one is always written the same way. `None` if it is empty.
+    pub fn key_value(&self, key: &str, value: &Value) -> Result<Option<String>> {
+        let path = format!("extended.{key}");
+        let mut fields = self.active_fields();
+        let field = fields.find(|field| field.key == key && Self::is_key(field));
+        let field = field.ok_or_else(|| unknown(&path))?;
+        let nothing = Map::new();
+        let mut checks = self.checks(&nothing);
+        let checked = match value {
+            Value::Null => None,
+            value => self.check_one(field, value, &path, &mut checks)?,
+        };
+        Ok(checked.map(|value| match value {
+            Value::String(text) => text,
+            Value::Number(number) => plain(&number),
+            value => value.to_string(),
+        }))
     }
 
     /// Nothing is asked of the `current` values.
@@ -218,18 +335,27 @@ impl Definition {
         path: &str,
         checks: &mut Checks,
     ) -> Result<Option<Value>> {
+        if field.is_calculated() && value.is_some() {
+            return Err(Error::invalid(Reason::Calculated).on(path));
+        }
         let checked = match value {
             None | Some(Value::Null) => None,
             Some(Value::Array(items)) if field.multiple => {
-                if items.len() > MAX_ITEMS {
-                    return Err(Error::invalid(Reason::TooManyItems { max: MAX_ITEMS }).on(path));
+                let max = match field.field_type {
+                    FieldType::File => MAX_FILES,
+                    _ => MAX_ITEMS,
+                };
+                if items.len() > max {
+                    return Err(Error::invalid(Reason::TooManyItems { max }).on(path));
                 }
                 let mut checked = Vec::with_capacity(items.len());
                 for (i, item) in items.iter().enumerate() {
                     let path = format!("{path}[{i}]");
                     let item = self.check_one(field, item, &path, checks)?;
-                    if field.field_type == FieldType::List
-                        && item.as_ref().is_some_and(|item| checked.contains(item))
+                    if matches!(
+                        field.field_type,
+                        FieldType::List | FieldType::Link | FieldType::File
+                    ) && item.as_ref().is_some_and(|item| checked.contains(item))
                     {
                         return Err(Error::invalid(Reason::DuplicateValue).on(path));
                     }
@@ -257,6 +383,9 @@ impl Definition {
         checks: &mut Checks,
     ) -> Result<Option<Value>> {
         let checked = self.typed(field, value, path, checks)?;
+        if field.masked && checked.as_ref().is_some_and(masks::is_mask) {
+            return Err(Error::invalid(Reason::MaskTyped).on(path));
+        }
         let norm = field.norm.as_ref().and_then(|key| self.norms.get(key));
         let Some((value, rule)) = checked.as_ref().zip(Rule::of(field, norm)) else {
             return Ok(checked);
@@ -317,6 +446,11 @@ impl Definition {
                 Some(Ok(id)) => Some(id.to_string().into()),
                 _ => return expected(Reason::UnknownRecord),
             },
+            // The same for its file: see `held`.
+            (FieldType::File, _) => match value.as_str().map(Uuid::parse_str) {
+                Some(Ok(id)) => Some(id.to_string().into()),
+                _ => return expected(Reason::FileExpected),
+            },
             (FieldType::Object, Value::Object(object)) => {
                 let nested = self.nested(field);
                 if let Some(key) = object
@@ -339,11 +473,42 @@ impl Definition {
     }
 }
 
+/// `1.0` and `1` are the same number, as for the database.
+fn plain(number: &Number) -> String {
+    match number.as_f64() {
+        Some(value) if !number.is_f64() || value.fract() != 0.0 => number.to_string(),
+        Some(value) => format!("{value:.0}"),
+        None => number.to_string(),
+    }
+}
+
 /// Whether a value would not be enough by itself.
 fn beyond(field: &Field) -> bool {
-    matches!(field.field_type, FieldType::Object | FieldType::Link)
+    matches!(
+        field.field_type,
+        FieldType::Object | FieldType::Link | FieldType::File
+    )
 }
 
 fn unknown(path: &str) -> Error {
     Error::invalid(Reason::UnknownProperty).on(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_number_is_always_written_the_same_way() {
+        for (number, expected) in [
+            (json!(1), "1"),
+            (json!(1.0), "1"),
+            (json!(-2.50), "-2.5"),
+            (json!(9_007_199_254_740_993_u64), "9007199254740993"),
+        ] {
+            assert_eq!(plain(number.as_number().unwrap()), expected);
+        }
+    }
 }

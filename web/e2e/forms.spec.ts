@@ -6,6 +6,7 @@ import { startGit } from "./git.ts";
 import { copiesOn } from "./norelia.ts";
 import { layoutOf, placed, section } from "./screens.ts";
 import { startEmpty } from "./server.ts";
+import { opened } from "./families.ts";
 
 // A CRM of its own: the others do not contact this machine.
 const ADDRESS = "127.0.0.1:3126";
@@ -61,7 +62,7 @@ test("a form is written, tried, used, then accepted for the production", async (
 
   // Written in « Modules », with what it starts from already drawn.
   await page.goto(`${recette}/objets/nos-modules/opportunities`);
-  const forms = page.getByRole("navigation", { name: "Ses formes, avec du code" });
+  const forms = page.getByRole("navigation", { name: "Formes avec du code", exact: true });
   await forms.getByRole("link", { name: "Nouvelle forme" }).click(SLOW);
   await expect(editor(page)).toBeVisible(SLOW);
   await expect(frameOf(page).getByText("Aciéries Durand")).toBeVisible(SLOW);
@@ -81,10 +82,10 @@ test("a form is written, tried, used, then accepted for the production", async (
   // What is not ticked is refused, and the preview tells which.
   const bar = frameOf(page).getByRole("button", { name: /Aciéries Durand/ });
   await bar.click(SLOW);
-  await expect(page.getByText(/^Action refusée : ouvrir une fiche\. Cochez-la/)).toBeVisible();
+  await expect(page.getByText(/^Action refusée\s: ouvrir une fiche\. Cochez-la/)).toBeVisible();
   await gridOf(page).getByRole("checkbox", { name: "Ouvrir une fiche" }).check();
   await bar.click();
-  await expect(page.getByText(/^Action autorisée : ouvrir une fiche/)).toBeVisible();
+  await expect(page.getByText(/^Action autorisée\s: ouvrir une fiche/)).toBeVisible();
   await button(page, "Créer la forme").click();
   await expect(gridOf(page).getByText(/^La forme est créée/)).toBeVisible(SLOW);
   await expect(forms.getByRole("link", { name: "Entonnoir" })).toBeVisible();
@@ -104,14 +105,16 @@ test("a form is written, tried, used, then accepted for the production", async (
     `import { twice } from "./scale";\n${FUNNEL.replace("row.value as number", "twice(row.value as number)")}`,
   );
   await expect(frameOf(page).getByText("624")).toBeVisible(SLOW);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
 
   // In the list of the forms, under its module.
   await page.goto(`${recette}/objets/account`);
-  const widgets = page.getByRole("navigation", { name: "Ses widgets" });
+  const widgets = page.getByRole("navigation", { name: "Widgets", exact: true });
   await widgets.getByRole("link", { name: "Nouveau widget" }).click(SLOW);
   await page.getByRole("radio", { name: /^Entonnoir/ }).check();
+  // What it looks like, with made-up data.
+  await expect(frameOf(page).getByText("Rénovation du siège")).toBeVisible(SLOW);
   await button(page, "Continuer").click();
   await gridOf(page).getByRole("radio", { name: "Compte", exact: true }).check();
   await button(page, "Continuer").click();
@@ -139,20 +142,21 @@ test("a form is written, tried, used, then accepted for the production", async (
   await expect(page.getByRole("radio", { name: /^Entonnoir/ })).toHaveCount(0);
   await page.goto(`${recette}/objets/nos-modules/claims`);
   await gridOf(page).getByRole("checkbox", { name: /^Opportunités/ }).check(SLOW);
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(gridOf(page).getByText("Modifications enregistrées.")).toBeVisible(SLOW);
   await widgets.getByRole("link", { name: "Nouveau widget" }).click();
   await expect(page.getByRole("radio", { name: /^Entonnoir/ })).toBeVisible(SLOW);
 
   // A form that a widget has is not deleted, and changing its places tells which ones.
   await page.goto(`${recette}/objets/nos-modules/opportunities`);
+  await opened(page, "Formes avec du code");
   await forms.getByRole("link", { name: "Entonnoir" }).click(SLOW);
   await button(page, "Supprimer").click(SLOW);
   await page.getByRole("button", { name: "Supprimer la forme" }).click();
   await expect(page.getByRole("dialog").getByRole("link", { name: "Effectifs" })).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Fermer" }).last().click();
   await gridOf(page).getByLabel("Reçoit", { exact: true }).last().selectOption("Date");
-  await button(page, "Enregistrer").click();
+  await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Des widgets sont concernés" })).toContainText("Effectifs");
   await page.getByRole("dialog").getByRole("button", { name: "Annuler" }).click();
   await gridOf(page).getByLabel("Reçoit", { exact: true }).last().selectOption("Nombre");
@@ -200,7 +204,7 @@ test("a form is written, tried, used, then accepted for the production", async (
   await page.goto(`${HOME}/${production.slug}/reglages/environnements/${copy.id}/production`);
   await expect(page.getByText("Le module « Opportunités » contient du code.")).toBeVisible(SLOW);
   // Everything has its name, though nothing of it is here yet.
-  await expect(page.getByText(/Étiquette : Nom ; Valeur : Effectif/)).toBeVisible();
+  await expect(page.getByText(/Étiquette\s: Nom\s; Valeur\s: Effectif/)).toBeVisible();
   const put = page.getByRole("button", { name: "Mettre en production", exact: true });
   await expect(put).toHaveAttribute("aria-disabled", "true");
   await page.getByRole("button", { name: "Voir le code" }).click();

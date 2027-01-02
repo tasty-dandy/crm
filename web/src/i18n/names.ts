@@ -1,6 +1,7 @@
 /** Names in several languages: those of the program, and those of the tenant. */
 import { TABLES } from "../api/types/catalogue.ts";
 import type { Labels } from "../api/types/Labels.ts";
+import type { Language } from "../api/types/Language.ts";
 import type { Names } from "../api/types/Names.ts";
 import type { Title } from "../api/types/Title.ts";
 import { culture, languageOf, reference } from "./index.ts";
@@ -42,5 +43,11 @@ export function named(labels: Labels): string {
     ""
   );
 }
+
+/** The language that `named` takes, among those of the tenant. */
+export const shownLanguage = (labels: Labels): Language => {
+  const own = languageOf(culture);
+  return labels[own] === undefined ? languageOf(reference) : own;
+};
 
 export const titleText = (title: Title) => (typeof title === "string" ? title : named(title));

@@ -9,6 +9,8 @@ use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::offer::Offer;
+
 #[derive(Clone, Debug, Serialize, TS)]
 #[ts(export, rename = "WidgetComponent")]
 pub struct Component {
@@ -48,6 +50,10 @@ pub enum Reading {
     Groups,
     /// Where a single record is among steps. Processes will come here too.
     Steps,
+    /// The steps of a workflow, each with the time that the records spent there.
+    Times,
+    /// Nothing to show of the record: a click sends an event from it.
+    Button,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, TS)]
@@ -76,17 +82,28 @@ pub struct Place {
 pub enum Accepted {
     /// An information of the record, of this kind.
     Information(Kind),
+    /// At which step of a workflow the record is.
+    Step,
     /// How many records, or the sum or the average of a number.
     Calculation,
     /// A few words, the same for all the records.
     Text,
 }
 
-use Accepted::{Calculation, Information, Text};
+impl Accepted {
+    /// Whether an information goes where these do.
+    pub fn suits(accepts: &[Self], offer: &Offer) -> bool {
+        accepts.contains(&Self::Information(offer.kind))
+            || (offer.is_step() && accepts.contains(&Self::Step))
+    }
+}
+
+use Accepted::{Calculation, Information, Step, Text};
 
 const ANY: &[Accepted] = &[
     Information(Kind::Text),
     Information(Kind::Number),
+    Information(Kind::Duration),
     Information(Kind::Date),
     Information(Kind::Boolean),
     Information(Kind::Choice),
@@ -124,6 +141,7 @@ pub static STANDARD: LazyLock<Vec<Component>> = LazyLock::new(|| {
                     most: 1,
                     accepts: &[
                         Information(Kind::Number),
+                        Information(Kind::Duration),
                         Information(Kind::Date),
                         Calculation,
                     ],
@@ -137,6 +155,7 @@ pub static STANDARD: LazyLock<Vec<Component>> = LazyLock::new(|| {
                     accepts: &[
                         Information(Kind::Text),
                         Information(Kind::Number),
+                        Information(Kind::Duration),
                         Information(Kind::Date),
                         Information(Kind::Choice),
                         Information(Kind::Country),
@@ -328,6 +347,37 @@ pub static STANDARD: LazyLock<Vec<Component>> = LazyLock::new(|| {
             key: "rail".into(),
             names: Names::new("Étapes", "Steps", "Pasos", "Schritte", "Passaggi").into(),
             reading: Reading::Steps,
+            places: vec![],
+            opens: false,
+            sorted: None,
+            form: None,
+        },
+        Component {
+            key: "step_times".into(),
+            names: Names::new(
+                "Temps par étape",
+                "Time by step",
+                "Tiempo por etapa",
+                "Zeit je Schritt",
+                "Tempo per fase",
+            )
+            .into(),
+            reading: Reading::Times,
+            places: vec![Place {
+                key: "step".into(),
+                names: Names::new("Étape", "Step", "Etapa", "Schritt", "Fase").into(),
+                least: 1,
+                most: 1,
+                accepts: &[Step],
+            }],
+            opens: false,
+            sorted: None,
+            form: None,
+        },
+        Component {
+            key: "button".into(),
+            names: Names::new("Bouton", "Button", "Botón", "Schaltfläche", "Pulsante").into(),
+            reading: Reading::Button,
             places: vec![],
             opens: false,
             sorted: None,

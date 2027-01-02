@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::{BACKUPS, go_back, join_as, put};
-use crate::batches::{BATCH, CLOSE, lines, norelia, open};
+use crate::batches::{BATCH, CLOSE, hold, lines, norelia, open};
 use crate::common::{Client, app, client, db, inside};
 use crate::copies::{Company, count};
 use crate::modules::{MODULES, change, files, module, refusal, why};
@@ -69,10 +69,12 @@ async fn total(client: &Client, query: &str) -> Vec<String> {
 async fn an_object_is_made_and_named(pool: PgPool) {
     let db = db(&pool).await;
     let (norelia, _, recette) = ready(&db).await;
-    let expected = json!([{ "module": "sales", "key": "deal",
-                            "labels": { "fr": "Opportunité" },
-                            "plurals": { "fr": "Opportunités" } }]);
     let all = recette.ok("GET", "/schemas/objects", Value::Null).await;
+    let expected = json!([{ "id": all[0]["id"], "module": "sales", "key": "deal",
+                            "labels": { "fr": "Opportunité" },
+                            "plurals": { "fr": "Opportunités" },
+                            "retention_years": null, "retention_from": null }]);
+    assert!(all[0]["id"].is_string());
     assert_eq!(all, expected);
     let claire = &norelia.client;
     let elsewhere = claire.ok("GET", "/schemas/objects", Value::Null).await;
@@ -106,8 +108,7 @@ async fn an_object_is_made_and_named(pool: PgPool) {
     // A word of SQL is a name like any other.
     add(&recette, "sales", object("order", "Commande", "Commandes")).await;
     let order = json!({ "name": "C-1", "assigned_user_id": null });
-    let refused = recette.send("POST", "/records/sales/order", order).await;
-    assert_eq!(why(&refused), refusal(409, "-", "records_locked"));
+    recette.ok("POST", "/records/sales/order", order).await;
     // The same key in another module is another object.
     let claims = module("claims", "Réclamations", &[]);
     recette.ok("POST", MODULES, claims).await;
@@ -158,6 +159,7 @@ async fn an_object_is_made_and_named(pool: PgPool) {
     let answer = ines.send("PUT", &one, renamed.clone()).await;
     assert_eq!(why(&answer), refusal(403, "-", "missing_permission"));
     close(&recette).await;
+    hold(&pool, "Recette").await;
     for (method, path, body) in [("POST", &path, quote()), ("PUT", &one, renamed)] {
         let answer = recette.send(method, path, body).await;
         assert_eq!(why(&answer), refusal(409, "-", "settings_locked"));
@@ -291,7 +293,10 @@ async fn its_records_are_as_those_of_an_account(pool: PgPool) {
     let lea_id = lea_id.as_str().unwrap();
     let path = format!("/users/{lea_id}/assigned");
     let assigned = recette.ok("GET", &path, Value::Null).await;
-    assert_eq!(assigned, json!([{ "object": DEAL, "count": 1 }]));
+    assert_eq!(
+        assigned,
+        json!([{ "object": DEAL, "count": 1, "field": null }])
+    );
 }
 
 #[sqlx::test(migrations = false)]

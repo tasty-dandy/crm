@@ -1,4 +1,4 @@
-import { expect, giveOneself, nameIt, PASSWORD, test } from "./company.ts";
+import { expect, giveOneself, nameIt, PASSWORD, test, act } from "./company.ts";
 import { startGit } from "./git.ts";
 import { startEmpty } from "./server.ts";
 
@@ -41,13 +41,13 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
   await expect(page.getByText("« Bâtiment » est ajoutée.")).toBeVisible();
   await page.goto(`${HOME}/norelia/objets`);
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Marques", "Brands");
   await page.getByLabel("Plusieurs").selectOption("Oui");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Marques » est créé.")).toBeVisible();
   await page.goto(`${HOME}/norelia/objets`);
-  await page.getByRole("button", { name: "Ajouter un champ" }).click();
+  await act(page, "Ajouter un champ");
   await nameIt(page, "Quai", "Dock");
   await page.getByRole("button", { name: "Créer le champ" }).click();
   await expect(page.getByText("Le champ « Quai » est créé.")).toBeVisible();
@@ -195,33 +195,65 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
     .toBe(true);
   await page.getByRole("link", { name: "Ouvrir cet environnement" }).click();
   await expect(page).toHaveURL(/\/norelia-recette\//);
-  await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
+  await expect(page.getByText("Copie « Recette »")).toBeVisible();
   await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
   await page.goto(`${HOME}/norelia-recette/reglages`);
-  await expect(page.getByText("Recette, une copie de Norélia.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Connexion" })).toHaveCount(0);
+  await expect(page.getByText("Copie « Recette »")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connexion", exact: true })).toHaveCount(0);
 
-  // Its settings change while its accounts wait.
+  // Its settings change, and are tried at once with its accounts.
   await page.getByRole("link", { name: "Rôles" }).click();
-  await page.getByRole("link", { name: "Modifier les réglages" }).click();
-  await page.getByRole("button", { name: "Modifier les réglages" }).click();
-  await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
-  await page.getByRole("link", { name: "Rôles" }).click();
+  // Nothing has to be opened before.
+  const band = page.locator(".banner.copy");
+  await expect(band).toHaveText("Copie « Recette » · aucun changement depuis la v1");
   await page.getByRole("link", { name: "Créer un rôle" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Ventes");
   await page.getByRole("button", { name: "Créer le rôle" }).click();
   await expect(page.getByRole("button", { name: "Créer le rôle" })).toHaveCount(0);
+  await expect(band).toContainText("Copie « Recette » · 1 changement depuis la v1");
   await page.goto(`${HOME}/norelia-recette/comptes`);
-  await expect(page.getByText("Saisie en pause.")).toBeVisible();
+  await expect(page.getByText("Saisie en pause.")).toHaveCount(0);
+  await expect(band).toContainText("1 changement depuis la v1");
+  // Meanwhile the settings of the other copy wait, and its records do not.
+  await page.goto(`${HOME}/norelia-essais/reglages/roles`);
+  await expect(
+    page.getByText(
+      /Les réglages sont en cours de modification dans la copie «\sRecette\s», depuis aujourd.hui\. Une seule copie à la fois peut les changer\./,
+    ),
+  ).toBeVisible();
+  const other = page.getByRole("button", { name: "Créer un rôle" });
+  await expect(other).toHaveAttribute("aria-disabled", "true");
+  if (process.env["SHOTS"]) await page.screenshot({ path: `${process.env["SHOTS"]}/other-copy.png` });
+  await page.goto(`${HOME}/norelia-essais/comptes/nouveau`);
+  await page.getByLabel("Nom", { exact: true }).fill("Essai");
+  await page.getByRole("button", { name: "Créer le compte" }).click();
+  await expect(page.getByRole("heading", { name: "Essai", exact: true })).toBeVisible();
+  await page.goto(`${HOME}/norelia-recette/objets`);
+  await act(page, "Ajouter un champ");
+  await nameIt(page, "Priorité", "Priority");
+  await page.getByRole("button", { name: "Créer le champ" }).click();
+  await expect(page.getByText("Le champ « Priorité » est créé.")).toBeVisible();
+  await page.goto(`${HOME}/norelia-recette/comptes`);
+  await page.getByRole("link", { name: "Aciéries Durand" }).click();
+  await page.getByRole("link", { name: "Modifier", exact: true }).click();
+  await page.getByLabel("Priorité").fill("Haute");
+  await page.getByRole("button", { name: "Enregistrer la fiche" }).click();
+  await expect(page.getByRole("button", { name: "Enregistrer la fiche" })).toHaveCount(0);
+  await expect(page.getByText("Haute", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await expect(page.getByText("Rôle : Ventes")).toBeVisible();
-  await expect(page.getByText("Ajout", { exact: true })).toBeVisible();
+  await expect(page.getByText("Ajout", { exact: true })).toHaveCount(2);
 
-  // Given up, then done for good.
-  await page.getByRole("button", { name: "Abandonner" }).click();
-  await page.getByRole("button", { name: "Abandonner les changements" }).click();
-  await page.getByRole("button", { name: "Modifier les réglages" }).click();
-  await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
+  // Given up with what was typed to try it, then done for good.
+  const back = page.getByRole("button", { name: "Revenir à la v1" });
+  await back.click();
+  const wayBack = page.getByRole("dialog", { name: "Revenir à la v1 ?" });
+  await expect(wayBack).toContainText("Vos 2 changements seront perdus.");
+  await expect(wayBack).toContainText("La valeur de « Priorité » est effacée de 1 fiche.");
+  await expect(wayBack).toContainText("Les fiches, elles, restent.");
+  if (process.env["SHOTS"]) await page.screenshot({ path: `${process.env["SHOTS"]}/way-back.png` });
+  await wayBack.getByRole("button", { name: "Revenir à la v1" }).click();
+  await expect(page.getByText("Aucun changement depuis la v1.")).toBeVisible();
   await page.getByRole("link", { name: "Rôles" }).click();
   await page.getByRole("link", { name: "Créer un rôle" }).click();
   await page.getByLabel("Nom", { exact: true }).fill("Comptabilité");
@@ -230,9 +262,13 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByText("Ventes")).toHaveCount(0);
   await page.getByRole("link", { name: "Voir les changements" }).click();
   await expect(page.getByText("Rôle : Comptabilité")).toBeVisible();
-  await page.getByRole("button", { name: "J'ai fini de modifier" }).click();
+  await page.getByRole("button", { name: "Enregistrer une version…" }).click();
+  await expect(
+    page.getByText("Ce sera la v2. La production ne change pas tant qu'un administrateur ne l'y met pas."),
+  ).toBeVisible();
   await page.getByLabel("Qu'avez-vous changé ?").fill("Un rôle de plus");
-  await page.getByRole("button", { name: "Enregistrer la version" }).click();
+  if (process.env["SHOTS"]) await page.screenshot({ path: `${process.env["SHOTS"]}/save.png` });
+  await page.getByRole("button", { name: "Enregistrer la v2" }).click();
   await expect(page.getByText("La version 2 est enregistrée.")).toBeVisible();
   await expect(page.getByText("1 changement · Claire Morvan")).toBeVisible();
   await page.goto(`${HOME}/norelia-recette/comptes`);
@@ -247,8 +283,7 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Enregistrer la fiche" })).toHaveCount(0);
   await page.goto(`${HOME}/norelia-recette/reglages/environnements`);
   await page.getByRole("link", { name: /^v2\s*Recette/ }).click();
-  await page.getByRole("button", { name: "Modifier les réglages" }).click();
-  await expect(page.getByText("Rien n'a encore changé.")).toBeVisible();
+  await expect(page.getByText("Aucun changement depuis la v2.")).toBeVisible();
   await page.goto(`${HOME}/norelia-recette/objets/account/tables/accounts.industries`);
   await page.getByRole("button", { name: "Bâtiment" }).click();
   await page.getByRole("button", { name: "Retirer", exact: true }).click();
@@ -264,9 +299,9 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.getByRole("button", { name: "Enregistrer", exact: true }).click();
   await expect(page.getByText("Modifications enregistrées.")).toBeVisible();
   await page.getByRole("link", { name: "Voir les changements" }).click();
-  await page.getByRole("button", { name: "J'ai fini de modifier" }).click();
+  await page.getByRole("button", { name: "Enregistrer une version…" }).click();
   await page.getByLabel("Qu'avez-vous changé ?").fill("Sans quai");
-  await page.getByRole("button", { name: "Enregistrer la version" }).click();
+  await page.getByRole("button", { name: "Enregistrer la v3" }).click();
   await expect(page.getByText("La version 3 est enregistrée.")).toBeVisible();
 
   // Then the production gets it all, after saying what becomes of the field,
@@ -348,10 +383,9 @@ test("a git repository keeps the settings of the company", async ({ page }) => {
   await page.goto(`${HOME}/norelia-essais/reglages/environnements`);
   await page.getByRole("link", { name: /^v1\s*Essais/ }).click();
   await expect(page.getByText("Elle est en v1. La dernière version est la v3 · Sans quai.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Modifier les réglages" })).toHaveCount(0);
   await page.getByRole("button", { name: "Passer cette copie en v3" }).click();
   await expect(page.getByText("Cette copie est maintenant en v3.")).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("button", { name: "Modifier les réglages" })).toBeVisible();
+  await expect(page.getByText("Aucun changement depuis la v3.")).toBeVisible();
   await page.goto(`${HOME}/norelia-essais/comptes`);
   await expect(page.getByRole("link", { name: "Aciéries Durand" })).toBeVisible();
   await expect(page.getByRole("option", { name: "Bâtiment" })).toHaveCount(0);

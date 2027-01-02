@@ -1,0 +1,199 @@
+/**
+ * The calls of the screens that change something without an action told by the server, in each file.
+ * `writes.test.ts` refuses any other: see « Boutons et actions » in the README.
+ */
+type Calls = Record<string, string[]>;
+
+/** They change neither data nor settings: to propose, to try, or to arrange what is looked at. */
+export const SCREEN_ONLY: Calls = {
+  // A file that no record has yet: saving the record is what gives it one, or nobody ever sees it.
+  "api/client.ts": ["POST `/api${path}`"],
+  "modules/schemas/files/FilesInput.tsx": ["DELETE `/schemas/files/${gone}`"],
+  "core/AuthorizeAgent.tsx": ['POST "/auth/agents/preview"'],
+  "core/Emails.tsx": ['POST "/emails/preview"'],
+  // The last records that each person opened, which only they are shown.
+  "core/search/opened.ts": ["POST `/search/opened/${object}/${id}`"],
+  "modules/imports/ImportSettings.tsx": ["POST `${IMPORTS}/read?${query}`"],
+  "modules/records/specializations.tsx": ["POST `/schemas/specializations/${target}/active`"],
+  "modules/schemas/formula/queries.ts": [
+    "POST `/schemas/formulas/${target}/try`",
+    "POST `/schemas/formulas/${target}/results`",
+  ],
+  "modules/schemas/objects/EditableDiagram.tsx": ['POST "/schemas/translation"'],
+  "modules/schemas/objects/proposals.ts": ['POST "/schemas/translation"'],
+  "modules/schemas/objects/numbering.tsx": ["POST `/schemas/numbers/${target}/try`"],
+  "modules/schemas/objects/queries.ts": [
+    "PUT `/schemas/layouts/${object}`",
+    "DELETE `/schemas/layouts/${object}`",
+  ],
+  "modules/schemas/objects/useTry.ts": ['POST "/schemas/norms/try"'],
+  "modules/services/contracts/ContractPage.tsx": ["POST `${contractAddress(contract.id)}/read`"],
+  "modules/services/contracts/Reading.tsx": ["POST `${CONTRACTS}/read`"],
+  "modules/services/queries.ts": ["POST `${fillAddress(target)}/search`"],
+  "modules/transactions/TransactionPage.tsx": ["POST `${TRANSACTIONS}/${module.key}/trial`"],
+  "modules/webhooks/Identifier.tsx": ["POST `/webhooks/services/${service.id}/identifier`"],
+  "modules/webhooks/ServicePage.tsx": ['POST "/webhooks/recognise"'],
+  "modules/webhooks/Source.tsx": ['POST "/webhooks/read"'],
+  "modules/webhooks/Versions.tsx": ["POST `/webhooks/services/${id}/versions/compare`"],
+  "modules/widgets/forms/queries.ts": ["POST `${FORMS}/preview`"],
+  "modules/workflows/Example.tsx": [
+    "POST `${WORKFLOWS}/compose/${encodeURIComponent(object)}/${id}`",
+  ],
+};
+
+/**
+ * Only for people, never for a program with a key: to sign in, members and their rights, keys and
+ * other secrets, test environments, closing or giving up changes, production, and the site.
+ */
+export const PEOPLE_ONLY: Calls = {
+  "core/AccountForm.tsx": ["POST path"],
+  "core/Administration.tsx": ['PUT "/auth/site/settings"'],
+  "core/ApiAccess.tsx": [
+    "PUT `/access-profiles/${profile.id}`",
+    'POST "/access-profiles"',
+    "DELETE `/access-profiles/${profile.id}${query}`",
+  ],
+  // A key must not raise its own limit.
+  "core/ApiLimitForm.tsx": ['PUT "/connections/limit"'],
+  "core/AuthorizeAgent.tsx": ['POST "/access-profiles"', 'POST "/agents/authorize"'],
+  "core/Backups.tsx": ["POST path"],
+  "core/Batch.tsx": ["DELETE BATCH"],
+  "core/Connections.tsx": ["DELETE `/connections/${connection.id}`", 'POST "/connections"'],
+  "core/CreateCode.tsx": ['POST "/auth/code/prepare"', 'POST "/auth/code/activate"'],
+  "core/CustomerAdmins.tsx": [
+    "DELETE `/auth/customers/${customer.id}/invitations/${invitation.id}`",
+    "POST `/auth/customers/${customer.id}/invitations/${invitation.id}/renew`",
+    "POST `/auth/customers/${customer.id}/invitations`",
+    "DELETE `/auth/customers/${customer.id}/admins/${admin.id}`",
+  ],
+  "core/CustomerPage.tsx": ["PUT `/auth/customers/${customer.id}/resources`"],
+  // They go with links that open accesses.
+  "core/Emails.tsx": [
+    "PUT address",
+    "DELETE address",
+    'POST "/emails/trial"',
+    'PUT "/emails/look"',
+  ],
+  "core/EntranceRules.tsx": ['PUT "/entrance"'],
+  "core/EnvironmentPage.tsx": ["DELETE `/environments/${copy.id}`", 'POST "/environments"'],
+  "core/Environments.tsx": [
+    "POST `/environments/${copy.id}/retry`",
+    "DELETE `/environments/${copy.id}`",
+    'POST "/environments/repository/check"',
+    'PUT "/environments/repository"',
+    'POST "/environments/repository/branches"',
+  ],
+  "core/ForgottenPassword.tsx": [
+    'POST "/auth/password/forgotten"',
+    'POST "/auth/password/reset/preview"',
+    'POST "/auth/password/reset"',
+    'POST "/auth/login"',
+  ],
+  "core/Invitation.tsx": ["POST `${path}/preview`", "POST path"],
+  "core/LanguageChoice.tsx": ['PUT "/auth/culture"'],
+  "core/LostCodes.tsx": ['POST "/auth/codes/remove"'],
+  "core/Mailer.tsx": [
+    "PUT PATH",
+    "POST `${PATH}/trial`",
+    "DELETE PATH",
+    "POST `${PATH}/unsent/retry`",
+  ],
+  "core/Members.tsx": [
+    "DELETE `/users/invitations/${invitation.id}`",
+    "POST `/users/invitations/${invitation.id}/renew`",
+    "POST `/users/${member.id}/restore`",
+    'POST "/users/invitations"',
+    "PUT `/users/${member.id}`",
+    "DELETE `/users/${member.id}${query}`",
+  ],
+  "core/MySignIn.tsx": ['POST "/auth/code/withdraw"'],
+  "core/NewCustomer.tsx": ['POST "/auth/customers"'],
+  "core/NewTenant.tsx": ['POST "/auth/tenants"'],
+  "core/NightlyBackups.tsx": ["PUT PATH", "PUT STORAGE", "DELETE STORAGE"],
+  "core/Profiles.tsx": [
+    "PUT `/profiles/${made.current}`",
+    'POST "/profiles"',
+    "PUT `/presets/profiles/${made.current}`",
+    "DELETE `/profiles/${profile.id}${query}`",
+  ],
+  "core/ProviderByEmail.tsx": ['POST "/auth/oidc/find"'],
+  "core/ProviderForm.tsx": [
+    'POST "/oidc-providers"',
+    "PUT `/oidc-providers/${provider.id}`",
+    "PUT `/oidc-providers/${id}`",
+  ],
+  "core/Providers.tsx": ["PUT `/oidc-providers/${id}`"],
+  "core/RegistryForm.tsx": [
+    'POST "/auth/registries/test"',
+    "PUT `/auth/registries/${known.id}`",
+    'POST "/auth/registries"',
+  ],
+  "core/RegistryPage.tsx": ["DELETE `/auth/registries/${registry.id}`"],
+  "core/Roles.tsx": [
+    "PUT `/roles/${role.id}`",
+    'POST "/roles"',
+    "DELETE `/roles/${role.id}${query}`",
+  ],
+  "core/ServerForm.tsx": [
+    'POST "/auth/servers/test"',
+    "POST `/auth/servers/${known!.id}/test`",
+    "PUT `/auth/servers/${known.id}`",
+    'POST "/auth/servers"',
+  ],
+  "core/ServerPage.tsx": ["DELETE `/auth/servers/${server.id}`"],
+  "core/SignIn.tsx": ['POST "/auth/login"'],
+  "core/SignOutButton.tsx": ['POST "/auth/logout"'],
+  "core/TenantList.tsx": ["POST `/auth/customers/${customer.id}/tenants/${tenant.id}/access`"],
+  "core/Translation.tsx": ["PUT PATH", "DELETE PATH"],
+  "core/UnfinishedTenant.tsx": ["POST `${path}/retry`", "DELETE path"],
+  "core/Update.tsx": ['POST "/environments/version"'],
+  "core/UpdatePage.tsx": ["POST address"],
+  "core/oidc.tsx": [
+    'POST "/auth/oidc/start"',
+    "POST `/oidc-providers/${id}/test`",
+    'POST "/auth/oidc/return"',
+    'POST "/auth/oidc/finish"',
+    'POST "/auth/oidc/claim"',
+  ],
+  "core/relay.tsx": ['POST "/auth/handoff"', 'POST "/auth/handoff/open"'],
+  "modules/services/ServicePage.tsx": [
+    "PUT `${serviceAddress(saved.id)}/key`",
+    "PUT `${serviceAddress(service!.id)}/key`",
+  ],
+  "modules/webhooks/Receiver.tsx": ["PUT `/webhooks/services/${id}/secret`"],
+  // What someone without an account sends from the page of a public form.
+  "publicForm/calls.ts": ["POST"],
+};
+
+/**
+ * Not yet told by the server. Nothing is added here: what is new follows the rule. Once one
+ * follows it, take it out and lower `WAITING_COUNT`.
+ */
+export const WAITING_COUNT = 24;
+export const WAITING: Calls = {
+  "core/FailedReactions.tsx": ["POST `/events/failures/${failure.id}/retry`"],
+  "core/LanguageSettings.tsx": ['PUT "/tenant/cultures"'],
+  "core/Teams.tsx": ["PUT `/teams/${team.id}`", 'POST "/teams"', "DELETE `/teams/${team.id}${query}`"],
+  "core/TenantSettings.tsx": ['PUT "/tenant"'],
+  "core/TimezoneSettings.tsx": ['PUT "/tenant/timezone"'],
+  "modules/schemas/objects/LinkGrid.tsx": ["PUT `/schemas/${schema_id}/fields/${id}`"],
+  "modules/schemas/objects/ListGrid.tsx": ["DELETE url", "POST list", "PUT `${list}/order`"],
+  "modules/services/FillGroup.tsx": ["PUT fillAddress(target)", "DELETE fillAddress(target)"],
+  "modules/transactions/TransactionPage.tsx": [
+    "PUT `${TRANSACTIONS}/${module.key}/${transaction.id}`",
+    "POST `${TRANSACTIONS}/${module.key}`",
+    "DELETE `${TRANSACTIONS}/${module.key}/${transaction!.id}`",
+  ],
+  "modules/webhooks/ServicePage.tsx": [
+    "PUT `/webhooks/services/${service.id}`",
+    'POST "/webhooks/services"',
+    "DELETE `/webhooks/services/${id}`",
+  ],
+  "modules/webhooks/Webhooks.tsx": ["DELETE `/webhooks/contracts/${contract.id}`"],
+  "modules/webhooks/queries.ts": ['POST "/webhooks/contracts"'],
+  "modules/widgets/build/Delivered.tsx": ["POST `${address}?${new URLSearchParams({ version })}`"],
+  "modules/widgets/forms/FormDrawing.tsx": [
+    "POST `/widgets/forms/${widget.form}/call`",
+    "POST `/widgets/forms/${widget.form}/action`",
+  ],
+};

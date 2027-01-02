@@ -7,8 +7,8 @@ const SOURCES = resolve(import.meta.dirname, "..");
 /** They change the only thing that they show: there is no line to click. */
 const EDITED_FROM_ITS_PAGE = [
   "core/Environments.tsx",
+  "core/RegistryPage.tsx",
   "core/ServerPage.tsx",
-  "modules/records/RecordPage.tsx",
 ];
 
 test("a line of a list opens with a click, not with a button to edit it", () => {

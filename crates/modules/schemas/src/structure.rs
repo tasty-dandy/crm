@@ -9,7 +9,7 @@
 //! they were: [`changes`] is the only way to it, for a property that someone
 //! changes as for a version of the settings.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 
 use crm_kernel::{Correction, Held, Kept, Removal, SettingsState, quoted};
@@ -18,11 +18,12 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::business::{EVENTS, is_event};
 use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, linked, lists, norms, own, wholes};
+use crate::{Table, duplicates, linked, lists, named, norms, numbers, one, own, retention, wholes};
 
 pub const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
@@ -46,7 +47,7 @@ impl Properties {
     }
 
     /// In an order that does not depend on when they were added.
-    fn fields_of(&self, schema: Uuid) -> Vec<&Field> {
+    pub fn fields_of(&self, schema: Uuid) -> Vec<&Field> {
         let fields = self.fields.iter();
         let mut fields: Vec<_> = fields.filter(|field| field.schema_id == schema).collect();
         fields.sort_by(|a, b| a.key.cmp(&b.key));
@@ -58,7 +59,7 @@ impl Properties {
     }
 
     /// The table itself, if it has properties.
-    fn root(&self, table: &Table) -> Option<Holder> {
+    pub fn root(&self, table: &Table) -> Option<Holder> {
         let mut schemas = self.schemas.iter();
         let schema = schemas.find(|schema| schema.target.as_deref() == Some(table.target))?;
         Some(Holder::new(table, schema.id))
@@ -90,6 +91,33 @@ impl Properties {
             .collect()
     }
 
+    /// Queries for every text that the rows of this table have, `v`, each with the id of the
+    /// record, `record_id`.
+    pub fn texts(&self, table: &Table) -> Vec<String> {
+        let owner = table.owner.as_ref().map(|owner| owner.key);
+        let holders = self.holders(table).into_iter();
+        let places = holders.flat_map(|holder| {
+            let fields = self.fields_of(holder.schema).into_iter();
+            let texts = fields.filter(|field| field.field_type == FieldType::Text);
+            let places: Vec<_> = texts.filter_map(|field| holder.place(field)).collect();
+            places
+        });
+        places
+            .map(|place| {
+                let column = place.column.as_deref().unwrap_or("value");
+                let texts = place.select(&format!(", t0.\"{column}\""), &place.filled("t0"));
+                match owner {
+                    None => format!("SELECT id AS record_id, v FROM ({texts}) said (id, v)"),
+                    Some(owner) => format!(
+                        "SELECT r.\"{owner}\" AS record_id, v FROM ({texts}) said (id, v)
+                         JOIN {} r ON r.id = said.id",
+                        table.name
+                    ),
+                }
+            })
+            .collect()
+    }
+
     /// How many records of this table have several values for a property. `None`
     /// if none can.
     pub fn several(&self, table: &Table, id: Uuid) -> Option<String> {
@@ -104,6 +132,22 @@ impl Properties {
                 ))
             }),
         )
+    }
+
+    /// The statements that only leave their first value of a property to the records of this
+    /// table.
+    fn only_first(&self, table: &Table, id: Uuid) -> Vec<String> {
+        let places = self.places(table, id).into_iter();
+        places
+            .map(|place| {
+                let table = place.table();
+                format!(
+                    "DELETE FROM {table} t
+                     WHERE EXISTS (SELECT FROM {table} other WHERE other.parent_id = t.parent_id
+                                                        AND other.position < t.position);"
+                )
+            })
+            .collect()
     }
 
     /// The values of a property, each with the id of the object that has it. $1
@@ -138,7 +182,7 @@ impl Properties {
             .collect()
     }
 
-    fn filled(&self, table: &Table, id: Uuid) -> Option<String> {
+    pub fn filled(&self, table: &Table, id: Uuid) -> Option<String> {
         let places = self.places(table, id).into_iter();
         distinct(
             table,
@@ -190,7 +234,7 @@ pub fn type_of(field: &Field) -> &'static str {
         FieldType::Text | FieldType::List => "text",
         FieldType::Number => "numeric",
         FieldType::Boolean => "boolean",
-        FieldType::Link => "uuid",
+        FieldType::Link | FieldType::File => "uuid",
         FieldType::Date => "date",
         FieldType::Object => unreachable!("a group has a column for each of its fields"),
     }
@@ -205,13 +249,18 @@ pub struct Holder {
     inner: Vec<String>,
     /// The first property on the way, then the keys of the others.
     path: Vec<String>,
-    schema: Uuid,
+    pub schema: Uuid,
 }
 
 impl Holder {
     pub fn new(table: &Table, schema: Uuid) -> Self {
+        Self::of(table.name, schema)
+    }
+
+    /// `record` is the full name of the table.
+    pub fn of(record: &'static str, schema: Uuid) -> Self {
         Self {
-            record: table.name,
+            record,
             inner: Vec::new(),
             path: Vec::new(),
             schema,
@@ -348,6 +397,12 @@ impl Place {
         }
     }
 
+    /// The query for its values, each as a text after the id of the row that has it.
+    pub fn texts(&self) -> String {
+        let column = self.column.as_deref().unwrap_or("value");
+        self.select(&format!(", t0.\"{column}\"::text"), &self.filled("t0"))
+    }
+
     /// Whether each record can only have one.
     pub fn is_column(&self) -> bool {
         self.column.is_some()
@@ -387,8 +442,21 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
             gone,
             tied,
         } = steps;
+        let fields = |all: &'_ Properties, schema: Option<Uuid>| -> Vec<Field> {
+            let fields = schema.map_or(Vec::new(), |schema| all.fields_of(schema));
+            fields.into_iter().cloned().collect()
+        };
+        let was = fields(before, schema(&old));
+        let now = fields(after, schema(&new));
+        let (mut off, mut on) = one::changes(table, &was, &now);
+        let (no_more, numbered) = numbers::changes(table, &was, &now);
+        off.extend(no_more);
+        on.extend(numbered);
         // Nothing else comes alone.
-        if [&room, &added, &gone].iter().all(|s| s.is_empty()) {
+        if [&room, &added, &gone, &off, &on]
+            .iter()
+            .all(|s| s.is_empty())
+        {
             continue;
         }
         let name = table.name;
@@ -397,6 +465,7 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
         all.push(format!(
             "DO 'BEGIN LOCK TABLE {name} IN ACCESS EXCLUSIVE MODE; END';"
         ));
+        all.extend(off);
         all.extend(room);
         all.extend(added);
         let values = quoted(&values(holder, schema(&new), after));
@@ -406,7 +475,20 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
         ));
         all.extend(moved);
         all.extend(gone);
+        all.extend(on);
         all.extend(tied);
+    }
+    // Once all the tables of the records are there.
+    for table in tables.iter().filter(|table| table.owner.is_none()) {
+        let now = named::open(table, tables, after);
+        if now != named::open(table, tables, before) {
+            all.push(format!(
+                "CREATE OR REPLACE FUNCTION {}_open() RETURNS SETOF uuid LANGUAGE sql STABLE
+             AS {};",
+                table.name,
+                quoted(&now)
+            ));
+        }
     }
     all
 }
@@ -423,7 +505,9 @@ pub fn restructure(
         all.extend(restructure(tables, &left, after));
         return all;
     }
-    let mut all = own::made(before, after);
+    let (gone, new) = duplicates::changes(tables, before, after);
+    let mut all = gone;
+    all.extend(own::made(before, after));
     all.extend(linked::made(tables, before, after));
     let tables = own::tables_in(tables, &[before, after]);
     all.extend(changes(
@@ -434,11 +518,12 @@ pub fn restructure(
     all.extend(linked::gone(before, after));
     all.extend(own::gone(before, after));
     all.extend(wholes::emptied_schemas(before, after));
+    all.extend(new);
     all
 }
 
 /// Whether a property is there on both sides, with the same values.
-fn stays(was: &Field, now: &Field) -> bool {
+pub fn stays(was: &Field, now: &Field) -> bool {
     was.id == now.id && was.keeps_values(now)
 }
 
@@ -539,6 +624,11 @@ impl Steps {
                 self.tie(table, &of, &column);
             }
             self.added.push(format!("ALTER TABLE {table} {add};"));
+            // What leads to a record is found from it.
+            if field.field_type == FieldType::Link {
+                self.added
+                    .push(format!("CREATE INDEX ON {table} (\"{column}\");"));
+            }
             return;
         }
         let Some(inner) = holder.table(field) else {
@@ -587,6 +677,9 @@ impl Steps {
             quoted(name),
             owners.join(", ")
         ));
+        if field.field_type == FieldType::Link {
+            self.added.push(format!("CREATE INDEX ON {name} (value);"));
+        }
         if Storage::of(field) == Storage::Group {
             for field in properties.fields_of(inner.schema) {
                 self.create(&inner, field, properties);
@@ -704,7 +797,8 @@ fn inner_value(
     ))
 }
 
-/// Columns of the records where anything can be written.
+/// Columns of the records where anything can be written: a number that the CRM gave is not what
+/// someone wrote.
 pub fn free_columns(table: &Table, settings: &SettingsState) -> Vec<String> {
     let properties = Properties::of(settings);
     let Some(root) = properties.root(table) else {
@@ -713,7 +807,7 @@ pub fn free_columns(table: &Table, settings: &SettingsState) -> Vec<String> {
     let fields = properties.fields_of(root.schema).into_iter();
     fields
         .filter(|field| Storage::of(field) == Storage::Column)
-        .filter(|field| field.field_type == FieldType::Text)
+        .filter(|field| field.field_type == FieldType::Text && !field.is_numbered())
         .filter_map(|field| root.column(field))
         .collect()
 }
@@ -727,6 +821,7 @@ pub fn links(table: &Table, settings: &SettingsState) -> Vec<(String, String)> {
     };
     let fields = properties.fields_of(root.schema).into_iter();
     fields
+        .filter(|field| Storage::of(field) == Storage::Column)
         .filter_map(|field| Some((root.column(field)?, field.target.clone()?)))
         .collect()
 }
@@ -741,9 +836,16 @@ pub fn inner_tables(table: &Table, settings: &SettingsState) -> Vec<Inner> {
                 continue;
             }
             let grouped = !holder.inner.is_empty();
+            // Nothing tells a copy which records the rows of a linked table lead to.
+            let stays = field.names().is_some()
+                || (field.field_type == FieldType::Link && table.owner.is_some());
             tables.extend(holder.table(field).map(|inner| Inner {
                 name: inner.name().to_owned(),
-                free: grouped || matches!(field.field_type, FieldType::Text | FieldType::Object),
+                people: stays,
+                target: field.target.clone(),
+                free: grouped
+                    || stays
+                    || matches!(field.field_type, FieldType::Text | FieldType::Object),
             }));
         }
     }
@@ -839,10 +941,36 @@ fn values_gone(
     removals
 }
 
+/// Ids of the schemas whose fields tell who someone is until someone says otherwise: see
+/// [`Field::personal`].
+fn about_people(tables: &'static [Table], state: &SettingsState) -> HashSet<String> {
+    let objects = own::objects(tables, state);
+    let linked = linked::told(state, &objects).into_iter();
+    let tables = tables.iter().chain(linked.map(|own| &own.table));
+    let people: HashSet<&str> = tables
+        .filter(|table| table.people)
+        .map(|table| table.target)
+        .collect();
+    let schemas = wholes::rows(state, SCHEMAS).iter();
+    schemas
+        .filter(|schema| {
+            let target = schema["target"].as_str();
+            target.is_some_and(|target| people.contains(target)) || is_event(target)
+        })
+        .filter_map(|schema| Some(schema["id"].as_str()?.to_owned()))
+        .collect()
+}
+
 /// Gives the settings of a former version the form that the migrations 0005,
-/// 0008, 0011, 0013, 0014 and 0015 gave to the tables.
-pub fn upgrade(state: &mut SettingsState) {
+/// 0008, 0011, 0013, 0014, 0015, 0016, 0019, 0020 and 0021 gave to the tables.
+pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
     wholes::upgrade(state);
+    for row in state.get_mut(EVENTS).into_iter().flatten() {
+        if let Some(event) = row.as_object_mut() {
+            event.entry("roles").or_insert(Value::Array(Vec::new()));
+        }
+    }
+    let about_people = about_people(tables, state);
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {
             continue;
@@ -853,8 +981,56 @@ pub fn upgrade(state: &mut SettingsState) {
                 field.insert("type".to_owned(), "text".into());
             }
         }
-        for column in ["norm", "minimum", "maximum", "target"] {
+        for column in [
+            "norm",
+            "minimum",
+            "maximum",
+            "target",
+            "guard",
+            "search_guard",
+            "accepts",
+            "max_size",
+            "numbering",
+        ] {
             field.entry(column).or_insert(Value::Null);
+        }
+        let usual = match field["type"] == "text" {
+            true => "single_line".into(),
+            false => Value::Null,
+        };
+        field.entry("format").or_insert(usual);
+        let schema = field["schema_id"].as_str();
+        let usual = schema.is_some_and(|schema| about_people.contains(schema));
+        let personal = field.entry("personal").or_insert(usual.into());
+        // For a while, there was no answer where nobody can be.
+        if personal.is_null() {
+            *personal = false.into();
+        }
+        field.entry("masked").or_insert(false.into());
+        field.entry("searchable").or_insert(false.into());
+        let usual = crate::model::visible_characters();
+        field.entry("visible_characters").or_insert(usual.into());
+        field.entry("seen_by").or_insert(Value::Array(Vec::new()));
+        field.entry("needs_approval").or_insert(false.into());
+        let nobody = Value::Array(Vec::new());
+        field.entry("approvers").or_insert(nobody);
+        field.entry("among_team").or_insert(Value::Null);
+        field.entry("opens_record").or_insert(false.into());
+        field.entry("tells_history").or_insert(false.into());
+        field.entry("only_one").or_insert(false.into());
+        field.entry("always_one").or_insert(false.into());
+    }
+    for row in state.get_mut(linked::LINKED).into_iter().flatten() {
+        if let Some(linked) = row.as_object_mut() {
+            linked.entry("kind").or_insert("lines".into());
+            linked.entry("guard").or_insert(Value::Null);
+            linked.entry("host").or_insert(Value::Null);
+        }
+    }
+    for row in state.get_mut(own::OBJECTS).into_iter().flatten() {
+        if let Some(object) = row.as_object_mut() {
+            object.entry(retention::YEARS_KEY).or_insert(Value::Null);
+            object.entry(retention::FROM_KEY).or_insert(Value::Null);
         }
     }
     for row in state.get_mut(REFERENCE).into_iter().flatten() {
@@ -893,7 +1069,10 @@ pub fn corrections(
             let counts = tables
                 .iter()
                 .filter_map(|table| old.several(table, field.id));
-            Correction::several_values(field.id, counts.collect())
+            let first = tables
+                .iter()
+                .flat_map(|table| old.only_first(table, field.id));
+            Correction::several_values(field.id, counts.collect()).erase(first.collect())
         })
         .collect()
 }

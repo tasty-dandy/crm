@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::catalogue::{Catalogue, ObjectType, Part, Properties};
 use super::history::{Change, changes_of};
+use crate::masks::Masks;
 use crate::{Error, Result, TenantTx};
 
 /// An event, as given to a [`super::Listener`].
@@ -20,15 +21,19 @@ pub struct Occurrence {
     pub id: Uuid,
     /// E.g. `account.updated`.
     pub name: String,
-    /// E.g. `account`.
+    /// E.g. `account`. [`super::BUSINESS`] for an event of the tenant without a record.
     pub object_type: String,
-    pub object_id: Uuid,
+    /// `None` only for such an event.
+    pub object_id: Option<Uuid>,
     /// Form of the data. See [`super::EventType::version`].
     pub version: i32,
     pub occurred_at: DateTime<Utc>,
     /// `user:<id>`, `token:<label>`, `system:<listener>`...
     pub actor: String,
     pub operation_id: Uuid,
+    /// The one just before about the same object. `None` for the first one, and without
+    /// an object.
+    pub previous_id: Option<Uuid>,
     /// The event whose handling led to this one, if any.
     pub cause_id: Option<Uuid>,
     /// The first of the chain, and who was at the origin.
@@ -42,7 +47,8 @@ pub struct Occurrence {
     pub changed: Vec<String>,
     /// The other objects concerned.
     pub related: Vec<Related>,
-    /// What was given to [`super::remind`], for an event asked for later.
+    /// What was given to [`super::remind`], for an event asked for later. The
+    /// [`super::SentEvent`] of one that the tenant made.
     pub data: Option<Value>,
 }
 
@@ -58,11 +64,12 @@ struct Row {
     uid: Uuid,
     kind: String,
     object_type: String,
-    entity_id: Uuid,
+    entity_id: Option<Uuid>,
     version: i32,
     occurred_at: DateTime<Utc>,
     actor: String,
     operation_id: Uuid,
+    previous_id: Option<Uuid>,
     cause_id: Option<Uuid>,
     root_id: Option<Uuid>,
     root_actor: Option<String>,
@@ -76,22 +83,32 @@ struct Row {
 /// Reads an event, and the object as the event left it. `id` is its number.
 pub(super) async fn read(tx: &mut TenantTx, catalogue: &Catalogue, id: i64) -> Result<Occurrence> {
     let row: Row = sqlx::query_as(
-        "SELECT uid, kind, object_type, entity_id, version, occurred_at, actor, operation_id,
-                cause_id, root_id, root_actor, related, payload, tracking_id
-         FROM kernel.events WHERE id = $1",
+        "SELECT uid, kind, COALESCE(entity_type, object_type) AS object_type, entity_id, version,
+                occurred_at, actor, operation_id, cause_id, root_id, root_actor, related,
+                payload, tracking_id,
+                -- The events of an older program do not tell it.
+                COALESCE(previous_id, (SELECT p.uid FROM kernel.events p
+                                       WHERE p.entity_id = e.entity_id AND p.id < e.id
+                                       ORDER BY p.id DESC LIMIT 1)) AS previous_id
+         FROM kernel.events e WHERE id = $1",
     )
     .bind(id)
     .fetch_one(tx.conn())
     .await?;
-    let object = catalogue
-        .object(&row.object_type)
-        .ok_or_else(|| Error::Internal(format!("unknown type of object: {}", row.object_type)))?;
-    let past = Past {
-        id: row.entity_id,
-        until: row.tracking_id,
-        at: row.occurred_at,
+    let (state, changed) = match row.entity_id {
+        Some(id) => {
+            let object = catalogue.object(&row.object_type).ok_or_else(|| {
+                Error::Internal(format!("unknown type of object: {}", row.object_type))
+            })?;
+            let past = Past {
+                id,
+                until: row.tracking_id,
+                at: row.occurred_at,
+            };
+            past.read(tx, object, row.operation_id).await?
+        }
+        None => Default::default(),
     };
-    let (state, changed) = past.read(tx, object, row.operation_id).await?;
     Ok(Occurrence {
         id: row.uid,
         name: row.kind,
@@ -101,6 +118,7 @@ pub(super) async fn read(tx: &mut TenantTx, catalogue: &Catalogue, id: i64) -> R
         occurred_at: row.occurred_at,
         actor: row.actor,
         operation_id: row.operation_id,
+        previous_id: row.previous_id,
         cause_id: row.cause_id,
         root_id: row.root_id,
         root_actor: row.root_actor,
@@ -217,8 +235,13 @@ impl Past {
         .bind(last)
         .fetch_all(tx.conn())
         .await?;
+        let masks = Masks::of(tx).await?;
         rows.into_iter()
-            .map(|row| Ok(serde_json::from_value(row)?))
+            .map(|row| {
+                let mut row: Fields = serde_json::from_value(row)?;
+                masks.hide(table, &mut row);
+                Ok(row)
+            })
             .collect()
     }
 }

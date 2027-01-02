@@ -38,6 +38,8 @@ const known: Known = {
   types: [
     {
       object: "account",
+      is_event: false,
+      is_row: false,
       one: { fr: "Compte" },
       many: { fr: "Comptes" },
       read: "accounts.read",
@@ -70,6 +72,8 @@ const known: Known = {
     },
     {
       object: "contact",
+      is_event: false,
+      is_row: false,
       one: { fr: "Contact" },
       many: { fr: "Contacts" },
       read: "contacts.read",
@@ -77,7 +81,16 @@ const known: Known = {
       relations: [],
     },
   ],
-  countries: [{ iso2: "FR", iso3: "FRA", names: { fr: "France" }, cultures: [], has_holidays: true }],
+  countries: [
+    {
+      iso2: "FR",
+      iso3: "FRA",
+      names: { fr: "France" },
+      cultures: [],
+      currencies: ["EUR"],
+      has_holidays: true,
+    },
+  ],
   lists: [
     {
       key: "accounts.industries",

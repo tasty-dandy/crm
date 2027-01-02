@@ -1,0 +1,15 @@
+.hint {
+  position: fixed;
+  inset: auto;
+  max-width: min(300px, calc(100vw - 16px));
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgb(21 27 46 / 22%);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.5;
+  pointer-events: none;
+}

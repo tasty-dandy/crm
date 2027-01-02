@@ -9,13 +9,20 @@ test("every place has its address", () => {
     { kind: "field", table: MAIN, field: "name" },
     { kind: "newField", table: MAIN, group: null },
     { kind: "newField", table: MAIN, group: "1" },
+    { kind: "rule", table: MAIN, rule: "3" },
+    { kind: "newRule", table: MAIN },
     { kind: "value", table: "accounts.industries", value: "2" },
     { kind: "newValue", table: "accounts.industries", parent: null },
     { kind: "newValue", table: "accounts.industries", parent: "2" },
     { kind: "link", link: "accounts.accounts.industry" },
     { kind: "norm", norm: "contract_number" },
     { kind: "newNorm" },
+    { kind: "refusal", refusal: "5" },
+    { kind: "newRefusal" },
     { kind: "newTable" },
+    { kind: "newSpecialization" },
+    { kind: "newRowSpecialization", table: "accounts.addresses" },
+    { kind: "newList" },
     { kind: "references" },
     { kind: "reference", reference: "3" },
     { kind: "newReference" },
@@ -31,7 +38,7 @@ test("the address of an object shows its table", () => {
 });
 
 test("other addresses lead nowhere", () => {
-  for (const rest of ["autre", "tables", "tables/a/champs", "tables/a/valeurs/1/x", "liaisons", "normes", "normes/a/b", "nouvelle-norme/a", "nouvelle-table/a", "donnees/a/b", "nouvelle-donnee/a"]) {
+  for (const rest of ["autre", "tables", "tables/a/champs", "tables/a/regles", "tables/a/regles/1/x", "tables/a/valeurs/1/x", "liaisons", "refus", "refus/a/b", "nouveau-refus/a", "normes", "normes/a/b", "nouvelle-norme/a", "nouvelle-table/a", "nouvelle-specialisation/a", "nouvelle-liste/a", "donnees/a/b", "nouvelle-donnee/a"]) {
     expect(placeOf(rest, MAIN)).toBeNull();
   }
 });

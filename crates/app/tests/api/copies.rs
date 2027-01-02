@@ -9,6 +9,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgConnectOptions;
 use uuid::Uuid;
 
+use crate::batches::hold;
 use crate::common::{Client, app_with, db, inside, secret_key};
 use crate::git::{GitService, KEY};
 
@@ -18,7 +19,7 @@ const OFFER: &str = "/environments/copies";
 pub struct Company {
     pub client: Client,
     pub id: Uuid,
-    customer: Value,
+    pub customer: Value,
     pub git: std::sync::Arc<GitService>,
     pub main: Value,
 }
@@ -198,6 +199,20 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
         }
         columns.push(made);
     }
+    // Those who are there are not in a copy.
+    for (key, target, multiple) in [
+        ("sellers", "user", true),
+        ("backup", "user", false),
+        ("crew", "team", true),
+    ] {
+        let fields = crate::objects::schema_of(claire, "accounts").await;
+        let field = json!({ "key": key, "labels": { "fr": key }, "type": "link",
+                            "target": target, "multiple": multiple, "opens_record": true });
+        claire.ok("POST", &fields, field).await;
+    }
+    let crew = claire
+        .ok("POST", "/teams", json!({ "name": "Ventes" }))
+        .await;
     let belgian = json!({ "name": "Norélia", "slug": "norelia", "country": "BE" });
     claire.ok("PUT", "/tenant", belgian).await;
     norelia.link().await;
@@ -208,14 +223,15 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     let me = claire.get("/auth/me").await.1["user"]["id"].clone();
     let change = json!({ "version": 1, "account": {
         "name": "Durand Nantes", "status": "customer", "parent_id": parent,
-        "assigned_user_id": me, "extended": { "headcount": 12, "tags": ["b", "a"] },
+        "assigned_user_id": me, "extended": { "headcount": 12, "tags": ["b", "a"],
+            "sellers": [me], "backup": me, "crew": [crew["id"]] },
     } });
     claire
         .ok("PUT", &format!("/accounts/{child}"), change)
         .await;
     let hours = json!({ "hours": "8 h", "days": ["lundi", "mardi"] });
     let address = json!({ "kind": "billing", "line1": "1 rue", "city": "Nantes",
-                          "country": "FR", "extended": hours });
+                          "country": "FR", "is_primary": true, "extended": hours });
     let addresses = format!("/accounts/{child}/addresses");
     claire.ok("POST", &addresses, address).await;
     let contact = json!({
@@ -286,6 +302,7 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     );
     // Those of an address too.
     assert_eq!(account["addresses"][0]["extended"], hours);
+    assert_eq!(account["addresses"][0]["is_primary"], true);
     assert_eq!(account["assigned_user_id"], Value::Null);
     let contacts = recette.ok("GET", "/contacts", Value::Null).await;
     assert!(
@@ -328,10 +345,11 @@ async fn a_copy_has_the_settings_and_nobody_real(pool: PgPool) {
     assert_eq!(count(&production, "accounts.accounts").await, 2);
 
     // The settings stay as they are, in both.
-    for (client, locked) in [(claire, true), (&recette, true)] {
+    hold(&pool, "Recette").await;
+    for client in [claire, &recette] {
         let path = format!("/auth/access/{}", client.tenant.as_ref().unwrap());
         let access = client.ok("GET", &path, Value::Null).await;
-        assert_eq!(access["settings_locked"], locked);
+        assert_eq!(access["settings_locked"], client.tenant == claire.tenant);
         assert_eq!(access["country"], "BE");
         for (method, path, body) in [
             (

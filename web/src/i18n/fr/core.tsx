@@ -15,6 +15,17 @@ export default {
   wrongPassword:
     "E-mail ou mot de passe incorrect. Après 10 essais, la connexion est bloquée 15 minutes.",
   lostPassword: "Mot de passe perdu ? Contactez le support du CRM.",
+  forgottenPassword: "Mot de passe oublié ?",
+  forgottenTitle: "Mot de passe oublié",
+  forgottenIntro: "Recevez un lien pour en choisir un autre.",
+  sendMeLink: "Recevoir un lien",
+  linkMaySent: (email: string) => `Si un accès existe pour ${email}, un e-mail vient de partir. Le lien sert une fois, pendant 1 heure.`,
+  nothingReceived: "Rien reçu ? Regardez dans les indésirables, ou redemandez un lien dans quelques minutes.",
+  newPasswordTitle: "Nouveau mot de passe",
+  newPasswordFor: (email: string) => `Pour ${email}`,
+  closesSessions: "Toutes vos connexions ouvertes seront fermées, sur tous vos appareils.",
+  saveAndSignIn: "Enregistrer et me connecter",
+  sendMeNewLink: "Recevoir un nouveau lien",
   otherServices:
     "Vous utilisez Google, Microsoft ou un autre service ? Saisissez votre e-mail, ou ouvrez l'adresse de votre entreprise.",
   unknownAddress: "Adresse inconnue",
@@ -54,7 +65,7 @@ export default {
   signUps: "Inscriptions",
   validateEmails: "Valider les adresses e-mail",
   validateEmailsLocked:
-    "Pas encore disponible : le CRM n'envoie pas d'e-mails. En attendant, toute personne qui s'inscrit entre sans que son adresse soit vérifiée.",
+    "Pas encore disponible. En attendant, toute personne qui s'inscrit entre sans que son adresse soit vérifiée.",
 
   invitation: "Invitation",
   invitationIntro: "Rejoignez votre équipe dans le CRM.",
@@ -102,6 +113,10 @@ export default {
   copyGoneIntro: (name: string) => `La copie « ${name} » n'existe plus.`,
   copyGoneHelp: "Un administrateur de l'entreprise l'a supprimée. Votre travail dans les autres entreprises n'est pas touché.",
   seeMyTenants: "Voir mes entreprises",
+  crashed: "Cette page a rencontré un problème",
+  crashedHelp: "Ce n'est pas de votre fait. Rechargez la page, ou allez ailleurs. Ce qui n'était pas enregistré est perdu.",
+  reload: "Recharger la page",
+  crashDetails: "Détail technique, pour signaler le problème",
   unknownPage: "Page introuvable",
   unknownPageTitle: "Cette page n'existe pas",
   backHome: "Revenir à l'accueil",
@@ -133,6 +148,21 @@ export default {
       continueront de marcher.
     </>
   ),
+
+  acceptedCurrencies: "Devises acceptées",
+  acceptedCurrenciesHelp: "Celles dans lesquelles votre entreprise travaille. Au départ : celle du pays de référence.",
+  currency: "Devise",
+  /** `currency` and `country`: their names. */
+  proposedCurrency: (currency: string, country: string) =>
+    `Pays de référence : ${country}. Sa devise, ${currency}, n'est pas acceptée.`,
+  acceptThis: (currency: string) => `Accepter : ${currency}`,
+  acceptOne: "Accepter",
+  searchCurrencies: "Nom, code ou pays",
+  noSuchCurrency: "Aucune devise ne correspond.",
+  alreadyAccepted: "Déjà acceptée",
+  currencyAccepted: (currency: string) => `Devise acceptée : ${currency}.`,
+  currencyReferred: (currency: string) => `Devise de référence : ${currency}.`,
+  currencyRemoved: (currency: string) => `Devise retirée : ${currency}.`,
 
   languages: "Langues",
   languagesHelp:
@@ -172,9 +202,11 @@ export default {
 
   countries: "Pays",
   countriesHelp: "Commun à toutes les entreprises. Les comptes et les adresses choisissent leur pays dans cette liste.",
-  searchCountries: "Pays, code, culture, langue ou LCID",
+  searchCountries: "Pays, devise, culture, langue ou code",
   countryCount: (count: number) => plural(count, "pays", "pays"),
   noCountry: "Aucun pays ne correspond.",
+  currencies: "Devises",
+  noCurrency: "Aucune",
   cultures: "Cultures",
   cultureCount: (count: number) => plural(count, "culture", "cultures"),
   noCulture: "Aucune",

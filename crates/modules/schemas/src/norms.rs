@@ -5,9 +5,11 @@ use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::routing::{get, post, put};
+use crm_kernel::actions::Action;
 use crm_kernel::culture::{self, Labels, Language};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::text::required;
+use crm_kernel::uses::{self, Setting};
 use crm_kernel::{
     Context, Db, Error, Kept, Permission, Reason as Common, Result, SettingsState, TenantTx, events,
 };
@@ -18,6 +20,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::is_key;
+use crate::norm_building::{self, NormDeed};
 use crate::rules::{self, Norm};
 use crate::{Reason, WRITE, objects, store};
 
@@ -31,6 +34,8 @@ pub fn routes() -> Router<Db> {
     Router::new()
         .route("/", get(all).post(add))
         .route("/try", post(attempt))
+        // No key has a `-`.
+        .route("/all-actions", get(actions))
         .route("/{key}", put(update).delete(remove))
 }
 
@@ -43,6 +48,9 @@ pub async fn find(tx: &mut TenantTx, keys: &[String]) -> Result<Vec<Norm>> {
             .await?,
     )
 }
+
+/// Kind of a norm among the settings that others use.
+pub const NORM: &str = "norm";
 
 /// Checks that a property can have this norm.
 pub async fn check(tx: &mut TenantTx, key: Option<&str>) -> Result<()> {
@@ -72,42 +80,55 @@ async fn all(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Norm>>> {
     Ok(Json(norms))
 }
 
+/// The buttons of the grids of the norms.
+async fn actions(State(db): State<Db>, ctx: Context) -> Result<Json<Vec<Action<NormDeed>>>> {
+    let mut tx = db.begin(&ctx, Permission::Member).await?;
+    Ok(Json(norm_building::actions(&mut tx).await?))
+}
+
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
-struct NormInput {
+pub struct NormInput {
     /// Made from its name by default.
     #[ts(optional)]
-    key: Option<String>,
-    labels: Labels,
+    pub key: Option<String>,
+    pub labels: Labels,
     /// A regular expression for the whole value.
-    pattern: String,
+    pub pattern: String,
     /// A value that respects it.
-    example: String,
+    pub example: String,
     /// Shown when a value is refused.
-    messages: Labels,
+    pub messages: Labels,
 }
 
 /// What may change once it exists: its key may not.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
-struct NormUpdate {
-    labels: Labels,
-    pattern: String,
-    example: String,
-    messages: Labels,
+pub struct NormUpdate {
+    pub labels: Labels,
+    pub pattern: String,
+    pub example: String,
+    pub messages: Labels,
 }
 
 impl NormUpdate {
-    fn validated(self, reference: Language) -> Result<Self> {
-        let labels = self.labels.validated("labels", reference)?;
+    /// Refuses a rule that is not right, or an example that does not respect it.
+    pub fn check(&self) -> Result<()> {
         let pattern = checked_pattern(&self.pattern)?;
-        let example = required("example", self.example)?;
-        let accepted = rules::accepts(&pattern, &example);
+        let accepted = rules::accepts(&pattern, &required("example", self.example.clone())?);
         if !accepted.map_err(|reason| Error::invalid(reason).on("pattern"))? {
             return Err(Error::invalid(Reason::ExampleRefused).on("example"));
         }
+        Ok(())
+    }
+
+    fn validated(self, reference: Language) -> Result<Self> {
+        let labels = self.labels.clone().validated("labels", reference)?;
+        self.check()?;
+        let pattern = checked_pattern(&self.pattern)?;
+        let example = required("example", self.example)?;
         let messages = self.messages.validated("messages", reference)?;
         Ok(Self {
             labels,
@@ -118,7 +139,7 @@ impl NormUpdate {
     }
 }
 
-fn checked_pattern(pattern: &str) -> Result<String> {
+pub fn checked_pattern(pattern: &str) -> Result<String> {
     // No value starts or ends with a space.
     let pattern = pattern.trim();
     let refused = |reason: Common| Err(Error::invalid(reason).on("pattern"));
@@ -140,7 +161,13 @@ async fn add(
     Json(input): Json<NormInput>,
 ) -> Result<(StatusCode, Json<Norm>)> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let language = culture::reference(&mut tx).await?.language();
+    let norm = create(&mut tx, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(norm)))
+}
+
+pub async fn create(tx: &mut TenantTx, input: NormInput) -> Result<Norm> {
+    let language = culture::reference(tx).await?.language();
     let key = input.key;
     let input = NormUpdate {
         labels: input.labels,
@@ -150,13 +177,13 @@ async fn add(
     };
     let input = input.validated(language)?;
     // Their names and their keys are looked at one after the other.
-    store::lock_structure(&mut tx).await?;
-    check_labels(&mut tx, &input.labels, None).await?;
+    store::lock_structure(tx).await?;
+    check_labels(tx, &input.labels, None).await?;
     if let Some(key) = &key {
         if !is_key(key) {
             return Err(Error::invalid(Reason::ValueKeyFormat).on("key"));
         }
-        if !find(&mut tx, std::slice::from_ref(key)).await?.is_empty() {
+        if !find(tx, std::slice::from_ref(key)).await?.is_empty() {
             let key = key.clone();
             return Err(Error::conflict(Reason::KeyTaken { key }).on("key"));
         }
@@ -174,9 +201,8 @@ async fn add(
     .bind(Jsonb(input.messages))
     .fetch_one(tx.conn())
     .await?;
-    events::record(&mut tx, objects::NORM_CREATED, norm.id).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(norm)))
+    events::record(tx, objects::NORM_CREATED, norm.id).await?;
+    Ok(norm)
 }
 
 /// One that the tenant made, until the end of the transaction.
@@ -193,13 +219,19 @@ async fn update(
     Json(input): Json<NormUpdate>,
 ) -> Result<Json<Norm>> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    let language = culture::reference(&mut tx).await?.language();
+    let norm = change(&mut tx, &key, input).await?;
+    tx.commit().await?;
+    Ok(Json(norm))
+}
+
+pub async fn change(tx: &mut TenantTx, key: &str, input: NormUpdate) -> Result<Norm> {
+    let language = culture::reference(tx).await?.language();
     let input = input.validated(language)?;
-    store::lock_structure(&mut tx).await?;
-    let before = own(&mut tx, &key).await?;
+    store::lock_structure(tx).await?;
+    let before = own(tx, key).await?;
     // One named before the CRM had the same norm can still be changed.
     let changed = input.labels.changed_from(&before.labels);
-    check_labels(&mut tx, &changed, Some(&key)).await?;
+    check_labels(tx, &changed, Some(key)).await?;
     let norm = sqlx::query_as(
         "UPDATE schemas.norms SET labels = $2, pattern = $3, example = $4, messages = $5
          WHERE id = $1 RETURNING *",
@@ -211,33 +243,42 @@ async fn update(
     .bind(Jsonb(input.messages))
     .fetch_one(tx.conn())
     .await?;
-    events::record(&mut tx, objects::NORM_UPDATED, before.id).await?;
+    events::record(tx, objects::NORM_UPDATED, before.id).await?;
+    Ok(norm)
+}
+
+async fn remove(State(db): State<Db>, ctx: Context, Path(key): Path<String>) -> Result<StatusCode> {
+    let mut tx = db.begin(&ctx, WRITE).await?;
+    delete(&mut tx, &key).await?;
     tx.commit().await?;
-    Ok(Json(norm))
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Deletes a norm of the tenant, unless a property has it, archived or in a
-/// group.
-async fn remove(State(db): State<Db>, ctx: Context, Path(key): Path<String>) -> Result<StatusCode> {
-    let mut tx = db.begin(&ctx, WRITE).await?;
+/// group, or something of another module.
+pub async fn delete(tx: &mut TenantTx, key: &str) -> Result<()> {
     // Nobody gives it to a property meanwhile.
-    store::lock_structure(&mut tx).await?;
-    let norm = own(&mut tx, &key).await?;
+    store::lock_structure(tx).await?;
+    let norm = own(tx, key).await?;
     let used: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT FROM schemas.fields WHERE norm = $1)")
-            .bind(&key)
+            .bind(key)
             .fetch_one(tx.conn())
             .await?;
     if used {
         return Err(Error::conflict(Reason::NormUsed));
     }
+    let setting = Setting {
+        kind: NORM,
+        within: "",
+        key,
+    };
+    uses::check_none(tx, setting).await?;
     sqlx::query("DELETE FROM schemas.norms WHERE id = $1")
         .bind(norm.id)
         .execute(tx.conn())
         .await?;
-    events::record(&mut tx, objects::NORM_DELETED, norm.id).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    events::record(tx, objects::NORM_DELETED, norm.id).await
 }
 
 /// Two norms never have the same name, in the same language.

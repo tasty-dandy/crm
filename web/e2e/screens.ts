@@ -225,7 +225,7 @@ export async function customize(page: Page) {
 }
 
 export async function save(page: Page) {
-  await press(page.locator(".arrange-bar"), "Enregistrer");
+  await press(page, "Enregistrer");
 }
 
 /** Back on the page itself. */
@@ -261,7 +261,7 @@ export async function simple(company: Company, page: Page) {
   const definition = { places: { title: information("record.name") } };
   await widget(claire, "Équipe", "list", "contact", definition);
   await lay(claire, [
-    { ...section("main", "full", [placed("equipe", ["contacts"])]), name: "Principale" },
+    { ...section("main", "full", [placed("equipe", ["contacts"])]), labels: { fr: "Principale" } },
   ]);
   await claire.open(page, `comptes/${quai.id}`);
   await loaded(page);

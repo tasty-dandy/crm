@@ -14,10 +14,15 @@
 //!
 //! Both answers come from the same SQL, so they always agree: see `query.rs`.
 //!
+//! A module that this one is made on names a guard through
+//! [`crm_kernel::conditions`]: the fields that lead to a record do.
+//!
 //! What a module does with several guards at once goes through [`Conditions`]. The
 //! [`Catalogue`] tells what every type of record says and leads to: the widgets
 //! read it too, for nothing to be declared twice.
 
+mod building;
+mod building_words;
 mod check;
 mod information;
 mod model;
@@ -28,18 +33,29 @@ mod routes;
 mod store;
 
 use axum::Router;
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::conditions::{Asked, Condition};
+use crm_kernel::culture::Labels;
+use crm_kernel::deeds::Deed;
+use crm_kernel::elements::{self, Detail, Element, Row};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::records::Values;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
     Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 
+pub use check::check_value;
 pub use information::{
-    Catalogue, Information, Kind, Link, Place, Property, Via, find, read, way_back_from,
+    Catalogue, Information, Kind, Link, Place, Property, SentType, Via, find, read, way_back_from,
 };
+pub use model::Guard;
 pub use query::{Filter, Subject};
 pub use reason::Reason;
-pub use store::{Conditions, check, check_all, filter, is_met};
+pub use store::{
+    Conditions, Narrowing, all, check, check_all, filter, is_met, is_met_among, measured, names,
+    object_of, unsuited,
+};
 
 /// Kind of a guard among the settings that others use.
 pub const GUARD: &str = "guard";
@@ -99,12 +115,90 @@ impl Module for Guards {
         Box::pin(store::unsound(tx))
     }
 
+    fn condition<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        asked: &'a Asked<'a>,
+    ) -> BoxFuture<'a, Result<Option<Condition>>> {
+        Box::pin(async { store::condition(tx, asked).await.map(Some) })
+    }
+
+    fn conditions_about<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        object: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<(String, Labels)>>> {
+        Box::pin(async move {
+            let mut all = store::all(tx).await?;
+            all.retain(|guard| guard.object == object && guard.other.is_none());
+            Ok(all.into_iter().map(|one| (one.key, one.labels)).collect())
+        })
+    }
+
     fn uses<'a>(
         &'a self,
         tx: &'a mut TenantTx,
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::relying_on(tx, setting))
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(elements::rows(
+            tx,
+            elements::Kind::Guard,
+            TABLE,
+            Row {
+                module: "NULL::text",
+                archived_at: "schemas.archived_at(object)",
+                ..elements::IN_A_MODULE
+            },
+        ))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(building::detail(tx, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, site, key, given))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(building::confirmation(tx, site, key))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(building::build(tx, site, key, values))
     }
 
     fn routes(&self) -> Router<Db> {

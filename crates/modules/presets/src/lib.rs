@@ -6,11 +6,18 @@
 //! target.
 //!
 //! They fill forms, and impose nothing: the modules know nothing of them, and check
-//! what they receive as usual. What can be filled comes from what each module
+//! what they receive as usual. An import can also have one, for the records that it makes:
+//! see [`Filling`]. What can be filled comes from what each module
 //! declares of its tables: see `fillable.rs`. How each field is filled is told by its
 //! [`model::Fill`]: a constant, or a copy of a
 //! source: the tenant, the person signed in, or the records that a new row belongs to (`source.rs`).
+//!
+//! The actions of the workflows fill their fields in the same words, with more ways
+//! that no form has: a link to a record, a day counted from a step, and a text with holes,
+//! that a guard can choose.
 
+mod building;
+mod building_words;
 pub mod fillable;
 mod model;
 mod objects;
@@ -20,14 +27,24 @@ mod source;
 mod store;
 
 use axum::Router;
+use crm_kernel::building::{Built, Form, Site};
+use crm_kernel::culture::Labels;
+use crm_kernel::deeds::Deed;
+use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, ObjectType};
+use crm_kernel::records::Values;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
     Db, Migration, Module, Permission, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use crm_schemas::Table;
 
+pub use model::{
+    AvailablePreset, Case, Composed, Fill, Fills, Hole, Look, Part, Sharing, Since, Way,
+};
 pub use reason::Reason;
+pub use source::{Row, row};
+pub use store::{Filled, Filling, available, chosen, offered};
 
 /// Kind of a preset among what uses a setting.
 pub const PRESET: &str = "preset";
@@ -103,6 +120,55 @@ impl Module for Presets {
         setting: &'a Setting<'a>,
     ) -> BoxFuture<'a, Result<Vec<Usage>>> {
         Box::pin(store::relying_on(tx, self.tables, setting))
+    }
+
+    fn elements<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Element>>> {
+        Box::pin(store::elements(tx))
+    }
+
+    fn element<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        element: &'a Element,
+    ) -> BoxFuture<'a, Result<Option<Detail>>> {
+        Box::pin(building::detail(tx, self.tables, element))
+    }
+
+    fn build_deeds<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+    ) -> BoxFuture<'a, Result<Vec<Deed>>> {
+        Box::pin(building::deeds(tx, site))
+    }
+
+    fn build_form<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        given: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Form>>> {
+        Box::pin(building::form(tx, self.tables, site, key, given))
+    }
+
+    fn build_confirmation<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Labels>>> {
+        Box::pin(building::confirmation(tx, site, key))
+    }
+
+    fn build<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        site: &'a Site,
+        key: &'a str,
+        values: &'a Values,
+    ) -> BoxFuture<'a, Result<Option<Built>>> {
+        Box::pin(building::build(tx, self.tables, site, key, values))
     }
 
     fn routes(&self) -> Router<Db> {

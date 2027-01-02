@@ -266,9 +266,11 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let kept = files(&git, "norelia", "v1").await;
     let paths: Vec<_> = kept.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(
-        paths[..15],
+        paths[..28],
         [
             "crm.json",
+            "settings/feed.exposed_objects.json",
+            "settings/feed.views.json",
             "settings/guards.guards.json",
             "settings/kernel.profiles.json",
             "settings/kernel.roles.json",
@@ -276,16 +278,27 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
             "settings/kernel.teams.json",
             "settings/presets.presets.json",
             "settings/presets.profile_presets.json",
+            "settings/refusals.rules.json",
+            "settings/schemas.duplicate_rules.json",
             "settings/schemas.fields.json",
             "settings/schemas.list_values.json",
             "settings/schemas.lists.json",
             "settings/schemas.norms.json",
+            "settings/schemas.personal_fields.json",
             "settings/schemas.schemas.json",
+            "settings/services.categories.json",
+            "settings/services.fills.json",
+            "settings/territories.grid.json",
+            "settings/webhooks.contracts.json",
+            "settings/webhooks.former_keys.json",
+            "settings/webhooks.limits.json",
+            "settings/webhooks.services.json",
+            "settings/webhooks.versions.json",
             "settings/widgets.layouts.json",
             "settings/widgets.widgets.json",
         ]
     );
-    assert_eq!(paths.len(), 16);
+    assert_eq!(paths.len(), 28);
     let all = kept
         .iter()
         .map(|(_, text)| text.as_str())
@@ -302,7 +315,10 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     // Its first administrator holds a profile that goes away.
     let mut tx = database.begin().await.unwrap();
     let admin = r#"SELECT id FROM jsonb_to_recordset($1) r (id uuid, builtin text) WHERE builtin = 'admin'"#;
-    let profiles: Value = serde_json::from_str(&kept[2].1).unwrap();
+    let profiles = kept
+        .iter()
+        .find(|(path, _)| path == "settings/kernel.profiles.json");
+    let profiles: Value = serde_json::from_str(&profiles.unwrap().1).unwrap();
     let admin: uuid::Uuid = sqlx::query_scalar(admin)
         .bind(profiles)
         .fetch_one(&mut *tx)
@@ -321,7 +337,7 @@ async fn the_settings_are_kept_as_a_first_version(pool: PgPool) {
     let url = git.repository("copy").await;
     copy.ok("PUT", REPOSITORY, input(&url)).await;
     let copied = files(&git, "copy", "v1").await;
-    assert_eq!(copied[..13], kept[..13]);
+    assert_eq!(copied[..18], kept[..18]);
     let id = copy.create("Forges", None).await;
     // The columns of the properties are there.
     let change = json!({ "version": 1, "account": {

@@ -137,6 +137,78 @@ const SYSTEM: &[Migration] = &[
         version: 31,
         sql: include_str!("../migrations/system/0031_service_access.sql"),
     },
+    Migration {
+        version: 32,
+        sql: include_str!("../migrations/system/0032_translation.sql"),
+    },
+    Migration {
+        version: 33,
+        sql: include_str!("../migrations/system/0033_receivers.sql"),
+    },
+    Migration {
+        version: 34,
+        sql: include_str!("../migrations/system/0034_connection_keys.sql"),
+    },
+    Migration {
+        version: 35,
+        sql: include_str!("../migrations/system/0035_currencies.sql"),
+    },
+    Migration {
+        version: 36,
+        sql: include_str!("../migrations/system/0036_emails.sql"),
+    },
+    Migration {
+        version: 37,
+        sql: include_str!("../migrations/system/0037_backups.sql"),
+    },
+    Migration {
+        version: 38,
+        sql: include_str!("../migrations/system/0038_entrance.sql"),
+    },
+    Migration {
+        version: 39,
+        sql: include_str!("../migrations/system/0039_agents.sql"),
+    },
+    Migration {
+        version: 40,
+        sql: include_str!("../migrations/system/0040_anonymised.sql"),
+    },
+    Migration {
+        version: 41,
+        sql: include_str!("../migrations/system/0041_retention.sql"),
+    },
+    Migration {
+        version: 42,
+        sql: include_str!("../migrations/system/0042_batch_connections.sql"),
+    },
+    Migration {
+        version: 43,
+        sql: include_str!("../migrations/system/0043_files.sql"),
+    },
+    Migration {
+        version: 44,
+        sql: include_str!("../migrations/system/0044_approved_sites.sql"),
+    },
+    Migration {
+        version: 45,
+        sql: include_str!("../migrations/system/0045_snowflake.sql"),
+    },
+    Migration {
+        version: 46,
+        sql: include_str!("../migrations/system/0046_first_country.sql"),
+    },
+    Migration {
+        version: 47,
+        sql: include_str!("../migrations/system/0047_registries.sql"),
+    },
+    Migration {
+        version: 48,
+        sql: include_str!("../migrations/system/0048_report_visits.sql"),
+    },
+    Migration {
+        version: 49,
+        sql: include_str!("../migrations/system/0049_legal_texts.sql"),
+    },
 ];
 
 /// Longest wait for a table that someone else is using, so that nobody waits
@@ -192,6 +264,126 @@ const TENANT: &[Migration] = &[
         version: 12,
         sql: include_str!("../migrations/company/0012_own_objects.sql"),
     },
+    Migration {
+        version: 13,
+        sql: include_str!("../migrations/company/0013_followers.sql"),
+    },
+    Migration {
+        version: 14,
+        sql: include_str!("../migrations/company/0014_business_events.sql"),
+    },
+    Migration {
+        version: 15,
+        sql: include_str!("../migrations/company/0015_previous_event.sql"),
+    },
+    Migration {
+        version: 16,
+        sql: include_str!("../migrations/company/0016_timezone.sql"),
+    },
+    Migration {
+        version: 17,
+        sql: include_str!("../migrations/company/0017_coming.sql"),
+    },
+    Migration {
+        version: 18,
+        sql: include_str!("../migrations/company/0018_incoming.sql"),
+    },
+    Migration {
+        version: 19,
+        sql: include_str!("../migrations/company/0019_identifiers.sql"),
+    },
+    Migration {
+        version: 20,
+        sql: include_str!("../migrations/company/0020_access_profiles.sql"),
+    },
+    Migration {
+        version: 21,
+        sql: include_str!("../migrations/company/0021_processing.sql"),
+    },
+    Migration {
+        version: 22,
+        sql: include_str!("../migrations/company/0022_connections.sql"),
+    },
+    Migration {
+        version: 23,
+        sql: include_str!("../migrations/company/0023_connection_cut_by.sql"),
+    },
+    Migration {
+        version: 24,
+        sql: include_str!("../migrations/company/0024_trials.sql"),
+    },
+    Migration {
+        version: 25,
+        sql: include_str!("../migrations/company/0025_api_limit.sql"),
+    },
+    Migration {
+        version: 26,
+        sql: include_str!("../migrations/company/0026_blockages.sql"),
+    },
+    Migration {
+        version: 27,
+        sql: include_str!("../migrations/company/0027_checks.sql"),
+    },
+    Migration {
+        version: 28,
+        sql: include_str!("../migrations/company/0028_connection_views.sql"),
+    },
+    Migration {
+        version: 29,
+        sql: include_str!("../migrations/company/0029_people.sql"),
+    },
+    Migration {
+        version: 30,
+        sql: include_str!("../migrations/company/0030_versions.sql"),
+    },
+    Migration {
+        version: 31,
+        sql: include_str!("../migrations/company/0031_tracking_time.sql"),
+    },
+    Migration {
+        version: 32,
+        sql: include_str!("../migrations/company/0032_retention.sql"),
+    },
+    Migration {
+        version: 33,
+        sql: include_str!("../migrations/company/0033_live_settings.sql"),
+    },
+    Migration {
+        version: 34,
+        sql: include_str!("../migrations/company/0034_named_people.sql"),
+    },
+    Migration {
+        version: 35,
+        sql: include_str!("../migrations/company/0035_files.sql"),
+    },
+    Migration {
+        version: 36,
+        sql: include_str!("../migrations/company/0036_open_records.sql"),
+    },
+    Migration {
+        version: 37,
+        sql: include_str!("../migrations/company/0037_merged.sql"),
+    },
+    Migration {
+        version: 38,
+        sql: include_str!("../migrations/company/0038_away.sql"),
+    },
+    Migration {
+        version: 39,
+        sql: include_str!("../migrations/company/0039_currencies.sql"),
+    },
+    Migration {
+        version: 40,
+        sql: include_str!("../migrations/company/0040_first_change.sql"),
+    },
+    Migration {
+        version: 41,
+        sql: include_str!("../migrations/company/0041_report_readers.sql"),
+    },
+    Migration {
+        version: 42,
+        sql: include_str!("../migrations/company/0042_leaving.sql"),
+    },
 ];
 
 /// Last step of the schema that the kernel has in the database of a tenant.
@@ -237,9 +429,11 @@ pub(crate) async fn tenant(
             .execute(&mut *tx)
             .await?;
         apply(&mut tx, "kernel", name, module.migrations()).await?;
-        check_tables(&mut tx, name).await?;
-        check_guards(&mut tx, name, module.unlocked()).await?;
+        check_tables(&mut tx, name, module.derived()).await?;
+        let unlocked = [module.unlocked(), module.derived()].concat();
+        check_guards(&mut tx, name, &unlocked).await?;
         standard::check_tables(&mut tx, module.as_ref()).await?;
+        standard::check_holdings(&mut tx, module.as_ref(), modules).await?;
     }
     Ok(tx.commit().await?)
 }
@@ -291,6 +485,13 @@ async fn apply(
             }
             None => {}
         }
+        if schema == "kernel" {
+            // The views for reports would keep the tables as they are. They are made again
+            // once all is done.
+            sqlx::raw_sql("DROP SCHEMA IF EXISTS report CASCADE")
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::raw_sql(*sql).execute(&mut *tx).await?;
         sqlx::query(AssertSqlSafe(format!(
             "INSERT INTO {schema}.migrations (module, version, sql) VALUES ($1, $2, $3)"
@@ -306,7 +507,11 @@ async fn apply(
 }
 
 /// Refuses a module that forgot `kernel.track_table` on one of its tables.
-async fn check_tables(tx: &mut PgConnection, module: &'static str) -> Result<(), RegistryError> {
+async fn check_tables(
+    tx: &mut PgConnection,
+    module: &'static str,
+    derived: &[&str],
+) -> Result<(), RegistryError> {
     let tables: Vec<(String, bool)> = sqlx::query_as(
         "SELECT c.relname::text,
                 -- History tables are append-only instead of being tracked.
@@ -315,9 +520,11 @@ async fn check_tables(tx: &mut PgConnection, module: &'static str) -> Result<(),
                           AND t.tgname IN ('track_change', 'append_only')
                           AND p.pronamespace = 'kernel'::regnamespace)
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')",
+         WHERE n.nspname = $1 AND c.relkind IN ('r', 'p')
+           AND n.nspname || '.' || c.relname <> ALL ($2)",
     )
     .bind(module)
+    .bind(derived)
     .fetch_all(&mut *tx)
     .await?;
     for (table, tracked) in tables {
