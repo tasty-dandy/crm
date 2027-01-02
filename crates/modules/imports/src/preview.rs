@@ -332,23 +332,13 @@ impl<'a> Preview<'a> {
             .filter(|one| one.field_type == FieldType::File);
         apart.extend(files.map(|field| field.key.clone()));
         let from = ASKED.replace("{CELLS}", &CELLS.replace("{HIDDEN}", "$6"));
-        let query = format!("SELECT count(*) {from}");
-        let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
-            .bind(self.run.id)
-            .bind(asked.states(refused))
-            .bind(&asked.field)
-            .bind(search)
-            .bind(&named)
-            .bind(self.sight.ranks())
-            .bind(all)
-            .bind(&apart)
-            .fetch_one(tx.conn())
-            .await?;
+        // A search reads the whole file, so it goes through it only once.
         let query = format!(
-            "SELECT r.number, r.state, r.record_id, r.before, r.after, r.waits, {SINCE} AS since {from}
-             ORDER BY r.number LIMIT $9 OFFSET $10"
+            "WITH found AS MATERIALIZED (SELECT r.number {from})
+             SELECT (SELECT count(*) FROM found),
+                 ARRAY(SELECT number FROM found ORDER BY number LIMIT $9 OFFSET $10)"
         );
-        let rows = sqlx::query_as(sqlx::AssertSqlSafe(query))
+        let (total, numbers): (i64, Vec<i32>) = sqlx::query_as(sqlx::AssertSqlSafe(query))
             .bind(self.run.id)
             .bind(asked.states(refused))
             .bind(&asked.field)
@@ -359,6 +349,15 @@ impl<'a> Preview<'a> {
             .bind(&apart)
             .bind(limit)
             .bind(offset)
+            .fetch_one(tx.conn())
+            .await?;
+        let query = format!(
+            "SELECT r.number, r.state, r.record_id, r.before, r.after, r.waits, {SINCE} AS since
+             FROM imports.rows r WHERE r.run_id = $1 AND r.number = ANY ($2) ORDER BY r.number"
+        );
+        let rows = sqlx::query_as(sqlx::AssertSqlSafe(query))
+            .bind(self.run.id)
+            .bind(&numbers)
             .fetch_all(tx.conn())
             .await?;
         let total = i32::try_from(total).unwrap_or(i32::MAX);

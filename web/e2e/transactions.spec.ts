@@ -419,8 +419,10 @@ test.describe("a module saves what another program sends", () => {
     await send(address, order("Chaises du Quay", []));
     const page = await pageOf(browser, token);
     await page.goto(`${HOME}/${copy.slug}/reglages/evenements?objet=incoming`);
-    await page.getByLabel("Avertissement", { exact: true }).selectOption({ label: "Avec avertissement" });
     const rows = page.getByRole("main").getByRole("listitem").filter({ hasText: /Message reçu\s: commande\.creee/ });
+    // A warning is known once the message was gone through.
+    await expect(rows.filter({ hasText: "Enregistré" })).toHaveCount(2);
+    await page.getByLabel("Avertissement", { exact: true }).selectOption({ label: "Avec avertissement" });
     await expect(rows).toHaveCount(1);
     await rows.first().getByRole("button").click();
     await expect(rows.first()).toContainText(/Étape 1 \(.+\)\s: la fiche ressemble à une autre\./);
