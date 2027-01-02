@@ -22,7 +22,7 @@ use crate::widget_settings::{self as settings, Given, Setting, needs_one, said, 
 use crate::widget_words::*;
 use crate::{Reason, WIDGETS, button::Button, layout, reach, store};
 
-const ADD: &str = "add_widget";
+pub const ADD: &str = "add_widget";
 const UPDATE: &str = "update";
 const DELETE: &str = "delete";
 const REMOVE_STEP: &str = "remove_step";
@@ -163,7 +163,7 @@ impl Pages {
 }
 
 /// Some sentences, one after the other.
-fn together(all: &[Labels]) -> Labels {
+pub fn together(all: &[Labels]) -> Labels {
     Labels::in_each(|language| {
         let all: Vec<_> = all.iter().map(|one| said(one, language)).collect();
         all.join(" ")
@@ -171,7 +171,7 @@ fn together(all: &[Labels]) -> Labels {
 }
 
 /// What the person has to agree with, when there is something.
-fn confirmed(consequences: &[Labels]) -> Option<Parameter> {
+pub fn confirmed(consequences: &[Labels]) -> Option<Parameter> {
     (!consequences.is_empty()).then(|| {
         Parameter::new(CONFIRMED, CONFIRMED_NAMES, GENERAL, ParameterKind::YesNo)
             .required()
@@ -180,7 +180,7 @@ fn confirmed(consequences: &[Labels]) -> Option<Parameter> {
 }
 
 /// Refuses as long as the person has not agreed.
-fn check_confirmed(consequences: &[Labels], values: &Given) -> Option<Built> {
+pub fn check_confirmed(consequences: &[Labels], values: &Given) -> Option<Built> {
     let agreed = consequences.is_empty() || values.get(CONFIRMED) == Some(&json!(true));
     (!agreed).then(|| {
         Built::Wrong(vec![Wrong {
@@ -668,7 +668,7 @@ pub async fn build(
             Ok(Some(Built::Done {
                 id: made.id,
                 parts: setting.parts(&Definition::default(), &made.definition),
-                note: Some(NOWHERE),
+                note: Some(NOWHERE.into()),
             }))
         }
         (UPDATE, Site::Element(element)) => {

@@ -1,25 +1,22 @@
 //! The pages of « Modules », as a program makes, opens and sets them: what the grid of the
 //! screen asks is told here too. What is on a page is told as it is arranged.
 
-use std::collections::HashMap;
-
 use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::deeds::Deed;
-use crm_kernel::elements::{Detail, Element, Kind as Of, Section as Part};
+use crm_kernel::elements::{Detail, Element, Kind as Of};
 use crm_kernel::parameters::{Parameter, ParameterChoice, ParameterGroup, ParameterKind};
-use crm_kernel::screens::ScreenType;
 use crm_kernel::structure::Choice;
-use crm_kernel::views::{self, Column, Kind as Told, Line, Lines, Table};
+use crm_kernel::views::{self, Column, Kind as Told, Line};
 use crm_kernel::{Error, Result, TenantTx, auth, uses};
 use crm_schemas::{ActionForm, GENERAL, ModuleAction};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::model::{Item, Section, Widget};
 use crate::pages::{self, Kind, Page, PageInput, Settings};
-use crate::{LAYOUTS, PAGES, does, layout, reading};
+use crate::part_board::{Called, sheet_of};
+use crate::{LAYOUTS, PAGES, does, layout, part_building, reading};
 
 const ADD: &str = "add_page";
 const UPDATE: &str = "update";
@@ -58,6 +55,14 @@ fn screen_of(element: &Element) -> Option<&str> {
     element.key.as_deref().filter(|_| of_records)
 }
 
+/// Key of the screen of a page that things are placed on. A title has none.
+pub async fn page_of(tx: &mut TenantTx, element: &Element) -> Result<Option<String>> {
+    Ok(match own_page(tx, element).await? {
+        Some(page) => (page.kind == Kind::Widgets).then(|| page.screen()),
+        None => screen_of(element).map(str::to_owned),
+    })
+}
+
 pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
     match site {
         Site::Modules => Ok(Vec::new()),
@@ -76,7 +81,14 @@ pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
             if let Some(page) = own_page(tx, element).await? {
                 let lock = crm_schemas::module_lock(tx).await?;
                 let all = pages::actions(page.kind, lock.as_ref());
-                return Ok(all.map(crm_schemas::module_deed).into());
+                let [update, delete] = all.map(crm_schemas::module_deed);
+                let mut all = vec![update];
+                all.extend(part_building::deeds(tx, site).await?);
+                all.push(delete);
+                return Ok(all);
+            }
+            if element.kind == Of::Part {
+                return part_building::deeds(tx, site).await;
             }
             let Some(key) = screen_of(element).filter(|_| element.archived_at.is_none()) else {
                 return Ok(Vec::new());
@@ -84,7 +96,9 @@ pub async fn deeds(tx: &mut TenantTx, site: &Site) -> Result<Vec<Deed>> {
             let screens = tx.screens().await?;
             let layout = layout::get(tx, layout::screen(&screens, key)?).await?;
             let (_, reset) = does::of_layout(tx, &layout).await?;
-            Ok(reset.into_iter().collect())
+            let mut all = part_building::deeds(tx, site).await?;
+            all.extend(reset);
+            Ok(all)
         }
     }
 }
@@ -392,7 +406,7 @@ pub async fn confirmation(tx: &mut TenantTx, site: &Site, key: &str) -> Result<O
 }
 
 /// As people list things: « Administrateur et Commercial ».
-fn enumeration(names: &[&str], language: Language) -> String {
+pub fn enumeration(names: &[&str], language: Language) -> String {
     let and = match language {
         Language::Fr => "et",
         Language::En => "and",
@@ -433,11 +447,14 @@ pub async fn build(
             Ok(Some(Built::Done {
                 id: page.id,
                 parts: None,
-                note: Some(match (kind, in_menu) {
-                    (Kind::Title, _) => NEW_TITLE,
-                    (Kind::Widgets, true) => NEW_IN_MENU,
-                    (Kind::Widgets, false) => NEW_PAGE,
-                }),
+                note: Some(
+                    match (kind, in_menu) {
+                        (Kind::Title, _) => NEW_TITLE,
+                        (Kind::Widgets, true) => NEW_IN_MENU,
+                        (Kind::Widgets, false) => NEW_PAGE,
+                    }
+                    .into(),
+                ),
             }))
         }
         (UPDATE, Site::Element(element)) => {
@@ -550,113 +567,28 @@ pub async fn detail(tx: &mut TenantTx, element: &Element) -> Result<Option<Detai
         values.insert("arranged".to_owned(), json!(layout.id.is_some()));
     }
     let widgets = layout::widgets_of(tx, &layout.sections).await?;
-    let records = tx.records().await?;
-    let records = records.iter();
-    let content = Content {
-        screen,
-        screens: &screens,
-        widgets,
-        objects: records
-            .map(|record| (record.object.name, record.table.names))
-            .collect(),
-    };
-    let mut lines = Vec::new();
-    content.sections(&layout.sections, (None, 1), &mut lines);
-    // What nobody placed is shown at the end.
-    for item in layout::left_out(screen, &layout) {
-        content.item(&item, (None, 1), &mut lines);
-    }
-    let total = i64::try_from(lines.len()).unwrap_or(i64::MAX);
+    let sheet = sheet_of(screen, &layout);
+    let called = Called::on(tx, screen.screen.key, widgets).await?;
     Ok(Some(Detail {
         columns,
         values,
-        sections: vec![Part {
-            key: "content".to_owned(),
-            names: CONTENT.into(),
-            table: Table {
-                object: None,
-                columns: content_columns(),
-                lines: Lines { lines, total },
-            },
-            opens: false,
-            on_request: false,
-        }],
+        sections: vec![part_building::lines(&called, &sheet.in_order())],
         rows: layout.id.map(|id| (LAYOUTS, id)).into_iter().collect(),
     }))
 }
 
-fn map(values: Value) -> Given {
+pub fn map(values: Value) -> Given {
     match values {
         Value::Object(values) => values,
         _ => Map::new(),
     }
 }
 
-/// To tell what is on a page, from top to bottom, each after what contains it.
-struct Content<'a> {
-    screen: &'a ScreenType,
-    /// All of them.
-    screens: &'a [ScreenType],
-    widgets: HashMap<String, Widget>,
-    /// What people call the records of each type.
-    objects: HashMap<&'static str, Names>,
-}
-
 /// Key of what it is in, and how deep.
 type At<'a> = (Option<&'a str>, usize);
 
-impl Content<'_> {
-    fn sections(&self, sections: &[Section], at: At<'_>, lines: &mut Vec<Line>) {
-        for section in sections {
-            self.section(section, at, lines);
-        }
-    }
-
-    fn section(&self, section: &Section, at: At<'_>, lines: &mut Vec<Line>) {
-        let labels = section.labels.clone();
-        lines.push(line(("section", &section.key), labels, at, section));
-        let inside = (Some(section.key.as_str()), at.1 + 1);
-        for item in &section.content {
-            self.item(item, inside, lines);
-        }
-        for tab in &section.tabs {
-            let labels = Some(tab.labels.clone());
-            lines.push(line(("tab", &tab.key), labels, inside, tab));
-            self.sections(&tab.sections, (Some(&tab.key), inside.1 + 1), lines);
-        }
-    }
-
-    fn item(&self, item: &Item, at: At<'_>, lines: &mut Vec<Line>) {
-        lines.push(match item {
-            Item::Section(section) => return self.section(section, at, lines),
-            Item::Widget(placed) => {
-                let widget = self.widgets.get(&placed.widget);
-                let labels = widget.map(|widget| widget.labels.clone());
-                line(("widget", &placed.key), labels, at, placed)
-            }
-            Item::Supplied(block) => {
-                let mut supplied = self.screen.supplied.iter();
-                let supplied = supplied.find(|one| one.key == block.key);
-                let labels = block.labels.clone();
-                let labels = labels.or_else(|| Some(supplied?.names.into()));
-                line(("supplied", &block.key), labels, at, block)
-            }
-            Item::List(list) => {
-                let names = self.objects.get(list.object.as_str());
-                let labels = names.map(|names| (*names).into());
-                line(("list", &list.key), labels, at, list)
-            }
-            Item::Link(link) => {
-                let page = layout::screen(self.screens, &link.page);
-                let labels = link.labels.clone();
-                let labels = labels.or_else(|| Some(page.ok()?.screen.names.into()));
-                line(("link", &link.key), labels, at, link)
-            }
-        });
-    }
-}
-
-fn line(
+pub fn line(
+    id: Uuid,
     (kind, key): (&str, &str),
     labels: Option<Labels>,
     (within, level): At<'_>,
@@ -671,7 +603,7 @@ fn line(
         settings.remove("tabs");
     }
     Line {
-        id: None,
+        id: Some(id),
         values: map(json!({
             "name": labels, "key": key, "type": kind, "within": within, "level": level,
             "settings": settings,
@@ -679,7 +611,7 @@ fn line(
     }
 }
 
-fn content_columns() -> Vec<Column> {
+pub fn content_columns() -> Vec<Column> {
     vec![
         Column::new(
             "name",
@@ -782,7 +714,6 @@ static PARTS: [Choice; 6] = [
     },
 ];
 
-const CONTENT: Names = Names::new("Contenu", "Content", "Contenido", "Inhalt", "Contenuto");
 const ARRANGED: Names = Names::new(
     "Personnalisée",
     "Customised",

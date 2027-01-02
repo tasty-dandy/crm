@@ -566,6 +566,11 @@ export const reasons: ReasonTexts = {
   element_twice: ({ key }) => `La chiave «${key}» è usata due volte in questa pagina.`,
   too_many_elements: ({ max }) => `Al massimo ${number(max)} elementi in una pagina.`,
   tabs_or_content: "Una sezione ha delle schede o un contenuto, non entrambi.",
+  unknown_container: ({ key }) =>
+    `Nessuna sezione né linguetta di questa pagina ha la chiave «${key}».`,
+  unsuited_container:
+    "Una linguetta va in una sezione in linguette, una sezione sulla pagina, in una linguetta o in un'altra sezione, e il resto in una sezione senza linguette.",
+  widget_kept_away: ({ otherwise }) => named(otherwise),
   unknown_supplied: ({ key }) => `Nessun modulo fornisce «${key}» a questa pagina.`,
   unknown_tab: ({ key }) => `La scheda «${key}» non esiste in questa pagina.`,
   unknown_step: ({ key }) => `Il passaggio «${key}» non esiste.`,
