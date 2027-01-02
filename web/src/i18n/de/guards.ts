@@ -41,6 +41,8 @@ const guards: Texts["guards"] = {
   thisValue: "dem Wert",
   otherRecord: "dem anderen Datensatz",
   otherInformation: "Information des anderen Datensatzes",
+  /** Of a team, in place of « est moi ». */
+  isMyTeam: "ist mein Team",
   comparisons: {
     is: "ist",
     is_not: "ist nicht",

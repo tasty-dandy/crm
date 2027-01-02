@@ -258,7 +258,12 @@ pub async fn table(
 ) -> Result<Option<Table>> {
     let components = forms::with_standard(tx, standard).await?;
     let data = page::data_from(tx, ctx, &components, screen, key, record, wanted).await?;
-    Ok(match data {
+    Ok(table_of(data))
+}
+
+/// The same once it is read.
+pub fn table_of(data: Data) -> Option<Table> {
+    match data {
         Data::Rows {
             columns,
             rows,
@@ -274,7 +279,7 @@ pub async fn table(
         }
         Data::Steps { steps } => Some(steps_table(steps)),
         Data::Button { .. } => None,
-    })
+    }
 }
 
 fn lines(columns: &[views::Column], rows: Vec<data::Row>, total: i64) -> Lines {
@@ -420,6 +425,7 @@ fn named(columns: Vec<data::Column>, rows: &[data::Row]) -> Vec<views::Column> {
             Read::Country => Kind::Country,
             Read::List | Read::Tree => Kind::List(list),
             Read::Person => Kind::Person,
+            Read::Team => Kind::Team,
             Read::Rows => Kind::Raw,
         };
         let labels = column

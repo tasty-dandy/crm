@@ -1,4 +1,6 @@
 /** Those who work in a company, and the invitations. */
+import { plural } from "../words.ts";
+
 export default {
   title: "Membres",
   intro: (tenant: string) => `Ceux qui travaillent dans ${tenant}, et ce qu'ils peuvent y faire.`,
@@ -14,10 +16,17 @@ export default {
   removeTitle: (name: string) => `Couper l'accès de ${name} ?`,
   removeHelp: (name: string, tenant: string) =>
     `${name} ne pourra plus entrer dans ${tenant}. Son nom reste dans l'historique, et vous pourrez lui rendre l'accès.`,
-  /** « 2 comptes et 1 contact ». */
-  successor: (records: string) => `Qui reprend ${records} ?`,
+  /** What someone who leaves has, and who takes it over. */
+  handover: {
+    role: "La personne est",
+    owner: "Responsable",
+    field: (field: string) => `Dans « ${field} »`,
+    on: "Sur",
+    takesOver: "Qui reprend",
+    records: (count: number) => plural(count, "fiche", "fiches"),
+    nobody: "Personne",
+  },
   nobody: "Sans responsable",
-  nobodyHelp: "Vous pouvez aussi les laisser sans responsable.",
 
   /** Those of the customer accounts too. */
   you: "Vous",

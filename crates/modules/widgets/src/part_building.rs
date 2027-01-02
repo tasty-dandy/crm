@@ -610,7 +610,7 @@ async fn add(
     let made = widget_building::build(tx, components, &module(board), given).await?;
     let id = match made.ok_or(Error::NotFound)? {
         Built::Done { id, .. } => id,
-        wrong @ Built::Wrong(_) => return Ok(wrong),
+        other => return Ok(other),
     };
     let widget = store::get(tx, id).await?;
     let board = Board::load(tx, components, board.screen().screen.key).await?;

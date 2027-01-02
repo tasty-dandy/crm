@@ -330,6 +330,7 @@ async fn told(
         name: None,
         parts: None,
         note: None,
+        tried: None,
         archived_duplicates: archived.collect(),
         view,
         key: done.id,

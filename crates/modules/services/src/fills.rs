@@ -247,6 +247,8 @@ async fn of_column(tx: &mut TenantTx, field: &Fillable, raw: &str) -> Result<Opt
         Kind::Boolean => boolean(raw),
         Kind::Country => Some(raw.to_uppercase().into()),
         Kind::List => listed(tx, field.list.unwrap_or_default(), raw).await?,
+        // No column of the program has any.
+        Kind::Person | Kind::Team => None,
         Kind::Choice => {
             let mut choices = field.choices.iter();
             let choice = choices.find(|choice| {

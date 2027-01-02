@@ -59,7 +59,11 @@ give its form (`component`), then its object, and `given` tells its settings. Th
 widget are given whole and in order: one that is left out is removed. To fill a page, \
 `arrange` takes all its content at once, and `add` of a section or of a tab adds something \
 in it: `what` lists what can go there, and why the others cannot (`unavailable`). Moving or \
-taking a widget off only changes that page; its own `update` changes it on every page. When \
+taking a widget off only changes that page; its own `update` changes it on every page. \
+`add_form` writes a drawing for widgets, in code: the help of `files` tells all that the code \
+can use. Its `try` checks everything without saving, and gives the data that it would \
+receive. The code is read there, never run: ask a person to look at the drawing. Nobody but an \
+administrator accepts it for the production, on the screen. When \
 `confirmed` is asked, its help tells what else changes: ask the person, unless they said so \
 already. A module only uses the lists and the objects of the modules that it needs: \
 `update_module` adds one. Only a person ends these changes or \

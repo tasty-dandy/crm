@@ -21,6 +21,8 @@ interface Chosen {
   value: Choice | null;
   onChange: (choice: Choice | null) => void;
   error?: string | null;
+  /** What to know before choosing. */
+  help?: string;
 }
 
 /** Finds one record of a type, among all of them. */
@@ -73,6 +75,7 @@ export function Chooser({
   value,
   onChange,
   error,
+  help,
 }: Chosen & {
   search: string;
   onSearch: (search: string) => void;
@@ -139,6 +142,7 @@ export function Chooser({
           )}
         </>
       )}
+      {help && <span className="muted">{help}</span>}
       {error && <span className="error">{error}</span>}
     </fieldset>
   );

@@ -107,4 +107,19 @@ export default {
     unmaskHelp: "Les valeurs de ce champ ne seront plus masquées : toutes les personnes qui voient la fiche les verront en entier, historique compris.",
     unmaskAnyway: "Ne plus masquer",
   },
+
+  /** The fields that lead to members or to teams. */
+  people: {
+    member: "Membre de l'entreprise",
+    team: "Équipe",
+    add: "Ajouter quelqu'un",
+    addTeam: "Ajouter une équipe",
+    search: "Chercher un nom",
+    noMatch: "Aucun nom ne correspond.",
+    only: (team: string) => `Seulement les personnes de l'équipe « ${team} ».`,
+    notSeen: "Être choisi ici ne donne pas accès à la fiche.",
+    /** In the filter of a list. */
+    me: "moi",
+    myTeam: "mon équipe",
+  },
 };

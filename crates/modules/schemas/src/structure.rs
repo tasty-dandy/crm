@@ -23,7 +23,7 @@ use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
 use crate::table::Inner;
-use crate::{Table, duplicates, linked, lists, norms, own, wholes};
+use crate::{Table, duplicates, linked, lists, named, norms, own, wholes};
 
 pub const SCHEMAS: &str = "schemas.schemas";
 pub const FIELDS: &str = "schemas.fields";
@@ -139,7 +139,7 @@ impl Properties {
             .collect()
     }
 
-    fn filled(&self, table: &Table, id: Uuid) -> Option<String> {
+    pub fn filled(&self, table: &Table, id: Uuid) -> Option<String> {
         let places = self.places(table, id).into_iter();
         distinct(
             table,
@@ -414,6 +414,18 @@ pub fn changes(tables: &[&Table], before: &Properties, after: &Properties) -> Ve
         all.extend(gone);
         all.extend(tied);
     }
+    // Once all the tables of the records are there.
+    for table in tables.iter().filter(|table| table.owner.is_none()) {
+        let now = named::open(table, tables, after);
+        if now != named::open(table, tables, before) {
+            all.push(format!(
+                "CREATE OR REPLACE FUNCTION {}_open() RETURNS SETOF uuid LANGUAGE sql STABLE
+             AS {};",
+                table.name,
+                quoted(&now)
+            ));
+        }
+    }
     all
 }
 
@@ -548,6 +560,10 @@ impl Steps {
                 self.tie(table, &of, &column);
             }
             self.added.push(format!("ALTER TABLE {table} {add};"));
+            if field.names().is_some() {
+                self.added
+                    .push(format!("CREATE INDEX ON {table} (\"{column}\");"));
+            }
             return;
         }
         let Some(inner) = holder.table(field) else {
@@ -596,6 +612,9 @@ impl Steps {
             quoted(name),
             owners.join(", ")
         ));
+        if field.names().is_some() {
+            self.added.push(format!("CREATE INDEX ON {name} (value);"));
+        }
         if Storage::of(field) == Storage::Group {
             for field in properties.fields_of(inner.schema) {
                 self.create(&inner, field, properties);
@@ -736,6 +755,7 @@ pub fn links(table: &Table, settings: &SettingsState) -> Vec<(String, String)> {
     };
     let fields = properties.fields_of(root.schema).into_iter();
     fields
+        .filter(|field| Storage::of(field) == Storage::Column)
         .filter_map(|field| Some((root.column(field)?, field.target.clone()?)))
         .collect()
 }
@@ -752,7 +772,10 @@ pub fn inner_tables(table: &Table, settings: &SettingsState) -> Vec<Inner> {
             let grouped = !holder.inner.is_empty();
             tables.extend(holder.table(field).map(|inner| Inner {
                 name: inner.name().to_owned(),
-                free: grouped || matches!(field.field_type, FieldType::Text | FieldType::Object),
+                people: field.names().is_some(),
+                free: grouped
+                    || field.names().is_some()
+                    || matches!(field.field_type, FieldType::Text | FieldType::Object),
             }));
         }
     }
@@ -912,6 +935,8 @@ pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
         field.entry("needs_approval").or_insert(false.into());
         let nobody = Value::Array(Vec::new());
         field.entry("approvers").or_insert(nobody);
+        field.entry("among_team").or_insert(Value::Null);
+        field.entry("opens_record").or_insert(false.into());
     }
     for row in state.get_mut(linked::LINKED).into_iter().flatten() {
         if let Some(linked) = row.as_object_mut() {

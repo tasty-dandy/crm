@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use crate::lists::{LISTS, VALUES};
 use crate::model::Field;
+use crate::named::named;
 use crate::reference::REFERENCE;
 use crate::structure::{FIELDS, Properties};
 use crate::{Reason, own};
@@ -103,6 +104,8 @@ pub fn choices<'a>(properties: &'a Properties, lists: &'a Lists) -> Vec<Choice<'
     for field in &properties.fields {
         let from = match (&field.list, &field.target) {
             (Some(list), _) => lists.get(list).map_or(BASE, String::as_str),
+            // Every company has people.
+            (_, Some(target)) if named(target).is_some() => continue,
             (_, Some(target)) => block_of(target),
             _ => continue,
         };

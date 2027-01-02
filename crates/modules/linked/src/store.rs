@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use crm_kernel::{Assignment, Error, Result, TenantTx, acts, events};
+use crm_kernel::{Assignment, Error, Result, TenantTx, acts, events, seen};
 use crm_schemas::{LINKED_OWNER as OWNER, LinkedKind, OwnTable, Reason, Table};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -76,7 +76,8 @@ async fn archived(tx: &mut TenantTx, place: &Place, record: Uuid) -> Result<bool
     // Names only come from the code, or were checked: see `Linked::table`.
     let found = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT archived_at IS NOT NULL FROM {table}
-         WHERE id = $1 AND ($2::uuid[] IS NULL OR {column} = ANY ($2)) FOR SHARE"
+         WHERE id = $1 AND {} FOR SHARE",
+        seen(table, column, "", 2)
     )))
     .bind(record)
     .bind(owners)

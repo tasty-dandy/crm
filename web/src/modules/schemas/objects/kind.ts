@@ -13,11 +13,12 @@ import { useLists, useOwnModules } from "../queries.ts";
 import { nameValues, renamed } from "./Grid.tsx";
 import { type LinkGuards, NO_GUARDS } from "./linkGuards.ts";
 import type { Scope } from "./model.ts";
+import { changedPeople, NO_PEOPLE, type People, peopleOf, peopleToSend, peopleValues } from "./people.ts";
 import { englishName, keyOf, namesToSend } from "./naming.ts";
 import { useObject } from "./scope.ts";
 
 /** What a field holds, while it is chosen: its type, with its list or its object. */
-export interface KindDraft extends Pick<Field, "type" | "format" | "multiple">, LinkGuards {
+export interface KindDraft extends Pick<Field, "type" | "format" | "multiple">, LinkGuards, People {
   /** Key of a list, or `NEW_LIST`. Empty until someone chooses. */
   list: string;
   listLabels: Labels;
@@ -26,7 +27,7 @@ export interface KindDraft extends Pick<Field, "type" | "format" | "multiple">, 
   target: string;
 }
 
-export const kindOf = ({ type, format, multiple, list, target, guard, search_guard }: Field): KindDraft => ({
+export const kindOf = ({ type, format, multiple, list, target, guard, search_guard, ...field }: Field): KindDraft => ({
   type,
   format,
   multiple,
@@ -36,6 +37,7 @@ export const kindOf = ({ type, format, multiple, list, target, guard, search_gua
   target: target ?? "",
   guard,
   search_guard,
+  ...peopleOf(field),
 });
 
 /** Not the key of a list. */
@@ -92,9 +94,9 @@ export function useKind<Draft extends KindDraft>({
   /** What the server tells to choose from. */
   const offered = (asked: Property) => (asked.type === "choice" ? asked.choices : []);
 
-  /** The guards were about the former object. */
+  /** All that was asked was about the former object. */
   const turnTo = (target: string) =>
-    change({ target, ...(target !== draft.target && NO_GUARDS) });
+    change({ target, ...(target !== draft.target && { ...NO_GUARDS, ...NO_PEOPLE, multiple: false }) });
   function targetProperty(asked: Property): Property {
     return {
       ...asked,
@@ -175,6 +177,7 @@ export function useKind<Draft extends KindDraft>({
     [LIST_KEY]: listKey,
     tree: draft.tree,
     multiple: draft.type === "list" ? answersOf(draft.multiple) : draft.multiple,
+    ...peopleValues(draft),
   };
   return {
     newList,
@@ -189,8 +192,10 @@ export function useKind<Draft extends KindDraft>({
     values,
     /** Whether this property is one of those. */
     onChange(key: string, value: Value): boolean {
+      const people = changedPeople(key, value);
       const listLabels = renamed(draft.listLabels, key, value, LIST_LABELS);
-      if (listLabels) change({ listLabels });
+      if (people) change(people);
+      else if (listLabels) change({ listLabels });
       else if (key === "multiple") change({ multiple: value === true || value === SEVERAL });
       else if (key === "tree") change({ tree: value === true });
       else if (key === "list") change({ list: String(value ?? "") });
@@ -203,11 +208,12 @@ export function useKind<Draft extends KindDraft>({
       return true;
     },
     /** For the server. */
-    sent({ type, list, listLabels, tree, target, guard, search_guard }: KindDraft) {
+    sent({ type, list, listLabels, tree, target, guard, search_guard, ...people }: KindDraft) {
       return {
         type,
         target: type === "link" ? target || null : null,
         ...(type === "link" ? { guard, search_guard } : NO_GUARDS),
+        ...peopleToSend(type === "link" ? target : "", people),
         list: type === "list" && !newList ? list || null : null,
         new_list: newList
           ? {

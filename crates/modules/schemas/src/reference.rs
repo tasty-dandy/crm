@@ -575,7 +575,7 @@ fn differences(
     });
     let told = |field: &Field, value: Option<&Value>| {
         let value = value?;
-        if field.field_type == FieldType::Link {
+        if field.field_type == FieldType::Link && field.names().is_none() {
             return Some(json!(names.get(value.as_str()?)?));
         }
         let list = field.list.as_ref();

@@ -10,6 +10,7 @@ import { number } from "../../i18n/words.ts";
 import type { ValueList } from "../../api/types/ValueList.ts";
 import { isKeyWithdrawn, pathName } from "./valueTree.ts";
 import { readNumber, typedNumber } from "./numbers.ts";
+import { USER } from "./people.ts";
 
 /** What is being typed for a value: text, even for a number or a date. */
 export type Draft = string | Draft[] | DraftObject;
@@ -74,8 +75,12 @@ export const namesOf = (field: Field, schemas: ExtendedSchema[]) =>
 export const linkedRecord = (field: Field, value: JsonValue, schemas: ExtendedSchema[]) =>
   namesOf(field, schemas)?.get(field.target!, String(value));
 
-const linkText = (field: Field, value: JsonValue, schemas: ExtendedSchema[]) =>
-  nameText(linkedRecord(field, value, schemas));
+function linkText(field: Field, value: JsonValue, schemas: ExtendedSchema[]): string {
+  const record = linkedRecord(field, value, schemas);
+  // Someone is not archived: they left.
+  if (record?.archived && field.target === USER) return t.records.accessClosed(record.name);
+  return nameText(record);
+}
 
 /** The name of a record, as far as it is known: see `LinkNames.get`. */
 export function nameText(record: LinkedRecord | null | undefined): string {

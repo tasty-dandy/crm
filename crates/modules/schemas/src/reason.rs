@@ -118,6 +118,13 @@ pub enum Reason {
     LinkedRecordOffGuard {
         guard: Labels,
     },
+    /// Only the people of the team of the field can be chosen.
+    NotInTeam,
+    /// The people that so many records name will see them: whoever asks says that they know.
+    OpensRecords {
+        #[ts(type = "number")]
+        count: i64,
+    },
     /// What comes with a module only leads to what comes with one.
     NotReference,
     /// Another one that comes with a module leads to it.

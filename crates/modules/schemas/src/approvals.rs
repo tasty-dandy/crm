@@ -31,7 +31,7 @@ use uuid::Uuid;
 use crate::masked::WholeValue;
 use crate::model::Settled;
 use crate::routes::Tables;
-use crate::{Definition, Field, Reason, Table, links, masked, own, store, values};
+use crate::{Definition, Field, Reason, Table, links, masked, named, own, store, values};
 use crate::{building::point, specializations};
 
 pub const NEEDED: Names = Names::new(
@@ -269,6 +269,7 @@ impl Table {
         input: &Map<String, Value>,
         current: &Map<String, Value>,
     ) -> Result<Given> {
+        let input = &named::with_ids(tx, definition, input).await?;
         let waiting = match row {
             Some(row) if watched(definition).next().is_some() => proposed_for(tx, row).await?,
             _ => Vec::new(),

@@ -143,6 +143,10 @@ export const reasons: ReasonTexts = {
   unknown_role: "Questo ruolo non esiste.",
   unknown_profile: "Questo profilo non esiste.",
   unknown_team: "Questo team non esiste.",
+  team_named: "Alcune schede hanno questo team: indichi quale lo sostituisce, o nessuno.",
+  not_in_team: "Questa persona non è nel team di questo campo.",
+  opens_records: ({ count }) =>
+    `${count} ${Number(count) === 1 ? "scheda si apre" : "schede si aprono"} alle persone indicate: lo confermi.`,
   unknown_member: "Questa persona non è membro della società.",
   owner_out_of_sight:
     "Non vedrebbe più questa scheda. Scelga sé stesso, o qualcuno di cui vede le schede.",

@@ -39,6 +39,7 @@ mod masked;
 mod menus;
 mod model;
 mod modules;
+mod named;
 mod norms;
 mod objects;
 mod own;
@@ -78,7 +79,7 @@ use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
 use crm_kernel::{
-    CopiedTable, Correction, Db, Delivery, Follower, Migration, Module, OwnObject, OwnPart,
+    CopiedTable, Correction, Db, Delivery, Follower, Migration, Module, Naming, OwnObject, OwnPart,
     Permission, Removal, Result, SettingsState, SettingsTable, TenantTx, Whole,
 };
 use uuid::Uuid;
@@ -120,6 +121,10 @@ pub use modules::{
     MODULES, Module as OwnModule, begin as begin_module, check_exists as check_module,
     enter as enter_module, every as every_module, lock as module_lock, names as module_names,
     needs_in, needs_of,
+};
+pub use named::{
+    Asked as AskedPeople, ME, filters as people_asked, find as people, naming_all,
+    offered as people_filters, still as still_named,
 };
 pub use norms::{NORM, check as check_norm, find as norms};
 pub use own::{
@@ -305,6 +310,10 @@ impl Module for Schemas {
             Migration {
                 version: 26,
                 sql: include_str!("../migrations/0026_approved_changes.sql"),
+            },
+            Migration {
+                version: 27,
+                sql: include_str!("../migrations/0027_named_people.sql"),
             },
         ]
     }
@@ -503,6 +512,10 @@ impl Module for Schemas {
             uses.extend(store::relying_on(tx, setting).await?);
             Ok(uses)
         })
+    }
+
+    fn naming<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Naming>>> {
+        Box::pin(named::naming(tx, self.tables))
     }
 
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {

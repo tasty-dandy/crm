@@ -159,6 +159,10 @@ pub struct Done {
     /// What to tell the person about it. Not there when the same `request` is given again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What was only checked, as asked with `try`: nothing was saved. The data that it would
+    /// receive, when there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tried: Option<Section>,
     /// It was just added, and these archived records have the same values, for a duplicate
     /// rule. The last one archived comes first. Not there if there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -473,6 +477,7 @@ impl FieldType {
             Kind::Country => Self::Country,
             Kind::Record => Self::Record,
             Kind::Member => Self::Person,
+            Kind::Team => Self::Choice,
             Kind::Group => Self::Group,
             Kind::Any => Self::Any,
         }
@@ -486,7 +491,7 @@ impl FieldType {
             Kind::Boolean => Self::Boolean,
             Kind::Date => Self::Date,
             Kind::Moment => Self::DateTime,
-            Kind::Choice(_) | Kind::List(_) | Kind::Named => Self::Choice,
+            Kind::Choice(_) | Kind::List(_) | Kind::Named | Kind::Team => Self::Choice,
             Kind::Country => Self::Country,
             Kind::Person => Self::Person,
             Kind::Record(_) => Self::Record,

@@ -9,14 +9,17 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use super::{Context, Permission, objects};
-use crate::http::{Json, Path};
+use crate::assignment::{self, Assigned, Named};
+use crate::http::{Json, Path, Query};
 use crate::text::required;
+use crate::uses::{self, Setting};
 use crate::{Db, Error, Reason, Result, TenantTx, events};
 
 pub fn routes() -> Router<Db> {
     Router::new()
         .route("/teams", get(list_teams).post(create_team))
         .route("/teams/{id}", put(update_team).delete(delete_team))
+        .route("/teams/{id}/assigned", get(list_assigned))
 }
 
 #[derive(Serialize, sqlx::FromRow, TS)]
@@ -81,11 +84,34 @@ async fn update_team(
     Ok(Json(team))
 }
 
+/// The records with a field that names this team.
+async fn list_assigned(
+    State(db): State<Db>,
+    ctx: Context,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Vec<Assigned>>> {
+    let mut tx = db.begin(&ctx, Permission::Admin).await?;
+    let all = assignment::count_named(&mut tx, Named::Team, id).await?;
+    Ok(Json(all))
+}
+
+/// A team among the settings that others rely on.
+pub const TEAM: &str = "team";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Replacement {
+    /// The one that takes its place on the records. Has to be told if some name it: empty
+    /// for none.
+    successor: Option<String>,
+}
+
 /// Deletes a team. The profiles that were in it are in none.
 async fn delete_team(
     State(db): State<Db>,
     ctx: Context,
     Path(id): Path<Uuid>,
+    Query(Replacement { successor }): Query<Replacement>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, Permission::Admin).await?;
     // Before the profiles: nobody can choose it any more.
@@ -95,6 +121,32 @@ async fn delete_team(
             .fetch_optional(tx.conn())
             .await?;
     own.ok_or(Error::NotFound)?;
+    let team = Setting {
+        kind: TEAM,
+        within: "",
+        key: &id.to_string(),
+    };
+    uses::check_none(&mut tx, team).await?;
+    let unknown = || Error::invalid(Reason::UnknownTeam).on("successor");
+    let successor = match successor.as_deref() {
+        None => {
+            let named = assignment::count_named(&mut tx, Named::Team, id).await?;
+            if !named.is_empty() {
+                return Err(Error::conflict(Reason::TeamNamed).on("successor"));
+            }
+            None
+        }
+        Some("") => None,
+        Some(other) => {
+            let other = other.parse().map_err(|_| unknown())?;
+            if other == id {
+                return Err(unknown());
+            }
+            check_team(&mut tx, other, "successor").await?;
+            Some(other)
+        }
+    };
+    assignment::give_named(&mut tx, Named::Team, id, |_| successor).await?;
     let profiles: Vec<Uuid> = sqlx::query_scalar(
         "UPDATE kernel.profiles SET team_id = NULL WHERE team_id = $1 RETURNING id",
     )

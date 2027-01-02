@@ -14,10 +14,11 @@ import { Icon } from "../../ui/Icon.tsx";
 import { IconTile } from "../../ui/tiles.tsx";
 import { GuardFilter } from "../guards/GuardFilter.tsx";
 import { actionOf, useListActions } from "./actions.tsx";
-import { type RecordKind, titleOf } from "./kind.ts";
+import { propertiesOf, type RecordKind, titleOf } from "./kind.ts";
 import { Exporter } from "./Exporter.tsx";
 import { RecordLockNote } from "./lock.tsx";
 import { useSchemas } from "../schemas/queries.ts";
+import { PeopleFilter } from "../schemas/People.tsx";
 import { OFF_RULE } from "../schemas/offRule.ts";
 import { useListing } from "./listing.ts";
 import { useRecords } from "./queries.ts";
@@ -96,8 +97,16 @@ export function RecordList<Item extends { id: string }>({
   const { tenant, path } = useTenant();
   const [params, setParams] = useSearchParams();
   const listing = useListing(kind, chosen);
-  const offered = (listing.data?.filters ?? []).flatMap(({ key, labels }) => {
-    const filter = filters[key];
+  const schemas = useSchemas().data;
+  const fields = schemas ? propertiesOf(kind, schemas) : [];
+  const offered = (listing.data?.filters ?? []).flatMap(({ key, labels, property }) => {
+    const target = property !== null && fields.find((field) => field.key === property)?.target;
+    const filter =
+      filters[key] ??
+      (target && {
+        name: key,
+        control: (tools: FilterTools) => <PeopleFilter target={target} {...tools} />,
+      });
     return filter ? { key, label: named(labels), ...filter } : [];
   });
   const sorts = listing.data?.sorts ?? [];
@@ -107,6 +116,7 @@ export function RecordList<Item extends { id: string }>({
     [OFF_RULE]: "off_rule",
     guard: "guard",
     ...Object.fromEntries(Object.entries(filters).map(([key, { name }]) => [name, key])),
+    ...Object.fromEntries(offered.map(({ key, name }) => [name, key])),
   };
   // Several lists can be on a page: each one has its own names in the address.
   const prefix = within ? `${within.key}.` : "";

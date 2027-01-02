@@ -292,7 +292,10 @@ async fn its_records_are_as_those_of_an_account(pool: PgPool) {
     let lea_id = lea_id.as_str().unwrap();
     let path = format!("/users/{lea_id}/assigned");
     let assigned = recette.ok("GET", &path, Value::Null).await;
-    assert_eq!(assigned, json!([{ "object": DEAL, "count": 1 }]));
+    assert_eq!(
+        assigned,
+        json!([{ "object": DEAL, "count": 1, "field": null }])
+    );
 }
 
 #[sqlx::test(migrations = false)]

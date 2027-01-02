@@ -278,6 +278,9 @@ impl Module for Widgets {
             if let Some(detail) = part_building::detail(tx, element).await? {
                 return Ok(Some(detail));
             }
+            if let Some(detail) = forms::building::detail(tx, element).await? {
+                return Ok(Some(detail));
+            }
             let components = forms::with_standard(tx, self.components).await?;
             widget_building::detail(tx, &components, element).await
         })
@@ -291,6 +294,7 @@ impl Module for Widgets {
         Box::pin(async move {
             let mut all = page_building::deeds(tx, site).await?;
             all.extend(widget_building::deeds(tx, site).await?);
+            all.extend(forms::building::deeds(tx, site).await?);
             Ok(all)
         })
     }
@@ -304,6 +308,9 @@ impl Module for Widgets {
     ) -> BoxFuture<'a, Result<Option<Form>>> {
         Box::pin(async move {
             if let Some(form) = page_building::form(tx, site, key, given).await? {
+                return Ok(Some(form));
+            }
+            if let Some(form) = forms::building::form(tx, site, (key, given)).await? {
                 return Ok(Some(form));
             }
             let components = forms::with_standard(tx, self.components).await?;
@@ -325,6 +332,9 @@ impl Module for Widgets {
             if let Some(asked) = page_building::confirmation(tx, site, key).await? {
                 return Ok(Some(asked));
             }
+            if let Some(asked) = forms::building::confirmation(tx, site, key).await? {
+                return Ok(Some(asked));
+            }
             let components = forms::with_standard(tx, self.components).await?;
             let asked = part_building::confirmation(tx, &components, site, key).await?;
             if asked.is_some() {
@@ -343,6 +353,9 @@ impl Module for Widgets {
     ) -> BoxFuture<'a, Result<Option<Built>>> {
         Box::pin(async move {
             if let Some(built) = page_building::build(tx, site, key, values).await? {
+                return Ok(Some(built));
+            }
+            if let Some(built) = forms::building::build(tx, site, (key, values)).await? {
                 return Ok(Some(built));
             }
             let components = forms::with_standard(tx, self.components).await?;

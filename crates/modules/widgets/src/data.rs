@@ -401,6 +401,11 @@ async fn order(
                 "(SELECT lower(m.name) FROM kernel.members m WHERE m.user_id = {value})"
             )));
         }
+        Kind::Team => {
+            return Ok(Some(format!(
+                "(SELECT lower(g.name) FROM kernel.teams g WHERE g.id = {value})"
+            )));
+        }
         Kind::Number | Kind::Date | Kind::Boolean | Kind::Rows => return Ok(Some(value)),
         Kind::Choice => (offer.choices.iter())
             .map(|choice| choice.key.to_owned())

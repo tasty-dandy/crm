@@ -499,6 +499,14 @@ impl<'a> Query<'a> {
             }
             Comparison::Me => {
                 let me = format!("({} ->> 'me')::uuid", self.input);
+                let me = match kind {
+                    Kind::Team => format!(
+                        "(SELECT p.team_id FROM kernel.members m
+                          JOIN kernel.profiles p ON p.id = m.profile_id
+                          WHERE m.user_id = {me})"
+                    ),
+                    _ => me,
+                };
                 self.any(ours, &|a| format!("{a} = {me}"))
             }
             Comparison::Empty => format!("NOT {}", self.filled(ours)),
