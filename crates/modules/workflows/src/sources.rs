@@ -32,6 +32,7 @@ use crate::composing::{self, Origin, StepFact};
 use crate::model::{Action, CREATE, Definition, Maker, Moment, Spot, copied};
 use crate::sending;
 use crate::store::{changing, is_about};
+use crate::wrongs::Wrongs;
 
 pub const RECORD: &str = "record";
 
@@ -353,28 +354,36 @@ impl<'a> Checks<'a> {
         })
     }
 
-    /// Refuses the first thing that could never work, and says where it is.
-    pub async fn all(&mut self, tx: &mut TenantTx) -> Result<()> {
+    /// Tells all that could never work, and where it is.
+    pub async fn all(&mut self, tx: &mut TenantTx, wrong: &mut Wrongs) -> Result<()> {
         for (path, spot, action) in self.definition.actions() {
             let service = crm_services::find(tx, &action.service).await;
-            let service = service.map_err(|error| error.on(format!("{path}.service")))?;
+            let service = service.map_err(|error| error.on(format!("{path}.service")));
+            let Some(service) = wrong.keep(service)? else {
+                continue;
+            };
             if service.lasts && !self.definition.remembers {
-                return Err(Error::invalid(Reason::OnlyInAutomations).on(format!("{path}.service")));
+                let refused = Error::invalid(Reason::OnlyInAutomations);
+                wrong.add(refused.on(format!("{path}.service")));
+                continue;
             }
             let fields = service.fields(tx, &action.context).await;
-            let fields = fields.map_err(|error| error.within(&path))?;
-            sending::check(action).map_err(|error| error.within(&path))?;
+            let fields = fields.map_err(|error| error.within(&path));
+            let Some(fields) = wrong.keep(fields)? else {
+                continue;
+            };
+            wrong.keep(sending::check(action).map_err(|error| error.within(&path)))?;
             let values = format!("{path}.values");
             let on = |error: Error, key: &str| error.on(format!("{values}.{key}"));
             let known = |key: &str| fields.iter().any(|field| field.key == key);
-            if let Some(key) = action.values.keys().find(|key| !known(key)) {
-                return Err(on(Error::invalid(Reason::UnknownField), key));
+            for key in action.values.keys().filter(|key| !known(key)) {
+                wrong.add(on(Error::invalid(Reason::UnknownField), key));
             }
             let mut fixed = Vec::new();
             for field in &fields {
                 match action.values.get(&field.key) {
                     None if field.required => {
-                        return Err(on(Error::invalid(Common::Required), &field.key));
+                        wrong.add(on(Error::invalid(Common::Required), &field.key));
                     }
                     None => {}
                     Some(Fill::Constant { value }) => fixed.push((field, value)),
@@ -386,16 +395,26 @@ impl<'a> Checks<'a> {
                             _ => self.suits(tx, spot, field, fill).await,
                         };
                         let at = format!("{values}.{}", field.key);
-                        suits.map_err(|error| match error.field() {
+                        wrong.keep(suits.map_err(|error| match error.field() {
                             Some(_) => error.within(&at),
                             None => error.on(at),
-                        })?;
+                        }))?;
                     }
                 }
             }
-            self.constants(tx, action, &fixed)
-                .await
-                .map_err(|error| moved(error, "inputs.", &values))?;
+            let told = |error: Error| moved(error, "inputs.", &values);
+            let Err(whole) = self.constants(tx, action, &fixed).await else {
+                continue;
+            };
+            // Each on its own: they are refused one at a time together.
+            let mut alone = false;
+            for one in fixed.iter().filter(|_| fixed.len() > 1) {
+                let checked = self.constants(tx, action, std::slice::from_ref(one)).await;
+                alone |= wrong.keep(checked.map_err(told))?.is_none();
+            }
+            if !alone {
+                wrong.keep(Err::<(), _>(told(whole)))?;
+            }
         }
         Ok(())
     }

@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::Reason;
 use crate::composing::{self, Origin};
 use crate::delay::{Delay, Unit};
+use crate::wrongs::Wrongs;
 
 /// Most days that a date can be counted from a step.
 const MAX_DAYS: u16 = 3650;
@@ -286,10 +287,13 @@ impl Action {
         })
     }
 
-    pub fn validate(&mut self, path: &str, moment: Moment) -> Result<()> {
-        check_key(&self.key).map_err(|error| error.on(format!("{path}.key")))?;
+    /// Cleans it up, and tells what could never work.
+    pub fn clean(&mut self, path: &str, moment: Moment, wrong: &mut Wrongs) {
+        if let Err(error) = check_key(&self.key) {
+            wrong.add(error.on(format!("{path}.key")));
+        }
         if self.service.is_empty() {
-            return Err(Error::invalid(Common::Required).on(format!("{path}.service")));
+            wrong.add(Error::invalid(Common::Required).on(format!("{path}.service")));
         }
         if self.guard.as_deref() == Some("") {
             self.guard = None;
@@ -299,13 +303,16 @@ impl Action {
                 amount: None,
                 unit: Unit::Day,
             });
-            after.validate(&format!("{path}.after"))?;
+            if let Err(error) = after.validate(&format!("{path}.after")) {
+                wrong.add(error);
+            }
         } else {
             self.after = None;
         }
         for (key, fill) in &mut self.values {
-            composing::clean(fill)
-                .map_err(|error| error.within(&format!("{path}.values.{key}")))?;
+            if let Err(error) = composing::clean(fill) {
+                wrong.add(error.within(&format!("{path}.values.{key}")));
+            }
         }
         // What is empty is not filled in.
         self.values.retain(|_, fill| !is_empty(fill));
@@ -324,15 +331,15 @@ impl Action {
                     Error::invalid(Common::Required)
                 }
                 Fill::Cases { .. } => {
-                    let checked = composing::check_complete(fill);
-                    checked.map_err(|error| error.within(&format!("{path}.values.{key}")))?;
+                    if let Err(error) = composing::check_complete(fill) {
+                        wrong.add(error.within(&format!("{path}.values.{key}")));
+                    }
                     continue;
                 }
                 _ => continue,
             };
-            return Err(refused.on(format!("{path}.values.{key}")));
+            wrong.add(refused.on(format!("{path}.values.{key}")));
         }
-        Ok(())
     }
 }
 
@@ -565,86 +572,103 @@ fn source<'a>(event: &str, follows: &'a BTreeMap<String, String>) -> Option<&'a 
 impl Definition {
     /// Cleans the names up, and refuses what could never work. The fields are told
     /// from the definition.
-    pub fn validated(mut self, reference: Language) -> Result<Self> {
+    pub fn validated(self, reference: Language) -> Result<Self> {
+        let mut wrong = Wrongs::default();
+        let cleaned = self.cleaned(reference, &mut wrong);
+        wrong.first().map(|()| cleaned)
+    }
+
+    /// The same, with all that is refused.
+    pub fn cleaned(mut self, reference: Language, wrong: &mut Wrongs) -> Self {
         if self.starts.is_empty() {
-            return Err(Error::invalid(Reason::StartMissing).on("starts"));
+            wrong.add(Error::invalid(Reason::StartMissing).on("starts"));
         }
         for (place, start) in self.starts.iter_mut().enumerate() {
-            start.validate(&format!("starts[{place}]"))?;
+            start.clean(&format!("starts[{place}]"), wrong);
         }
         if self.steps.is_empty() {
-            return Err(Error::invalid(Reason::StepMissing).on("steps"));
+            wrong.add(Error::invalid(Reason::StepMissing).on("steps"));
         }
         let mut keys: Vec<String> = Vec::new();
         let mut made = BTreeSet::new();
         for (place, step) in self.steps.iter_mut().enumerate() {
             let path = format!("steps[{place}]");
-            check_key(&step.key).map_err(|error| error.on(format!("{path}.key")))?;
+            if let Err(error) = check_key(&step.key) {
+                wrong.add(error.on(format!("{path}.key")));
+            }
             if keys.contains(&step.key) {
                 let key = step.key.clone();
                 let refused = Error::conflict(Reason::StepKeyTaken { key });
-                return Err(refused.on(format!("{path}.key")));
+                wrong.add(refused.on(format!("{path}.key")));
             }
             keys.push(step.key.clone());
-            let labels = std::mem::take(&mut step.labels);
-            step.labels = labels.validated(&format!("{path}.labels"), reference)?;
+            tidy(&mut step.labels, &format!("{path}.labels"), reference, wrong);
             let mut known = BTreeSet::new();
             step.fields.retain(|field| known.insert(field.clone()));
             for moment in Moment::ALL {
                 for (rank, action) in step.list_mut(moment).iter_mut().enumerate() {
                     let path = format!("{path}.{}[{rank}]", moment.list());
-                    action.validate(&path, moment)?;
+                    action.clean(&path, moment, wrong);
                     if !made.insert(action.key.clone()) {
                         let key = action.key.clone();
                         let refused = Error::conflict(Reason::ActionKeyTaken { key });
-                        return Err(refused.on(format!("{path}.key")));
+                        wrong.add(refused.on(format!("{path}.key")));
                     }
                 }
             }
         }
+        // Nobody knows where a way with a wrong step leads.
+        let mut astray = false;
         for (place, step) in self.steps.iter_mut().enumerate() {
             for (rank, transition) in step.transitions.iter_mut().enumerate() {
                 let path = format!("steps[{place}].transitions[{rank}]");
-                transition.validate(&path, reference)?;
+                transition.clean(&path, reference, wrong);
                 // By itself, it would go round without end.
                 let round = transition.to == step.key && transition.is_automatic();
                 if round || !keys.contains(&transition.to) {
-                    let refused = Error::invalid(Reason::NoSuchStep);
-                    return Err(refused.on(format!("{path}.to")));
+                    wrong.add(Error::invalid(Reason::NoSuchStep).on(format!("{path}.to")));
+                    astray = true;
                 }
             }
-            step.settle(&format!("steps[{place}]"), reference)?;
+            step.settle(&format!("steps[{place}]"), reference, wrong);
             if let (true, Some(_)) = (step.is_end(), step.timed_actions.first()) {
                 let path = format!("steps[{place}].timed_actions[0].after.amount");
-                return Err(Error::invalid(Reason::NothingLater).on(path));
+                wrong.add(Error::invalid(Reason::NothingLater).on(path));
             }
             if let Some(one) = &step.expiration {
                 let path = format!("steps[{place}].expiration");
-                one.after.validate(&format!("{path}.after"))?;
-                if one.to.is_empty() {
-                    return Err(Error::invalid(Common::Required).on(format!("{path}.to")));
+                let counted = one.after.validate(&format!("{path}.after"));
+                let is_counted = counted.is_ok();
+                if let Err(error) = counted {
+                    wrong.add(error);
                 }
-                if one.to == step.key || !keys.contains(&one.to) {
-                    return Err(Error::invalid(Reason::NoSuchStep).on(format!("{path}.to")));
+                if one.to.is_empty() {
+                    wrong.add(Error::invalid(Common::Required).on(format!("{path}.to")));
+                    astray = true;
+                } else if one.to == step.key || !keys.contains(&one.to) {
+                    wrong.add(Error::invalid(Reason::NoSuchStep).on(format!("{path}.to")));
+                    astray = true;
                 }
                 let never = |action: &Action| action.delay() > one.after.minutes();
-                if let Some(rank) = step.timed_actions.iter().position(never) {
+                if let Some(rank) = step.timed_actions.iter().position(never)
+                    && is_counted
+                {
                     let path = format!("steps[{place}].timed_actions[{rank}].after.amount");
-                    return Err(Error::invalid(Reason::AfterExpiration).on(path));
+                    wrong.add(Error::invalid(Reason::AfterExpiration).on(path));
                 }
             }
         }
-        let reached = self.reached();
-        let lost = self
-            .steps
-            .iter()
-            .position(|step| !reached.contains(step.key.as_str()));
-        if let Some(place) = lost {
-            let name = self.steps[place].labels.clone();
-            let refused = Error::invalid(Reason::StepOutOfReach { name });
-            return Err(refused.on(format!("steps[{place}]")));
+        if !astray {
+            let reached = self.reached();
+            let steps = self.steps.iter().enumerate();
+            let lost = steps.filter(|(_, step)| !reached.contains(step.key.as_str()));
+            for (place, step) in lost {
+                let name = step.labels.clone();
+                let refused = Error::invalid(Reason::StepOutOfReach { name });
+                wrong.add(refused.on(format!("steps[{place}]")));
+            }
         }
-        Ok(self)
+        self
     }
 
     /// Keys of the steps that something leads to, from the first one.
@@ -877,7 +901,7 @@ impl Step {
 
     /// Refuses a case after which nothing is tried, unless it is the last one, and has those
     /// of a button tell the same of it.
-    fn settle(&mut self, path: &str, reference: Language) -> Result<()> {
+    fn settle(&mut self, path: &str, reference: Language, wrong: &mut Wrongs) {
         for rank in 0..self.transitions.len() {
             let cases = self.cases(rank);
             if cases[0] != rank {
@@ -896,7 +920,7 @@ impl Step {
             if let Some(place) = place.filter(|place| place + 1 < cases.len()) {
                 let refused = Error::invalid(Reason::ConditionMissing);
                 let rank = cases[place];
-                return Err(refused.on(format!("{path}.transitions[{rank}].guard")));
+                wrong.add(refused.on(format!("{path}.transitions[{rank}].guard")));
             }
             let Some(mut button) = self.transitions[rank].button.clone() else {
                 continue;
@@ -914,9 +938,10 @@ impl Step {
             let asks = typed.is_some() || cases.iter().any(guarded);
             let otherwise = match place.is_none() && asks {
                 true => {
-                    let labels = typed.cloned().unwrap_or_default();
+                    let mut labels = typed.cloned().unwrap_or_default();
                     let path = format!("{path}.transitions[{rank}].otherwise");
-                    Some(labels.validated(&path, reference)?)
+                    tidy(&mut labels, &path, reference, wrong);
+                    Some(labels)
                 }
                 false => None,
             };
@@ -926,7 +951,6 @@ impl Step {
                 one.otherwise.clone_from(&otherwise);
             }
         }
-        Ok(())
     }
 
     /// What is done then.
@@ -966,25 +990,24 @@ impl Step {
 }
 
 impl Start {
-    pub fn validate(&mut self, path: &str) -> Result<()> {
+    pub fn clean(&mut self, path: &str, wrong: &mut Wrongs) {
         if self.event.is_empty() {
-            return Err(Error::invalid(Common::Required).on(format!("{path}.event")));
+            wrong.add(Error::invalid(Common::Required).on(format!("{path}.event")));
         }
         if let Some(change) = &mut self.change {
-            change.validate(&format!("{path}.change"))?;
+            change.clean(&format!("{path}.change"), wrong);
         }
         // Any other event names the records that it is about.
         if crm_schemas::key_of(&self.event).is_none() {
             self.follows.clear();
         }
-        Ok(())
     }
 }
 
 impl Change {
-    fn validate(&mut self, path: &str) -> Result<()> {
+    fn clean(&mut self, path: &str, wrong: &mut Wrongs) {
         if self.field.is_empty() {
-            return Err(Error::invalid(Common::Required).on(format!("{path}.field")));
+            wrong.add(Error::invalid(Common::Required).on(format!("{path}.field")));
         }
         for value in [&mut self.from, &mut self.to] {
             if let Some(Value::String(text)) = value {
@@ -993,41 +1016,40 @@ impl Change {
             *value = value.take().filter(|one| !one.is_null() && *one != "");
         }
         if self.from.is_some() && self.from == self.to {
-            return Err(Error::invalid(Reason::SameValue).on(format!("{path}.to")));
+            wrong.add(Error::invalid(Reason::SameValue).on(format!("{path}.to")));
         }
-        Ok(())
     }
 }
 
 impl Records {
-    fn validate(&mut self, path: &str) -> Result<()> {
-        let required = |place: &str| Error::invalid(Common::Required).on(format!("{path}.{place}"));
+    fn clean(&mut self, path: &str, wrong: &mut Wrongs) {
+        let mut required =
+            |place: &str| wrong.add(Error::invalid(Common::Required).on(format!("{path}.{place}")));
         if self.object.is_empty() {
-            return Err(required("object"));
+            required("object");
         }
         self.filter = self.filter.take().filter(|key| !key.is_empty());
         if self.count.is_none() && self.total.is_none() {
-            return Err(required("count.quantity"));
+            required("count.quantity");
         }
         if let Some(count) = &mut self.count {
             if count.quantity != Quantity::AtLeast {
                 count.least = None;
             } else if !count.least.is_some_and(|least| least > 0) {
-                return Err(required("count.least"));
+                required("count.least");
             }
             if count.guard.is_empty() {
-                return Err(required("count.guard"));
+                required("count.guard");
             }
         }
         if let Some(total) = &self.total {
             if total.field.is_empty() {
-                return Err(required("total.field"));
+                required("total.field");
             }
             if total.value.is_none() {
-                return Err(required("total.value"));
+                required("total.value");
             }
         }
-        Ok(())
     }
 }
 
@@ -1061,77 +1083,86 @@ impl Transition {
         }
     }
 
-    fn validate(&mut self, path: &str, reference: Language) -> Result<()> {
+    fn clean(&mut self, path: &str, reference: Language, wrong: &mut Wrongs) {
         if self.event.as_deref() == Some("") {
             self.event = None;
         }
         match (&self.event, &mut self.button) {
             (Some(_), None) => {}
             (None, None) if self.records.is_some() => {}
-            (None, Some(button)) => {
-                let labels = std::mem::take(&mut button.labels);
-                let path = format!("{path}.button");
-                if let Some(key) = &button.key {
-                    check_key(key).map_err(|error| error.on(format!("{path}.key")))?;
-                }
-                button.labels = labels.validated(&format!("{path}.labels"), reference)?;
-                button.question.retain(|_| button.confirm);
-                crm_filling::texts::clean_text(&mut button.question)
-                    .map_err(|error| error.within(&format!("{path}.question")))?;
-                button.roles.sort();
-                button.roles.dedup();
-            }
+            (None, Some(button)) => button.clean(&format!("{path}.button"), reference, wrong),
             _ => {
                 let refused = Error::invalid(Reason::TriggerMissing);
-                return Err(refused.on(format!("{path}.event")));
+                wrong.add(refused.on(format!("{path}.event")));
             }
         }
         match &mut self.change {
             Some(_) if self.event.is_none() => self.change = None,
-            Some(change) => change.validate(&format!("{path}.change"))?,
+            Some(change) => change.clean(&format!("{path}.change"), wrong),
             None => {}
         }
-        self.find(path)?;
+        self.find(path, wrong);
         if let Some(records) = &mut self.records {
-            records.validate(&format!("{path}.records"))?;
+            records.clean(&format!("{path}.records"), wrong);
         }
         // Its cases tell it together: see [`Step::settle`].
         if self.button.is_some() {
-            return Ok(());
+            return;
         }
         // Nobody waits for an event: nothing has to be told.
         let expects = self.guard.is_some() || self.records.is_some();
-        let otherwise = self.otherwise.take().filter(|one| expects && has_text(one));
-        self.otherwise = otherwise
-            .map(|labels| labels.validated(&format!("{path}.otherwise"), reference))
-            .transpose()?;
-        Ok(())
+        self.otherwise = self.otherwise.take().filter(|one| expects && has_text(one));
+        if let Some(labels) = &mut self.otherwise {
+            tidy(labels, &format!("{path}.otherwise"), reference, wrong);
+        }
     }
 
     /// Only keeps what this event can be found by.
-    fn find(&mut self, path: &str) -> Result<()> {
+    fn find(&mut self, path: &str, wrong: &mut Wrongs) {
         let Some(event) = &self.event else {
             self.follows.clear();
             self.matches = None;
-            return Ok(());
+            return;
         };
         if crm_schemas::key_of(event).is_none() {
             self.matches = None;
             let from = event.rsplit_once('.').map(|(from, _)| from);
             self.follows.retain(|one, _| Some(one.as_str()) == from);
-            return Ok(());
+            return;
         }
         let Some(one) = &self.matches else {
-            return Ok(());
+            return;
         };
         self.follows.clear();
         for (place, key) in [("field", &one.field), ("to", &one.to)] {
             if key.is_empty() {
                 let refused = Error::invalid(Common::Required);
-                return Err(refused.on(format!("{path}.matches.{place}")));
+                wrong.add(refused.on(format!("{path}.matches.{place}")));
             }
         }
-        Ok(())
+    }
+}
+
+impl Button {
+    fn clean(&mut self, path: &str, reference: Language, wrong: &mut Wrongs) {
+        if let Some(Err(error)) = self.key.as_deref().map(check_key) {
+            wrong.add(error.on(format!("{path}.key")));
+        }
+        tidy(&mut self.labels, &format!("{path}.labels"), reference, wrong);
+        self.question.retain(|_| self.confirm);
+        if let Err(error) = crm_filling::texts::clean_text(&mut self.question) {
+            wrong.add(error.within(&format!("{path}.question")));
+        }
+        self.roles.sort();
+        self.roles.dedup();
+    }
+}
+
+/// A name that is refused stays as it was typed.
+fn tidy(labels: &mut Labels, path: &str, reference: Language, wrong: &mut Wrongs) {
+    match labels.clone().validated(path, reference) {
+        Ok(tidied) => *labels = tidied,
+        Err(error) => wrong.add(error),
     }
 }
 

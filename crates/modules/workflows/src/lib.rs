@@ -55,6 +55,7 @@ mod store;
 mod timing;
 mod versions;
 mod views;
+mod wrongs;
 
 use std::sync::Arc;
 

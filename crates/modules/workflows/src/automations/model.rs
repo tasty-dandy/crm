@@ -11,6 +11,7 @@ use ts_rs::TS;
 use crate::Reason;
 use crate::composing::{Origin, origin};
 use crate::model::{Action, Button, Definition, Maker, Moment, Start, Step, Transition};
+use crate::wrongs::Wrongs;
 
 /// Most times that a way back can be taken.
 pub const MOST_RETURNS: u32 = 100;
@@ -164,9 +165,11 @@ impl Automation {
     /// Cleans it up, and refuses what could never work. The fields are told from the
     /// definition.
     pub fn validated(mut self) -> Result<Self> {
+        let mut wrong = Wrongs::default();
         for (place, start) in self.starts.iter_mut().enumerate() {
-            start.validate(&format!("starts[{place}]"))?;
+            start.clean(&format!("starts[{place}]"), &mut wrong);
         }
+        wrong.first()?;
         if self.boxes.is_empty() {
             return Err(Error::invalid(Reason::BoxMissing).on("boxes"));
         }
@@ -174,7 +177,9 @@ impl Automation {
         for (place, one) in self.boxes.iter_mut().enumerate() {
             let path = format!("boxes[{place}]");
             let mut action = one.action();
-            action.validate(&path, Moment::Enter)?;
+            let mut wrong = Wrongs::default();
+            action.clean(&path, Moment::Enter, &mut wrong);
+            wrong.first()?;
             one.values = action.values;
             check_facts(one).map_err(|error| error.within(&path))?;
             if !keys.insert(one.key.clone()) {
