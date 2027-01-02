@@ -12,7 +12,7 @@ use crate::modules::{MODULES, change, refusal, why};
 use crate::objects::{close, field, id, ready, schema_of};
 use crate::removal::get;
 
-const TERMS: &str = "m_sales.base__accounts__terms";
+pub const TERMS: &str = "m_sales.base__accounts__terms";
 const TABLES: &str = "/schemas/modules/sales/linked_tables";
 const ONE: &str = "/schemas/modules/sales/linked_tables/accounts/terms";
 const READ: &str = "m_sales:base__accounts__terms.read";
@@ -28,7 +28,7 @@ fn changed(own_rights: bool) -> Value {
 }
 
 /// « Conditions », that every account has, with a payment to choose and a discount.
-async fn conditions(recette: &Client, own_rights: bool) {
+pub async fn conditions(recette: &Client, own_rights: bool) {
     let sales = change("Ventes", &["base"]);
     recette.ok("PUT", &format!("{MODULES}/sales"), sales).await;
     recette.ok("POST", TABLES, terms(own_rights)).await;

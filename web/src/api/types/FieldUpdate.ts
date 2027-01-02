@@ -2,6 +2,7 @@
 import type { AcceptedFiles } from "./AcceptedFiles";
 import type { FieldFormat } from "./FieldFormat";
 import type { FieldType } from "./FieldType";
+import type { FormulaPiece } from "./FormulaPiece";
 import type { Labels } from "./Labels";
 import type { SettledChanges } from "./SettledChanges";
 import type { ValueListInput } from "./ValueListInput";
@@ -63,8 +64,13 @@ guard?: string | null, search_guard?: string | null,
 /**
  * For a file, as they are by default. What is there already stays.
  */
-accepts?: AcceptedFiles | null, max_size?: number | null, position: number, 
+accepts?: AcceptedFiles | null, max_size?: number | null, 
 /**
- * As for a new field.
+ * As it is by default. An empty one for a field that is typed by hand again: it keeps the
+ * last values.
+ */
+formula?: Array<FormulaPiece> | null, position: number, 
+/**
+ * As for a new field, or how many values a formula replaces.
  */
 confirmed?: boolean, };

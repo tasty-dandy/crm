@@ -948,6 +948,9 @@ async fn concerned(
         labels: Labels::default(),
         sql: "true".to_owned(),
         input: sqlx::types::Json(Value::Null),
+        is_about_person: false,
+        reads: Vec::new(),
+        properties: Vec::new(),
     };
     let mut met = Vec::new();
     for (i, key) in [change.guard.as_deref(), own.and_then(|own| own.guard)]

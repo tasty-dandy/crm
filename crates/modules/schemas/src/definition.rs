@@ -86,10 +86,11 @@ impl Definition {
         self
     }
 
-    /// What comes with a module never has a value for a masked field.
+    /// What comes with a module never has a value for a masked field, nor for one that is
+    /// worked out.
     pub(crate) fn without_masked(mut self) -> Self {
         for fields in self.fields.values_mut() {
-            fields.retain(|field| !field.masked);
+            fields.retain(|field| !field.masked && !field.is_calculated());
         }
         self
     }
@@ -126,7 +127,7 @@ impl Definition {
         let nothing = Map::new();
         let mut checks = self.checks(&nothing);
         let (mut kept, mut left) = (Map::new(), Vec::new());
-        for field in self.active_fields() {
+        for field in self.active_fields().filter(|field| !field.is_calculated()) {
             let Some(value) = values.get(&field.key) else {
                 continue;
             };
@@ -164,7 +165,8 @@ impl Definition {
     /// and empty ones are left out.
     ///
     /// A value equal to its `current` one is accepted as is, so that changing
-    /// a schema never prevents from editing the rest of an existing record.
+    /// a schema never prevents from editing the rest of an existing record. One that is worked
+    /// out stays as it is, and can be left out.
     pub fn validate(
         &self,
         values: &Map<String, Value>,
@@ -191,6 +193,16 @@ impl Definition {
             let value = values.get(&field.key);
             let value = match value {
                 Some(value) if current.get(&field.key) == Some(value) => Some(value.clone()),
+                None | Some(Value::Null) if field.is_calculated() => {
+                    current.get(&field.key).cloned()
+                }
+                // 20 and 20.0 are the same.
+                Some(Value::Number(number))
+                    if field.is_calculated()
+                        && current.get(&field.key).and_then(Value::as_f64) == number.as_f64() =>
+                {
+                    current.get(&field.key).cloned()
+                }
                 None | Some(Value::Null) if coming.contains(&field.id) => None,
                 _ => self.check(
                     field,
@@ -325,6 +337,9 @@ impl Definition {
         path: &str,
         checks: &mut Checks,
     ) -> Result<Option<Value>> {
+        if field.is_calculated() && value.is_some() {
+            return Err(Error::invalid(Reason::Calculated).on(path));
+        }
         let checked = match value {
             None | Some(Value::Null) => None,
             Some(Value::Array(items)) if field.multiple => {

@@ -6,6 +6,7 @@ import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { ExtendedInput, SavedRow } from "../schemas/ExtendedInput.tsx";
+import { Live } from "../schemas/formula/Live.tsx";
 import { MaskedRow } from "../schemas/Masked.tsx";
 import { Pending, usePendingIn } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
@@ -24,8 +25,10 @@ export function useAdded(target: string, saved: Values = {}) {
   return {
     schemas,
     extended: () => valuesOf(fields, drafts, schemas),
-    inputs: (error: unknown) => (
+    /** `record`: what is typed in the rest of the form. */
+    inputs: (error: unknown, record: object) => (
       <AddedInputs
+        live={{ target, record: { ...record, extended: valuesOf(fields, drafts, schemas) } }}
         fields={fields}
         drafts={drafts}
         onChange={setDrafts}
@@ -39,15 +42,20 @@ export function useAdded(target: string, saved: Values = {}) {
 
 const NONE: Values = {};
 
+/** The row as it would be sent, for what is worked out with it. */
+export type Typed = Omit<Parameters<typeof Live>[0], "fields" | "children">;
+
 export function AddedInputs({
   bare = false,
   saved = NONE,
+  live,
   ...props
 }: {
   /** Alone in the form: nothing to tell them from. */
   bare?: boolean;
   /** What the row has now. */
   saved?: Values | undefined;
+  live: Typed;
   fields: Field[];
   drafts: DraftObject;
   onChange: (drafts: DraftObject) => void;
@@ -59,7 +67,9 @@ export function AddedInputs({
   const inputs = (
     <MaskedRow value={null}>
       <SavedRow value={saved}>
-        <ExtendedInput {...props} path="extended" />
+        <Live {...live} fields={props.fields}>
+          <ExtendedInput {...props} path="extended" />
+        </Live>
       </SavedRow>
     </MaskedRow>
   );

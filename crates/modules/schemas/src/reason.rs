@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::alike::Similar;
 use crate::duplicates::Twin;
 use crate::formats;
+use crate::formula;
 use crate::rules::PatternProblem;
 
 /// What a module has that leads to another one.
@@ -356,6 +357,56 @@ pub enum Reason {
     ChangeDecided,
     /// The only user of the company accepts their own change: they say that they know.
     OwnChangeAlone,
+    /// Nobody types it: it is worked out from other fields.
+    Calculated,
+    /// Nobody types a value that is worked out: this cannot be asked of it.
+    NotWithFormula,
+    /// Only a field right in an object or in one of its linked tables can be worked out.
+    FormulaNotHere,
+    /// Not a sequence of pieces.
+    FormulaPieces,
+    /// Two values follow each other without a sign.
+    FormulaSignMissing,
+    /// Something is missing before, after, or inside.
+    FormulaValueMissing,
+    FormulaParenthesis,
+    FormulaTooDeep,
+    /// Only numbers are added, subtracted, multiplied and divided.
+    FormulaNotNumbers {
+        left: formula::Kind,
+        right: formula::Kind,
+    },
+    FormulaKind {
+        expected: formula::Kind,
+        found: formula::Kind,
+    },
+    /// The same for what it gives: the field is of another type.
+    FormulaResult {
+        expected: formula::Kind,
+        found: formula::Kind,
+    },
+    UnknownGuard,
+    /// The guard depends on whoever looks, and the result is the same for everyone.
+    FormulaGuardPersonal,
+    /// It would need its own result. The names of the fields, from one of them to itself.
+    FormulaLoop {
+        path: Vec<Labels>,
+    },
+    /// What tells who someone is stays in their own record.
+    FormulaPersonal {
+        field: Labels,
+    },
+    /// The formula of a field would no longer hold, for this other reason.
+    FormulaBroken {
+        field: Labels,
+        #[ts(type = "{ reason: string }")]
+        why: serde_json::Value,
+    },
+    /// So many values typed by hand would be replaced: whoever asks says that they know.
+    ValuesReplaced {
+        #[ts(type = "number")]
+        count: i64,
+    },
     /// It looks like what is told of a masked value, and not like a value.
     MaskTyped,
     UnknownNorm,

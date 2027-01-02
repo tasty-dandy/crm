@@ -7,6 +7,7 @@ import { calendarDate, fileSize, list, sinceDay } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import formulas from "./formulas.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -485,6 +486,22 @@ export const reasons: ReasonTexts = {
   not_approver: "Ihre Rolle erlaubt es nicht, diese Änderung freizugeben.",
   change_decided: "Diese Änderung wartet nicht mehr: Jemand hat bereits geantwortet.",
   own_change_alone: "Sie sind die einzige Person im Unternehmen: Bestätigen Sie, dass Sie Ihre eigene Änderung freigeben.",
+  calculated: "Dieses Feld wird berechnet: Es kann nicht von Hand eingegeben werden.",
+  not_with_formula: "Diese Einstellung passt nicht zu einem berechneten Feld.",
+  formula_not_here: "Nur ein Feld direkt in einem Eintrag oder einer verknüpften Tabelle kann berechnet werden.",
+  formula_pieces: "Diese Berechnung ist nicht lesbar. Stellen Sie sie mit den Schaltflächen zusammen.",
+  formula_sign_missing: "Zwischen zwei Werten fehlt ein Zeichen.",
+  formula_value_missing: "Es fehlt ein Wert.",
+  formula_parenthesis: "Eine Klammer ist nicht geöffnet oder nicht geschlossen.",
+  formula_too_deep: "Zu viele ineinander verschachtelte Berechnungen.",
+  formula_not_numbers: ({ left, right }) => `Nur Zahlen lassen sich addieren, subtrahieren, multiplizieren und dividieren. Hier: ${formulas.kinds[left]} und ${formulas.kinds[right]}.`,
+  formula_kind: ({ expected, found }) => `Hier passt nicht: ${formulas.kinds[found]}. Erwartet wird: ${formulas.kinds[expected]}.`,
+  formula_result: ({ expected, found }) => `Ergebnis der Berechnung: ${formulas.kinds[found]}. Das Feld erwartet: ${formulas.kinds[expected]}.`,
+  formula_guard_personal: "Dieser Guard hängt von der angemeldeten Person ab, das Ergebnis ist aber für alle gleich.",
+  formula_loop: ({ path }) => `Diese Berechnung hängt von sich selbst ab: ${path.map(named).join(" → ")}.`,
+  formula_personal: ({ field }) => `Das Feld „${named(field)}“ verrät, wer jemand ist: Es ist nur in Berechnungen des eigenen Eintrags nutzbar.`,
+  formula_broken: ({ field, why }) => `Die Berechnung von „${named(field)}“ würde nicht mehr funktionieren: ${why}`,
+  values_replaced: ({ count }) => plural(count, "von Hand eingegebener Wert würde ersetzt: bitte bestätigen.", "von Hand eingegebene Werte würden ersetzt: bitte bestätigen."),
   not_maskable: "Nur ein hinzugefügtes Textfeld mit einem einzigen Wert kann maskiert werden.",
   masked_in_reference: "Ein maskiertes Feld kann nicht in Referenzdaten stehen.",
   unmasking: "Die Werte dieses Feldes werden nicht mehr maskiert: bitte bestätigen.",

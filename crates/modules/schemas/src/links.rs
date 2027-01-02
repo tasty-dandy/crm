@@ -108,6 +108,19 @@ pub async fn leading_to(tx: &mut TenantTx, target: &str) -> Result<Vec<(&'static
         .collect())
 }
 
+/// Full name of the table of the records, or of the linked rows, that have these properties.
+pub fn table_of(records: &[RecordType], target: &str) -> Option<&'static str> {
+    let own = records.iter().map(|record| {
+        let object = record.object;
+        (object.properties.as_ref(), object.table)
+    });
+    let parts = records.iter().flat_map(|record| record.object.parts);
+    let parts = parts.map(|part| (part.properties.as_ref(), part.table));
+    let mut all = own.chain(parts);
+    let found = all.find(|(own, _)| own.is_some_and(|own| own.target == target));
+    found.map(|(_, table)| table)
+}
+
 /// Kind of a field among the settings that rely on others.
 pub const FIELD: &str = "schema.field";
 

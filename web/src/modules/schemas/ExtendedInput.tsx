@@ -6,6 +6,8 @@ import { Icon } from "../../ui/Icon.tsx";
 import { DiagramPreview } from "./diagrams/Diagram.tsx";
 import { expected } from "./expected.ts";
 import { FilesInput } from "./files/FilesInput.tsx";
+import { CalculatedField } from "./formula/Live.tsx";
+import { isCalculated } from "./formula/pieces.ts";
 import { LinkInput } from "./LinkInput.tsx";
 import { MaskedRow } from "./Masked.tsx";
 import { isMask, MaskedInput } from "./MaskedInput.tsx";
@@ -65,6 +67,7 @@ function Property({ field: whole, draft, onChange, path, ...common }: PropertyPr
   // Its value is on its way: it can stay empty until then.
   const field = pending ? { ...whole, required: false } : whole;
   const problem = problemOf(common.error, path);
+  if (isCalculated(field)) return <CalculatedField {...{ field, draft }} schemas={common.schemas} />;
   if (field.type === "file") {
     const { schemas } = common;
     return (

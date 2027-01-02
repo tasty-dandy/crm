@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::culture::Labels;
+use crate::culture::{Labels, Names};
 use crate::uses::Setting;
 use crate::{Result, TenantTx};
 
@@ -26,6 +26,14 @@ pub const TIME: &str = "time.";
 /// « module.workflow ».
 pub const OF_WORKFLOW: &str = "workflow";
 pub const OF_STEP: &str = "workflow.step";
+
+/// The rows that they are worked out from, and the column there that has the id of the record:
+/// what is kept of a measure changes with them, and with the day.
+pub const TABLE: &str = "workflows.instances";
+pub const RECORD: &str = "record_id";
+
+/// What a [`Kind::Duration`] is a number of, where only the number is shown.
+pub const DAYS: Names = Names::new("jours", "days", "días", "Tage", "giorni");
 
 /// What stands for the id of the record in [`Measure::sql`].
 const ID: &str = "#id";

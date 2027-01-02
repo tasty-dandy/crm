@@ -19,6 +19,7 @@ import { useSettled } from "../../ui/useSettled.ts";
 import { completed } from "../presets/start.ts";
 import { ExtendedInput, SavedRow } from "../schemas/ExtendedInput.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
+import { Live } from "../schemas/formula/Live.tsx";
 import { MaskedRow } from "../schemas/Masked.tsx";
 import { useLinkedTables } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -162,14 +163,21 @@ export function useSpecializations({
       const part = (error: unknown) => (
         <SavedRow value={there}>
           <Heading>{named(labels)}</Heading>
-          <ExtendedInput
+          <Live
+            target={one.table}
             fields={asked}
-            drafts={drafts[key] ?? {}}
-            onChange={(typed) => onChange({ ...drafts, [key]: typed })}
-            schemas={schemas}
-            error={error}
-            path={`${at}specializations.${key}`}
-          />
+            record={{ extended: valuesOf(asked, drafts[key] ?? {}, schemas) }}
+            of={(record as { id?: string }).id}
+          >
+            <ExtendedInput
+              fields={asked}
+              drafts={drafts[key] ?? {}}
+              onChange={(typed) => onChange({ ...drafts, [key]: typed })}
+              schemas={schemas}
+              error={error}
+              path={`${at}specializations.${key}`}
+            />
+          </Live>
         </SavedRow>
       );
       return [{ key, part }];

@@ -12,6 +12,7 @@ import type { ValueList } from "../../api/types/ValueList.ts";
 import { isKeyWithdrawn, pathName } from "./valueTree.ts";
 import { readNumber, typedNumber } from "./numbers.ts";
 import { USER } from "./people.ts";
+import { isCalculated } from "./formula/pieces.ts";
 
 /** What is being typed for a value: text, even for a number or a date. */
 export type Draft = string | Draft[] | DraftObject;
@@ -174,6 +175,8 @@ export function valuesOf(
 ): { [key: string]: JsonValue } {
   const values: { [key: string]: JsonValue } = {};
   for (const field of fields) {
+    // Nobody types it.
+    if (isCalculated(field)) continue;
     const value = valueOf(field, drafts[field.key], schemas);
     if (value !== undefined) values[field.key] = value;
   }

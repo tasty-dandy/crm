@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
-use crm_kernel::conditions;
+use crm_kernel::conditions::{self, Reading};
 use crm_kernel::culture::{self, Labels};
 use crm_kernel::measures::{self, Measure};
-use crm_kernel::records::EXTENDED;
+use crm_kernel::records::{EXTENDED, Way};
 use crm_kernel::uses::{self, Setting, Usage};
 use crm_kernel::{Context, Error, Result, TenantTx, events, quoted, views};
 use serde::Serialize;
@@ -14,7 +14,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::check::{self, Refused};
-use crate::information::{self, Catalogue, Information, Kind, Site, read};
+use crate::information::{self, Catalogue, Information, Kind, Place, Site, Via, read};
 use crate::model::{Condition, Group, Guard, GuardDetail, GuardInput, GuardUpdate};
 use crate::query::{Asked, Query};
 use crate::{Filter, GUARD, Reason, Subject, check_value, objects};
@@ -669,6 +669,7 @@ pub async fn condition(
     let catalogue = Catalogue::load(tx).await?;
     let ctx = tx.context().clone();
     let query = Query::new(&catalogue, &ctx, None, asked.parameter);
+    let reads = Reads::of(&catalogue, &guard);
     Ok(conditions::Condition {
         sql: match asked.draft {
             Some(draft) => query.draft(&guard, draft),
@@ -676,8 +677,86 @@ pub async fn condition(
         }
         .map_err(Error::conflict)?,
         input: query.input(None, asked.draft),
+        is_about_person: guard.depends_on_who_looks(),
+        reads: reads.rows,
+        properties: reads.properties,
         labels: guard.labels,
     })
+}
+
+/// What a guard reads besides its own record, and the properties that it looks at.
+#[derive(Default)]
+struct Reads {
+    rows: Vec<Reading>,
+    properties: Vec<(&'static str, String)>,
+}
+
+impl Reads {
+    fn of(catalogue: &Catalogue, guard: &Guard) -> Self {
+        let mut reads = Self::default();
+        let (object, conditions) = (&guard.object, &guard.definition.conditions);
+        reads.add(catalogue, object, catalogue.known_of(object), conditions);
+        reads
+    }
+
+    fn add(
+        &mut self,
+        catalogue: &Catalogue,
+        object: &str,
+        there: &[Information],
+        conditions: &[Condition],
+    ) {
+        for condition in conditions {
+            match condition {
+                Condition::Field { field, .. } => {
+                    let Ok(found) = information::find(there, field) else {
+                        continue;
+                    };
+                    match (&found.property, &found.place) {
+                        (Some(property), _) => {
+                            let property = (property.target, property.key.clone());
+                            self.properties.push(property);
+                        }
+                        // The values of a property are a part of its record. The rows of a
+                        // linked table are not.
+                        (None, Place::Rows { table, owner, .. }) => {
+                            self.rows.push(Reading {
+                                table: table.clone(),
+                                way: Way::Back(owner),
+                            });
+                        }
+                        (None, Place::Measure(_)) => {
+                            self.rows.push(Reading {
+                                table: measures::TABLE.to_owned(),
+                                way: Way::Back(measures::RECORD),
+                            });
+                        }
+                        (None, Place::Column(_)) => {}
+                    }
+                }
+                Condition::Group { conditions, .. } => {
+                    self.add(catalogue, object, there, conditions);
+                }
+                Condition::Related {
+                    relation,
+                    conditions,
+                    ..
+                } => {
+                    let Ok(link) = catalogue.link(object, relation) else {
+                        continue;
+                    };
+                    let (table, way) = match link.via {
+                        Via::Records { table, way, .. } => (table, way),
+                        Via::Rows { table, owner } => (table, Way::Back(owner)),
+                        Via::Owner { table, column } => (table, Way::Column(column)),
+                    };
+                    let table = table.to_owned();
+                    self.rows.push(Reading { table, way });
+                    self.add(catalogue, object, &link.information, conditions);
+                }
+            }
+        }
+    }
 }
 
 /// Whether a record meets a guard, for this person.

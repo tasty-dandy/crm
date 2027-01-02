@@ -66,6 +66,8 @@ import {
   sameApproval,
 } from "./approval.ts";
 import { leadsToPeople } from "../people.ts";
+import { BY_HAND, changedFilling, type Filling, fillingOf, sameFilling } from "../formula/pieces.ts";
+import { asCalculated, replacedBy, Replacing, useFormula } from "./formula.tsx";
 import { NO_PEOPLE, peopleToSend, samePeople } from "./people.ts";
 import { changedOneRow, NO_ONE_ROW, type OneRow, oneRowOf, oneRowToSend, oneRowValues, sameOneRow } from "./oneRow.ts";
 import { changedFileRules, type FileRules, fileRulesFor, fileRulesOf, fileValues, sameFileRules } from "./files.ts";
@@ -224,7 +226,7 @@ function movedAfter(fields: Field[], { id, key }: Field, after: string): string[
 }
 
 /** What can be changed in a field that exists. */
-interface Draft extends Rules, Mask, Approval, OneRow, FileRules, KindDraft {
+interface Draft extends Rules, Mask, Approval, OneRow, FileRules, KindDraft, Filling {
   labels: Labels;
   required: boolean;
   /** It tells who someone is. */
@@ -286,6 +288,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     ...approvalOf(field),
     ...oneRowOf(field),
     ...fileRulesOf(field),
+    ...fillingOf(field),
   };
   const place: Place = { kind: "field", table: table.key, field: field.id };
   const returned = useReturned<Draft>();
@@ -318,6 +321,13 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         typing: { object, place, draft, changed: typed !== null },
       });
     },
+  });
+  const formula = useFormula({
+    target: table.target!,
+    field: field.id,
+    draft,
+    change,
+    locked: frozen,
   });
   const guards = useLinkGuards({
     place,
@@ -358,6 +368,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         ...fileRulesOf(entered),
         ...(entered.waiting_changes && { waiting_changes: entered.waiting_changes }),
         position: field.position,
+        ...asCalculated(entered),
       };
       if (
         turned ||
@@ -375,7 +386,8 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         !sameMask(entered, saved) ||
         !sameApproval(entered, saved) ||
         !sameOneRow(entered, saved) ||
-        !sameFileRules(entered, saved)
+        !sameFileRules(entered, saved) ||
+        !sameFilling(entered, saved)
       ) {
         await perform(form.action, "PUT", url, input);
       }
@@ -420,6 +432,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
 
   const unfilled = unfilledBy(save.error);
   const unmasking = isUnmasking(save.error);
+  const replaced = replacedBy(save.error);
   const values: Record<string, Value> = {
     ...nameValues(draft.labels),
     key: field.key,
@@ -436,6 +449,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     ...approvalValues(draft),
     ...oneRowValues(draft),
     ...fileValues(draft),
+    filled_by: draft.filled_by,
     ...tried.values,
     ...(list && draft.type === "list" && { list: named(list.labels) }),
     ...(target && !canTurn && { target: ownName(target.one) }),
@@ -484,6 +498,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
           ? [opened(asked, { kind: "table", table: target.key })]
           : kind.asked.target(asked),
       after: (asked) => [homeProperty, asked],
+      ...formula.asked,
       // With the list, for one of its values.
       multiple: (asked) => (draft.type === "list" ? [] : [asked]),
       guard: () => guards.properties.filter(({ key }) => key === "guard"),
@@ -552,7 +567,8 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
       changedMask(draft, key, value) ??
       changedApproval(draft, key, value) ??
       changedOneRow(key, value) ??
-      changedFileRules(draft, key, value);
+      changedFileRules(draft, key, value) ??
+      changedFilling(key, value);
     if (labels) change({ labels });
     else if (mask) change(mask);
     else if (rules) change(rules);
@@ -589,7 +605,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         properties={properties}
         values={values}
         onChange={onChange}
-        errors={unfilled || unmasking ? {} : errorsOf(save.error, properties)}
+        errors={unfilled || unmasking || replaced !== null ? {} : formula.errorsOf(save.error, properties)}
         {...(!frozen && {
           onSubmit: () => {
             if (!save.isPending) save.mutate(draft);
@@ -598,7 +614,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
         footer={
           <>
             <OtherError
-              error={save.error ?? setArchived.error}
+              error={formula.about(save.error) ? null : (save.error ?? setArchived.error)}
               properties={properties}
             />
             {archived ? (
@@ -664,6 +680,15 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
           </div>
         </Dialog>
       )}
+      {replaced !== null && (
+        <Replacing
+          count={replaced}
+          busy={save.isPending}
+          onConfirm={() => save.mutate({ ...draft, confirmed: true })}
+          onClose={save.reset}
+        />
+      )}
+      {formula.composer}
       {deleting && (
         <Deletion
           name={named(field.labels)}
@@ -688,7 +713,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
   );
 }
 
-interface NewDraft extends Rules, Mask, Approval, OneRow, FileRules, KindDraft {
+interface NewDraft extends Rules, Mask, Approval, OneRow, FileRules, KindDraft, Filling {
   labels: Labels;
   required: boolean;
   confirmed?: boolean;
@@ -707,6 +732,7 @@ const draftAfter = (after: string, labels: Labels = {}): NewDraft => ({
   target: "",
   after,
   ...fileRulesFor("text"),
+  ...BY_HAND,
   ...NO_RULES,
   ...NO_MASK,
   ...NO_APPROVAL,
@@ -777,6 +803,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
       });
     },
   });
+  const formula = useFormula({ target: table.target!, field: null, draft, change, locked });
   const guards = useLinkGuards({
     place,
     from: named(draft.labels) || t.objects.newField,
@@ -806,6 +833,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
         ...fileRulesOf(entered),
         nested_schema_id: null,
         position: null,
+        ...asCalculated(entered),
       };
       const id =
         schema?.id ??
@@ -848,6 +876,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
     ...approvalValues(draft),
     ...oneRowValues(draft),
     ...fileValues(draft),
+    filled_by: draft.filled_by,
     ...tried.values,
     ...kind.values,
     ...guards.values,
@@ -855,6 +884,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
   const properties: Property[] = [
     ...propertiesOf(form, values, locked, {
       ...kind.asked,
+      ...formula.asked,
       // With the list, for one of its values.
       multiple: (asked) => (draft.type === "list" ? [] : [asked]),
       guard: () => guards.properties.filter((one) => one.key === "guard"),
@@ -898,7 +928,8 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
             changedMask(draft, property, value) ??
             changedApproval(draft, property, value) ??
             changedOneRow(property, value) ??
-            changedFileRules(draft, property, value);
+            changedFileRules(draft, property, value) ??
+            changedFilling(property, value);
           if (labels) change({ labels });
           else if (mask) change(mask);
           else if (rules) change(rules);
@@ -919,13 +950,13 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
           else if (property === "format") change(formatted(value));
           else if (!kind.onChange(property, value)) change({ [property]: value });
         }}
-        errors={unfilled ? {} : errorsOf(add.error, properties)}
+        errors={unfilled ? {} : formula.errorsOf(add.error, properties)}
         onSubmit={(by) => {
           if (!add.isPending && !locked) add.mutate({ entered: draft, another: by === ANOTHER });
         }}
         footer={
           <>
-            <OtherError error={add.error} properties={properties} />
+            <OtherError error={formula.about(add.error) ? null : add.error} properties={properties} />
             <Button type="submit" primary locked={locked} busy={add.isPending}>
               {t.objects.createField}
             </Button>
@@ -953,6 +984,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
           onClose={add.reset}
         />
       )}
+      {formula.composer}
       {leaving.dialog}
     </>
   );

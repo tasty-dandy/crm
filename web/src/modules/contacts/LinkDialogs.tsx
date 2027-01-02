@@ -127,6 +127,7 @@ function LinkForm({
           onChange={start.setExtended}
           schemas={schemas}
           error={add.error}
+          live={{ target: LINKS, record: link, of: link.contact_id || undefined }}
         />
         <RowSpecializationParts of={specialized} refused={add.error} />
         {!error && !isAboutAdded(add.error) && <ErrorNote error={add.error} />}
@@ -195,7 +196,7 @@ export function EditLink({ action, link, onClose }: LinkProps) {
             onChange={setJobTitle}
             error={problemOf(update.error, "job_title")}
           />
-          {added.inputs(update.error)}
+          {added.inputs(update.error, input)}
         </OfRecord>
         <RowSpecializationParts of={specialized} refused={update.error} />
         {!isAboutAdded(update.error) && <ErrorNote error={update.error} />}

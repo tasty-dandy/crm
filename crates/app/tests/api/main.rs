@@ -17,6 +17,7 @@ mod batches;
 mod blockages;
 mod business_events;
 mod buttons;
+mod calculated_fields;
 mod checks;
 mod codes;
 mod common;

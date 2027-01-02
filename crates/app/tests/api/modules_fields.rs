@@ -64,6 +64,7 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
         "key",
         "type",
         "format",
+        "filled_by",
         "after",
         "required",
         "multiple",
@@ -101,6 +102,7 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
         all[3..],
         [
             "type",
+            "filled_by",
             "after",
             "required",
             "multiple",
@@ -118,7 +120,7 @@ async fn a_field_is_added_where_it_is_asked(pool: PgPool) {
     .await;
     let all = names(&form["parameters"], "name");
     assert_eq!(
-        all[7..],
+        all[8..],
         ["minimum.kind", "minimum", "maximum.kind", "needs_approval"]
     );
 

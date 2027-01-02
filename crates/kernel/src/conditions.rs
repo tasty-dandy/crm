@@ -5,6 +5,7 @@ use serde_json::Value;
 use sqlx::types::Json;
 
 use crate::culture::Labels;
+use crate::records::Way;
 use crate::{Error, Result, TenantTx};
 
 /// What a query needs to have a condition on its rows.
@@ -26,6 +27,31 @@ pub struct Condition {
     pub labels: Labels,
     pub sql: String,
     pub input: Json<Value>,
+    /// It is about whoever looks: « I am in charge of it ».
+    pub is_about_person: bool,
+    /// What it reads besides the rows of the query.
+    pub reads: Vec<Reading>,
+    /// The properties that it looks at, wherever they are: the name of the table that has each
+    /// one among those of the tenant, and its key.
+    pub properties: Vec<(&'static str, String)>,
+}
+
+/// Other rows that a condition reads, and how a row of the query leads there.
+#[derive(Clone, Debug)]
+pub struct Reading {
+    /// Full name.
+    pub table: String,
+    pub way: Way,
+}
+
+/// The same whoever asks, with what nobody in particular sees: for what is worked out once for
+/// everyone. The query must not tell whether one record meets it to someone who does not see it.
+pub async fn for_everyone(tx: &mut TenantTx, asked: Asked<'_>) -> Result<Condition> {
+    let all = tx.context().seeing_all();
+    let whoever = tx.change_context(all);
+    let found = find(tx, asked).await;
+    tx.change_context(whoever);
+    found
 }
 
 /// The condition with this key, for whoever asks. Refused if there is none about

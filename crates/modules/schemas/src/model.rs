@@ -7,7 +7,8 @@ use serde_json::Value;
 use ts_rs::TS;
 use uuid::Uuid;
 
-use crate::{Reason, named, rules};
+use crate::formula::Piece;
+use crate::{Reason, calculated, named, rules};
 
 #[derive(Clone, Debug, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[ts(export)]
@@ -137,6 +138,10 @@ pub struct Field {
     pub accepts: Option<Accepts>,
     #[serde(default)]
     pub max_size: Option<i32>,
+    /// What its value is worked out from, if nobody types it: see [`crate::calculated`].
+    #[serde(default)]
+    #[sqlx(json(nullable))]
+    pub formula: Option<Vec<Piece>>,
     pub nested_schema_id: Option<Uuid>,
     pub position: i32,
     pub archived_at: Option<DateTime<Utc>>,
@@ -178,6 +183,11 @@ impl FieldType {
 }
 
 impl Field {
+    /// Nobody types its value: it is worked out from others.
+    pub fn is_calculated(&self) -> bool {
+        self.formula.is_some()
+    }
+
     /// How many characters of its value are told, if it is masked.
     pub fn shown(&self) -> Option<usize> {
         self.masked
@@ -276,6 +286,10 @@ pub struct FieldInput {
     pub accepts: Option<Accepts>,
     #[ts(optional = nullable)]
     pub max_size: Option<i32>,
+    /// For a field that is worked out from others. Typed by hand by default.
+    #[serde(default)]
+    #[ts(as = "Option<Vec<Piece>>", optional)]
+    pub formula: Vec<Piece>,
     /// For an object. A new empty structure by default.
     pub nested_schema_id: Option<Uuid>,
     /// Last by default.
@@ -338,7 +352,32 @@ impl FieldInput {
         check_file(self.field_type, self.accepts, self.max_size)?;
         rules::clean_limits(self.field_type, &mut self.minimum, &mut self.maximum)?;
         rules::check_order(&self.minimum, &self.maximum)?;
+        if !self.formula.is_empty() {
+            check_calculated(
+                self.field_type,
+                [
+                    (self.multiple, "multiple"),
+                    (self.required, "required"),
+                    (self.needs_approval.unwrap_or_default(), "needs_approval"),
+                    (self.only_one.unwrap_or_default(), "only_one"),
+                    (self.norm.is_some(), "norm"),
+                    (self.minimum.is_some(), "minimum"),
+                    (self.maximum.is_some(), "maximum"),
+                ],
+            )?;
+        }
         Ok(self)
+    }
+}
+
+/// Nobody types a value that is worked out: nothing is asked of it.
+pub fn check_calculated(field_type: FieldType, asked: [(bool, &str); 7]) -> Result<()> {
+    if calculated::kind_of(field_type).is_none() {
+        return Err(Error::invalid(Reason::RuleMismatch).on("formula"));
+    }
+    match asked.into_iter().find(|(given, _)| *given) {
+        Some((_, name)) => Err(Error::invalid(Reason::NotWithFormula).on(name)),
+        None => Ok(()),
     }
 }
 
@@ -535,8 +574,12 @@ pub struct FieldUpdate {
     pub accepts: Option<Accepts>,
     #[ts(optional = nullable)]
     pub max_size: Option<i32>,
+    /// As it is by default. An empty one for a field that is typed by hand again: it keeps the
+    /// last values.
+    #[ts(optional = nullable)]
+    pub formula: Option<Vec<Piece>>,
     pub position: i32,
-    /// As for a new field.
+    /// As for a new field, or how many values a formula replaces.
     #[serde(default)]
     #[ts(as = "Option<bool>", optional)]
     pub confirmed: bool,

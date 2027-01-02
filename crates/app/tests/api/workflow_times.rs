@@ -7,7 +7,7 @@ use crate::batches::open;
 use crate::common::{Client, db, inside};
 use crate::exports::cells;
 use crate::modules::{refusal, why};
-use crate::objects::{close, id};
+use crate::objects::{close, field, id, schema_of};
 use crate::widgets::{add as add_widget, widget};
 use crate::workflow_actions::{
     SUPPORT, TICKET, account, at, button, followed, labels, passages, press, ready, settle, step,
@@ -333,4 +333,77 @@ async fn lists_guards_and_widgets_have_these_times(pool: PgPool) {
     let quote = rows.iter().find(|row| row["values"][0] == "quote").unwrap();
     assert_eq!(days(&quote["values"][1]), 6);
     assert_eq!(days(&quote["values"][2]), 10);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_calculated_field_follows_the_steps(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, recette) = ready(&db).await;
+    recette
+        .ok("POST", SUPPORT, quoting("installation", Some(5)))
+        .await;
+    let long = json!({ "type": "field", "field": STEP, "is": "is", "value": "quote" });
+    let guard = json!({ "labels": labels("Au devis"), "object": "account",
+        "definition": { "matching": "all", "conditions": [long] } });
+    let guard = recette.ok("POST", "/guards", guard).await;
+    let fields = schema_of(&recette, "accounts").await;
+    let read = |key: &str| json!({ "kind": "field", "key": key });
+    let number = |value: &str| json!({ "kind": "number", "value": value });
+    let chosen = json!({ "kind": "if", "when": { "kind": "guard", "guard": guard["key"] },
+                         "then": [number("1")], "otherwise": [number("0")] });
+    for (key, kind, formula) in [
+        ("spent", "number", json!([read(AT_QUOTE)])),
+        ("late", "boolean", json!([read(LATE)])),
+        ("quoted", "number", json!([chosen])),
+    ] {
+        let mut calculated = field(key, key, kind);
+        calculated["formula"] = formula;
+        recette.ok("POST", &fields, calculated).await;
+    }
+    let choices = recette
+        .ok("GET", "/schemas/formulas/accounts", Value::Null)
+        .await;
+    let choices = choices["fields"].as_array().unwrap().iter();
+    let measured = choices.filter(|one| one["key"].as_str().unwrap().starts_with("workflow."));
+    // Only of the record itself, though an account leads to another one.
+    assert!(measured.clone().count() >= 3);
+    assert!(measured.clone().all(|one| one["link"].is_null()));
+    let mut names = measured.map(|one| one["labels"]["fr"].as_str().unwrap());
+    assert!(names.any(|name| name == "À cette étape depuis (jours)"));
+    let mut shorter = quoting("installation", None);
+    shorter["definition"]["steps"]
+        .as_array_mut()
+        .unwrap()
+        .remove(1);
+    shorter["definition"]["steps"][0]["transitions"] = json!([button("Finir", "done")]);
+    let body =
+        json!({ "version": 1, "labels": shorter["labels"], "definition": shorter["definition"] });
+    let refused = recette.send("PUT", INSTALLATION, body).await;
+    assert_eq!(why(&refused).2, "setting_used", "{refused:?}");
+    close(&recette).await;
+
+    let company = inside(&pool, "Recette").await;
+    let acme = account(&recette, "ACME", None).await;
+    settle(&db).await;
+    let path = format!("/accounts/{acme}");
+    let now = async || recette.ok("GET", &path, Value::Null).await["extended"].clone();
+    let found = now().await;
+    assert_eq!(found["spent"], Value::Null);
+    assert_eq!((&found["late"], days(&found["quoted"])), (&json!(false), 0));
+    assert_eq!(press(&recette, &acme, 0).await.0, 204);
+    settle(&db).await;
+    let found = now().await;
+    assert_eq!((days(&found["spent"]), days(&found["quoted"])), (0, 1));
+
+    // Nothing happened to it, but the day is another one.
+    earlier(&company, &acme, 8).await;
+    for change in [
+        "UPDATE schemas.calculation SET day = day - 1",
+        "UPDATE schemas.computed SET signature = ''",
+    ] {
+        sqlx::query(change).execute(&company).await.unwrap();
+    }
+    settle(&db).await;
+    let found = now().await;
+    assert_eq!((days(&found["spent"]), &found["late"]), (8, &json!(true)));
 }
