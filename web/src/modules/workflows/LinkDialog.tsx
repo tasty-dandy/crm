@@ -2,7 +2,7 @@
 import { type FormEvent, useState } from "react";
 import type { WorkflowDelayUnit } from "../../api/types/WorkflowDelayUnit.ts";
 import { t } from "../../i18n/index.ts";
-import { Button, Checkbox, Dialog, Radios, Select, TextInput } from "../../ui/controls.tsx";
+import { Button, Dialog, Radios, Select, TextInput } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { TreeSelect } from "../../ui/TreeSelect.tsx";
 import { canExpire, type DraftDelay, type DraftStep } from "./draft.ts";
@@ -10,13 +10,11 @@ import { type ArrivalChoice, arrivalsLike, arrivalTree, openAtFirst } from "./ev
 
 const UNITS = ["minute", "hour", "day"] as const satisfies WorkflowDelayUnit[];
 
-/** What someone chose. One of them at least is there. */
+/** What someone chose: one of them. */
 export interface Link {
   /** Key of something that can arrive. */
   event: string | null;
   expiration: DraftDelay | null;
-  /** People can do it too, from the record. */
-  button: boolean;
 }
 
 export function LinkDialog({
@@ -24,7 +22,6 @@ export function LinkDialog({
   to,
   nameOf,
   choices,
-  isButton,
   onLink,
   onCreate,
   onClose,
@@ -35,11 +32,9 @@ export function LinkDialog({
   nameOf: (step: number | null) => string;
   /** All that can arrive, and what already does. */
   choices: ArrivalChoice[];
-  /** Whether one of them is a button. */
-  isButton: (key: string) => boolean;
   onLink: (link: Link) => void;
   /** Leaves to make an event of the company, with this name. */
-  onCreate: (name: string, button: boolean) => void;
+  onCreate: (name: string) => void;
   onClose: () => void;
 }) {
   const texts = t.workflows.schema;
@@ -48,16 +43,12 @@ export function LinkDialog({
   const [event, setEvent] = useState<ArrivalChoice | null>(null);
   const [search, setSearch] = useState("");
   const roots = arrivalTree(choices);
-  const [ticked, setTicked] = useState(false);
   const [amount, setAmount] = useState("1");
   const [unit, setUnit] = useState<WorkflowDelayUnit>("day");
   const [asked, setAsked] = useState(false);
   const delay = Number(amount);
   const isDelay = Number.isInteger(delay) && delay > 0;
-  // A button that is there already is not doubled.
-  const already = by === "event" && event !== null && isButton(event.key);
-  const button = ticked && !already;
-  const isMissing = by === "event" && !event && !button;
+  const isMissing = by === "event" && !event;
   const submit = (sent: FormEvent) => {
     sent.preventDefault();
     setAsked(true);
@@ -65,7 +56,6 @@ export function LinkDialog({
     onLink({
       event: by === "event" ? (event?.key ?? null) : null,
       expiration: by === "expiration" ? { amount: delay, unit } : null,
-      button,
     });
   };
   return (
@@ -100,12 +90,11 @@ export function LinkDialog({
             toldOf={(count) => (count > 0 ? "" : t.workflows.arriving.missing)}
             startsOpen={openAtFirst(roots)}
             chosen={event?.key ?? null}
-            // Chosen again, it is not any more: a button may be enough.
-            onChoose={({ choice }) => setEvent(choice?.key === event?.key ? null : choice)}
+            onChoose={({ choice }) => setEvent(choice)}
             canChoose={({ choice }) => choice !== null}
             isFolder={({ choice }) => choice === null}
             foot={
-              <button type="button" className="link" onClick={() => onCreate(search.trim(), button)}>
+              <button type="button" className="link" onClick={() => onCreate(search.trim())}>
                 <Icon name="plus" size={16} />{" "}
                 {search.trim() ? t.workflows.arriving.create(search.trim()) : texts.create}
               </button>
@@ -129,13 +118,6 @@ export function LinkDialog({
             />
           </div>
         )}
-        <Checkbox
-          label={texts.byButton}
-          checked={already || ticked}
-          disabled={already}
-          onChange={setTicked}
-          help={already ? texts.already : texts.byButtonHelp(nameOf(to))}
-        />
         <div className="row">
           <Button type="submit" primary>
             {texts.submit}

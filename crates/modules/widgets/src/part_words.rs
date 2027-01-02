@@ -454,3 +454,45 @@ pub const STEP_HELP: Names = Names::new(
 );
 pub const PAGE: Names = Names::new("Page", "Page", "Página", "Seite", "Pagina");
 pub const FIELDS_NAMES: Names = Names::new("Champs", "Fields", "Campos", "Felder", "Campi");
+pub const AWAITED: Names = Names::new(
+    "Seulement si l'étape attend son évènement",
+    "Only if the step waits for its event",
+    "Solo si la etapa espera su evento",
+    "Nur wenn der Schritt auf ihr Ereignis wartet",
+    "Solo se la fase attende il suo evento",
+);
+pub const AWAITED_HELP: Names = Names::new(
+    "Si aucun workflow n'écoute cet évènement, le bouton se voit toujours.",
+    "If no workflow listens to this event, the button is always shown.",
+    "Si ningún workflow escucha este evento, el botón se ve siempre.",
+    "Wenn kein Workflow auf dieses Ereignis hört, ist die Schaltfläche immer zu sehen.",
+    "Se nessun workflow ascolta questo evento, il pulsante si vede sempre.",
+);
+pub const SEEN_BY: Names = Names::new(
+    "Qui le voit",
+    "Who sees it",
+    "Quién lo ve",
+    "Wer es sieht",
+    "Chi lo vede",
+);
+pub const SEEN_BY_HELP: Names = Names::new(
+    "Sans rôle coché, tout le monde. Un administrateur le voit toujours. Cacher un widget ne protège pas ses données : elles restent accessibles ailleurs à qui a le droit de les lire.",
+    "With no role ticked, everyone. An administrator always sees it. Hiding a widget does not protect its data: whoever has the right to read it still can elsewhere.",
+    "Sin ningún rol marcado, todo el mundo. Un administrador siempre lo ve. Ocultar un widget no protege sus datos: quien tiene derecho a leerlos puede hacerlo en otro lugar.",
+    "Ohne angekreuzte Rolle alle. Ein Administrator sieht es immer. Ein Widget auszublenden schützt seine Daten nicht: Wer sie lesen darf, kann das anderswo weiterhin tun.",
+    "Senza ruoli selezionati, tutti. Un amministratore lo vede sempre. Nascondere un widget non protegge i suoi dati: chi ha il diritto di leggerli può farlo altrove.",
+);
+pub const ADD_IF: Names = Names::new(
+    "Bouton d'ajout actif si la fiche…",
+    "Add button active if the record…",
+    "Botón de añadir activo si la ficha…",
+    "Schaltfläche zum Hinzufügen aktiv, wenn der Eintrag…",
+    "Pulsante di aggiunta attivo se la scheda…",
+);
+pub const ADD_OTHERWISE: Names = Names::new(
+    "Sinon, il affiche",
+    "Otherwise, it says",
+    "Si no, muestra",
+    "Andernfalls zeigt sie",
+    "Altrimenti, mostra",
+);

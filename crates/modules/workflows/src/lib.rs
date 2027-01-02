@@ -35,6 +35,7 @@
 mod acting;
 mod asking;
 mod automations;
+mod awaiting;
 mod building;
 mod building_words;
 mod calling;
@@ -67,6 +68,7 @@ mod versions;
 mod views;
 mod wrongs;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -74,7 +76,9 @@ use crm_kernel::building::{Built, Form, Site};
 use crm_kernel::culture::{Labels, Names};
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::elements::{self, Detail, Element, Kind, Row};
-use crm_kernel::events::{BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Together, Told};
+use crm_kernel::events::{
+    BoxFuture, CalledOut, Coming, Due, Listener, ObjectType, Sent, Together, Told,
+};
 use crm_kernel::merging::{Holding, Merge, Moved, Question};
 use crm_kernel::people::Person;
 use crm_kernel::processes::Process;
@@ -480,6 +484,23 @@ impl Module for Workflows {
         values: &'a Values,
     ) -> BoxFuture<'a, Result<Option<Done>>> {
         Box::pin(does::act(tx, place, key, values))
+    }
+
+    fn awaits<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        from: (&'a str, Uuid),
+        events: &'a [String],
+    ) -> BoxFuture<'a, Result<HashMap<String, bool>>> {
+        Box::pin(awaiting::awaits(tx, from, events))
+    }
+
+    fn check_sending<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        sent: &'a Sent,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(awaiting::check(tx, sent))
     }
 
     /// The workflows always take their turn on a record before they change it.

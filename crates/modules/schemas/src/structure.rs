@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::business::is_event;
+use crate::business::{EVENTS, is_event};
 use crate::lists::{LISTS, VALUES};
 use crate::model::{Field, FieldType, Schema};
 use crate::reference::REFERENCE;
@@ -949,6 +949,11 @@ fn about_people(tables: &'static [Table], state: &SettingsState) -> HashSet<Stri
 /// 0008, 0011, 0013, 0014, 0015, 0016, 0019, 0020 and 0021 gave to the tables.
 pub fn upgrade(tables: &'static [Table], state: &mut SettingsState) {
     wholes::upgrade(state);
+    for row in state.get_mut(EVENTS).into_iter().flatten() {
+        if let Some(event) = row.as_object_mut() {
+            event.entry("roles").or_insert(Value::Array(Vec::new()));
+        }
+    }
     let about_people = about_people(tables, state);
     for row in state.get_mut(FIELDS).into_iter().flatten() {
         let Some(field) = row.as_object_mut() else {

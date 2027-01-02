@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Reason;
 use crate::check::{self, Element};
-use crate::model::{Arrangement, Placed, Section};
+use crate::model::{Arrangement, Placed, Section, Widget};
 use crate::part_board::{Board, Way};
 use crate::part_words::*;
 use crate::sheet::{Piece, Sheet};
@@ -25,6 +25,10 @@ const SIZE_KEY: &str = "size";
 const PATH_KEY: &str = "path";
 const GUARD: &str = "guard";
 const HIDE: &str = "hide_when_empty";
+const AWAITED_KEY: &str = "awaited";
+const ROLES: &str = "roles";
+const ADD_GUARD: &str = "add_guard";
+const ADD_TEXT: &str = "add_otherwise";
 const PAGE_KEY: &str = "page";
 const SHOWN: &str = "shown";
 const FIELDS_KEY: &str = "fields";
@@ -106,8 +110,20 @@ pub fn asked(
                 all.push(path.choices(ways.collect()));
             }
             all.extend(size);
+            if is_button(widget) {
+                all.push(awaited());
+            }
             all.extend(guard(board));
             all.push(hide());
+            if !is_button(widget) {
+                all.push(roles(board));
+            }
+            if widget.is_some_and(|one| one.definition.adds.is_some()) {
+                all.extend(add_guard(board));
+                if text(now, ADD_GUARD).is_some() {
+                    all.extend(add_otherwise(board));
+                }
+            }
             let tabs = board.sheet.tabs();
             if !tabs.is_empty() {
                 let tabs = tabs.into_iter();
@@ -157,6 +173,37 @@ fn guard(board: &Board<'_>) -> Option<Parameter> {
     let guards = board.guards.iter();
     let guards = guards.map(|(key, labels)| ParameterChoice::new(key, labels.clone()));
     Some(choice(GUARD, IF_RECORD, WHEN).choices(guards.collect()))
+}
+
+fn is_button(widget: Option<&Widget>) -> bool {
+    widget.is_some_and(|one| one.definition.button.is_some())
+}
+
+fn awaited() -> Parameter {
+    Parameter::new(AWAITED_KEY, AWAITED, WHEN, Kind::YesNo).help(AWAITED_HELP)
+}
+
+fn roles(board: &Board<'_>) -> Parameter {
+    let roles = board.roles.iter();
+    let roles = roles.map(|one| ParameterChoice::new(one.id.to_string(), one.labels()));
+    Parameter::new(ROLES, SEEN_BY, WHEN, Kind::Choices)
+        .choices(roles.collect())
+        .help(SEEN_BY_HELP)
+}
+
+fn add_guard(board: &Board<'_>) -> Option<Parameter> {
+    let guard = guard(board)?;
+    Some(choice(ADD_GUARD, ADD_IF, WHEN).choices(guard.choices))
+}
+
+fn add_otherwise(board: &Board<'_>) -> Vec<Parameter> {
+    let texts = crm_schemas::asked_texts(ADD_TEXT, ADD_OTHERWISE, &board.languages);
+    let texts = texts.into_iter().map(|one| Parameter {
+        group: WHEN,
+        required: false,
+        ..one
+    });
+    texts.collect()
 }
 
 fn hide() -> Parameter {
@@ -235,6 +282,10 @@ pub fn columns(board: &Board<'_>) -> Vec<Parameter> {
     all.push(Parameter::new(PATH_KEY, PATH, POSITION, Kind::Text).help(PATH_HELP));
     all.extend(guard(board));
     all.push(hide());
+    all.push(awaited());
+    all.push(roles(board));
+    all.extend(add_guard(board));
+    all.extend(add_otherwise(board));
     let pieces: Vec<&Piece> = board.pieces().collect();
     let links = pieces.iter().filter_map(|one| match one {
         Piece::Link(link) => Some(link.page.as_str()),
@@ -320,6 +371,16 @@ pub fn told(board: &Board<'_>, piece: &Piece) -> Given {
             tell(SIZE_KEY, json!(one.size));
             tell(GUARD, json!(one.guard));
             tell(HIDE, json!(one.hide_when_empty));
+            if is_button(board.called.widgets.get(&one.widget)) {
+                tell(AWAITED_KEY, json!(one.awaited));
+            }
+            if !one.roles.is_empty() {
+                tell(ROLES, json!(one.roles));
+            }
+            tell(ADD_GUARD, json!(one.add_guard));
+            for (language, text) in one.add_otherwise.iter().flat_map(Labels::iter) {
+                tell(&format!("{ADD_TEXT}.{}", language.code()), json!(text));
+            }
             for (step, tab) in &one.tabs {
                 tell(&format!("{STEP}{step}"), json!(tab));
             }
@@ -397,6 +458,18 @@ pub fn set(board: &Board<'_>, piece: &mut Piece, given: &Given) -> Result<Option
             if let Some(hide) = given.get(HIDE) {
                 one.hide_when_empty = *hide == json!(true);
             }
+            if let Some(awaited) = given.get(AWAITED_KEY) {
+                one.awaited = *awaited == json!(true);
+            }
+            if given.contains_key(ROLES) {
+                one.roles = read(given, ROLES).unwrap_or_default();
+            }
+            if given.contains_key(ADD_GUARD) {
+                one.add_guard = text(given, ADD_GUARD).map(str::to_owned);
+            }
+            let said = one.add_otherwise.take().unwrap_or_default();
+            let said = texts_in(&said, given, ADD_TEXT);
+            one.add_otherwise = said.filter(|_| one.add_guard.is_some());
             if given.contains_key(PATH_KEY) {
                 set_way(board, one, text(given, PATH_KEY));
             }
@@ -436,9 +509,14 @@ fn check_known(board: &Board<'_>, piece: &Piece, given: &Given) -> Result<()> {
         match piece {
             Piece::Section(_) => is_name || [ARRANGEMENT, WIDTH_KEY].contains(&key),
             Piece::Tab(_) => is_name || key == GUARD,
-            Piece::Widget(_) => {
+            Piece::Widget(one) => {
+                let is_button = is_button(board.called.widgets.get(&one.widget));
                 [PATH_KEY, SIZE_KEY, GUARD, HIDE, WIDGET_KEY].contains(&key)
                     || key.starts_with(STEP)
+                    || key == AWAITED_KEY && is_button
+                    || key == ROLES && !is_button
+                    || key.starts_with(ADD_GUARD)
+                    || key.starts_with(ADD_TEXT)
             }
             Piece::Supplied(_) => {
                 let some = [SHOWN, FIELDS_KEY].contains(&key) && board.shown_by(piece).is_some();
@@ -461,12 +539,17 @@ fn check_known(board: &Board<'_>, piece: &Piece, given: &Given) -> Result<()> {
 
 /// None without any name.
 fn named(labels: Labels, given: &Given) -> Option<Labels> {
+    texts_in(&labels, given, LABELS)
+}
+
+/// A text in each language, once those that are given changed it.
+fn texts_in(labels: &Labels, given: &Given, start: &str) -> Option<Labels> {
     let mut all: BTreeMap<Language, String> = labels
         .iter()
         .map(|(language, name)| (language, name.to_owned()))
         .collect();
     for language in Language::ALL {
-        let key = format!("{LABELS}.{}", language.code());
+        let key = format!("{start}.{}", language.code());
         if given.contains_key(&key) {
             match text(given, &key).filter(|name| !name.trim().is_empty()) {
                 Some(name) => all.insert(language, name.to_owned()),

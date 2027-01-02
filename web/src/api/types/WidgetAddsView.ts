@@ -6,4 +6,12 @@ export type WidgetAddsView = { labels: Labels,
  * Key of its property that links it to the record of the screen. None if the
  * screen has no record.
  */
-field: string | null, };
+field: string | null, 
+/**
+ * Whether it does something now: the record of the screen may not be ready for it.
+ */
+met: boolean, 
+/**
+ * Why it does not.
+ */
+otherwise: Labels | null, };

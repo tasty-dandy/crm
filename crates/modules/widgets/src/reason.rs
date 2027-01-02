@@ -50,6 +50,8 @@ pub enum Reason {
     ConditionUnmet {
         otherwise: Option<Labels>,
     },
+    /// Nothing waits for the event of the button any more: the record went on since.
+    NotAwaited,
     StepCount {
         min: usize,
         max: usize,

@@ -8,6 +8,8 @@
 //! - `origin.<type>`: the one that the event of the tenant that started the workflow was
 //!   sent from, if it is of this type.
 //! - `started.<event>`: this event itself, which has fields as a record does.
+//! - `arrived.<event>`: the event of the tenant that has the record enter or leave the step,
+//!   if it is this one.
 //!
 //! - `person`: no record, but whoever makes the passage: see [`person`].
 //!
@@ -61,6 +63,8 @@ pub enum At<'a> {
     Origin(&'a str),
     /// Key of the event. No record is there: only its fields can be read.
     Started(&'a str),
+    /// The same, for the one that has the record enter or leave the step.
+    Arrived(&'a str),
     /// Whoever makes the passage. No record either.
     Person,
 }
@@ -68,7 +72,7 @@ pub enum At<'a> {
 impl At<'_> {
     /// Whether a record is there, that a link can lead to.
     pub fn is_record(&self) -> bool {
-        !matches!(self, Self::Started(_) | Self::Person)
+        !matches!(self, Self::Started(_) | Self::Arrived(_) | Self::Person)
     }
 }
 
@@ -120,6 +124,14 @@ pub fn place<'a>(
             Some(Place {
                 object: catalogue.event(rest)?.target,
                 at: At::Started(rest),
+            })
+        }
+        "arrived" => {
+            let mut ways = definition.steps.iter().flat_map(|step| &step.transitions);
+            ways.find(|way| way.event.as_deref().and_then(crm_schemas::key_of) == Some(rest))?;
+            Some(Place {
+                object: catalogue.event(rest)?.target,
+                at: At::Arrived(rest),
             })
         }
         _ => None,
@@ -221,7 +233,9 @@ pub fn information<'a>(
 ) -> Option<&'a crm_guards::Information> {
     match place.at {
         // Nothing changes there: every field can be read.
-        At::Started(_) => crm_guards::find(catalogue.all_of(place.object), key).ok(),
+        At::Started(_) | At::Arrived(_) => {
+            crm_guards::find(catalogue.all_of(place.object), key).ok()
+        }
         At::Person => person::information(key),
         _ => changing(catalogue, place.object, key),
     }
@@ -298,7 +312,7 @@ pub fn properties<'a>(
             used.extend(way.and_then(|key| of(object, key)));
             let there = place(catalogue, object, definition, key);
             used.extend(there.zip(field).and_then(|(there, field)| match there.at {
-                At::Started(event) => {
+                At::Started(event) | At::Arrived(event) => {
                     let event = catalogue.event(event)?;
                     let key = field.strip_prefix(EXTENDED)?.strip_prefix('.')?;
                     Some((event.target, key))
@@ -401,6 +415,8 @@ impl<'a> Checks<'a> {
             .filter_map(|one| crm_schemas::key_of(&one.event))
             .collect();
         all.extend(sent.into_iter().map(|one| format!("started.{one}")));
+        let arriving: BTreeSet<_> = self.definition.arriving(spot).collect();
+        all.extend(arriving.into_iter().map(|one| format!("arrived.{one}")));
         all.push(PERSON.to_owned());
         all
     }
@@ -616,6 +632,11 @@ impl<'a> Checks<'a> {
                     && events.any(|event| is_about(self.catalogue, event, found.object));
                 told.then_some(found).ok_or_else(unknown)
             }
+            At::Arrived(event) => {
+                let mut events = self.definition.arriving(spot);
+                let told = events.any(|one| one == event);
+                told.then_some(found).ok_or_else(unknown)
+            }
             _ => Ok(found),
         }
     }
@@ -625,7 +646,7 @@ impl<'a> Checks<'a> {
         let object = place.object;
         if !self.fields.contains_key(object) {
             let fields = match place.at {
-                At::Started(event) => event_fields(tx, event).await?,
+                At::Started(event) | At::Arrived(event) => event_fields(tx, event).await?,
                 At::Person => person::fields(),
                 _ => {
                     let given = Given::from([("object".to_owned(), object.to_owned())]);

@@ -665,14 +665,17 @@ async fn a_widget_makes_a_record_linked_to_that_of_the_screen(pool: PgPool) {
     let found = [
         (
             "direct".to_owned(),
-            json!({ "labels": text, "field": "account" }),
+            json!({ "labels": text, "field": "account", "met": true, "otherwise": null }),
         ),
         ("far".to_owned(), Value::Null),
     ];
     assert_eq!(adding(&recette, &screen).await, found);
     // From no record, there is nothing to link it to.
     let page = "m_sales:page:follow_up/page";
-    let found = [("deals".to_owned(), json!({ "labels": text, "field": null }))];
+    let found = [(
+        "deals".to_owned(),
+        json!({ "labels": text, "field": null, "met": true, "otherwise": null }),
+    )];
     assert_eq!(adding(&recette, page).await, found);
 
     // Those who only look at them have no button.

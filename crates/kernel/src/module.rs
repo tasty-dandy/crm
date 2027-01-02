@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,7 +24,7 @@ use crate::emails;
 use crate::environments::Settings;
 use crate::events::{
     BoxFuture, CalledOut, Catalogue, Checked, Coming, Dispatcher, Due, Expected, Former, Known,
-    Listener, MessagesTouched, ObjectType, Processing, Received, Together, Told,
+    Listener, MessagesTouched, ObjectType, Processing, Received, Sent, Together, Told,
 };
 use crate::masks::MaskedColumn;
 use crate::merging::{Holding, Merge, Moved, Question};
@@ -380,6 +381,29 @@ pub trait Module: Send + Sync {
     ) -> BoxFuture<'a, crate::Result<Option<Part>>> {
         let _ = (tx, key, object, id, page);
         Box::pin(async { Ok(None) })
+    }
+
+    /// Among these events of the tenant, by key, those that it listens to when they come from
+    /// this record, each with whether it waits for it now: see [`events::awaited`].
+    fn awaits<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        from: (&'a str, Uuid),
+        events: &'a [String],
+    ) -> BoxFuture<'a, crate::Result<HashMap<String, bool>>> {
+        let _ = (tx, from, events);
+        Box::pin(async { Ok(HashMap::new()) })
+    }
+
+    /// Refuses an event of the tenant that it waits for, and would do nothing of: see
+    /// [`events::check_sending`].
+    fn check_sending<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        sent: &'a Sent,
+    ) -> BoxFuture<'a, crate::Result<()>> {
+        let _ = (tx, sent);
+        Box::pin(async { Ok(()) })
     }
 
     /// What it brings to the modules of « Modules », those of the tenant and those of the

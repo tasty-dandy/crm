@@ -144,37 +144,32 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await expect(schema(page).locator(".schema-label")).toHaveCount(5);
   await expect(page.getByRole("button", { name: "Enregistré", exact: true })).toBeVisible();
 
-  // A new button.
+  // Something else that can happen.
+  const event = (name: string) => asked(page).getByRole("treeitem", { name, exact: true });
   const looked = asked(page).getByRole("combobox", { name: "Choisir l'évènement" });
   await pull(page, "En cours", box(page, "Clos"));
-  // Nothing is chosen: it says so. A button is enough, and bears the name of the step.
+  // Nothing is chosen: it says so. A button is for the pages.
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  await expect(asked(page)).toContainText("Choisissez un évènement, ou cochez");
+  await expect(asked(page)).toContainText("Choisissez un évènement.");
   await expect(looked).toHaveAttribute("aria-invalid", "true");
-  const byButton = asked(page).getByRole("checkbox", { name: "Accessible par un bouton" });
-  await byButton.check();
+  await expect(asked(page).getByRole("checkbox")).toHaveCount(0);
+  await looked.click();
+  await event("Archivage").click();
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  await expect(typed(page, "Texte du bouton")).toHaveValue("Clos");
-  await typed(page, "Texte du bouton").fill("Abandonner");
-  await expect(arrow(page, "En cours, Bouton « Abandonner », toujours, vers Clos")).toBeVisible();
+  await expect(arrow(page, "En cours, Compte · Archivage, toujours, vers Clos")).toBeVisible();
 
   // To the same step: what happens there can, the time cannot.
   await pull(page, "Résolu", box(page, "Résolu"));
   await expect(asked(page)).toContainText("De « Résolu » à « Résolu »");
   await expect(asked(page).getByRole("radio", { name: "L'étape expire" })).toHaveCount(0);
-  const event = (name: string) => asked(page).getByRole("treeitem", { name, exact: true });
   // The tree only unfolds when it is asked for.
   await expect(asked(page).getByRole("tree")).toHaveCount(0);
   await looked.click();
-  await event("Bouton « Rouvrir » Déjà là").click();
+  await event("Modification").click();
   await expect(asked(page).getByRole("tree")).toHaveCount(0);
-  await expect(looked).toHaveValue(/^Bouton «\s?Rouvrir/);
-  await expect(byButton).toBeDisabled();
-  await expect(byButton).toBeChecked();
+  await expect(looked).toHaveValue("Compte · Modification");
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  // One more case: its guard is asked for.
   await expect(schema(page).getByRole("button", { name: /^Résolu, .*vers Résolu$/ })).toBeVisible();
-  await typed(page, "Si").first().selectOption("Client");
   await shot(page, "schema-meme-etape");
   // The time, for a step that has none.
   await pull(page, "Résolu", box(page, "Clos"));
@@ -204,11 +199,8 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await event("Modification").click();
   await expect(asked(page).getByRole("tree")).toHaveCount(0);
   await expect(looked).toHaveValue("Compte · Modification");
-  await byButton.check();
   await shot(page, "schema-autre-evenement");
   await asked(page).getByRole("button", { name: "Ajouter la flèche" }).click();
-  const clicked = arrow(page, "Clos, Bouton « En cours », toujours, vers En cours");
-  await expect(clicked).toBeVisible();
   const updated = arrow(page, "Clos, Compte · Modification, toujours, vers En cours");
   await expect(updated).toHaveAttribute("aria-pressed", "true");
 
@@ -302,7 +294,7 @@ test("a workflow is read and set as boxes and arrows", async ({ browser }) => {
   await asked(page).getByRole("button", { name: "Supprimer l'étape" }).click();
   await expect(box(page, "Clos")).toHaveCount(0);
   await expect(schema(page).getByRole("button", { name: /Clos/ })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "À corriger" })).toContainText("En cours, Bouton « Abandonner »");
+  await expect(page.getByRole("region", { name: "À corriger" })).toContainText("En cours, Compte · Archivage");
   await shot(page, "schema-a-corriger");
 
   // Without the right, it is only read.

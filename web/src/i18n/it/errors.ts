@@ -619,6 +619,7 @@ export const reasons: ReasonTexts = {
   unsuited_setting: "Questa impostazione non esiste per questo componente.",
   button_needed: "Scelga che cosa attiva il pulsante.",
   button_value_unsuited: "Questo valore non è adatto a questo campo dell'evento.",
+  not_awaited: "Nulla attende più questo evento su questa scheda: nel frattempo è avanzata. Ricaricare la pagina.",
   button_value_refused: ({ name }) =>
     `«${named(name)}» non ha un valore che l'evento accetta. Corregga la scheda, o chieda a chi ha impostato questo pulsante.`,
   role_not_allowed: "Solo alcuni ruoli possono fare clic su questo pulsante.",
@@ -798,6 +799,7 @@ export const reasons: ReasonTexts = {
     `Niente ha qui la chiave «${key}». Usi una chiave che è stata letta, o la lasci vuota per aggiungere qualcosa.`,
   trigger_missing: "Scelga ciò che porta a questa fase.",
   condition_missing: "Scelga un guard: senza, i casi seguenti non verrebbero mai provati.",
+  button_of_page: "Un pulsante non si imposta più in un workflow: collocare nella pagina un widget «Pulsante» che attivi l'evento atteso.",
   no_such_step: "Scelga la fase in cui andare.",
   step_out_of_reach: ({ name }) => `Non si può mai arrivare alla fase «${named(name)}».`,
   change_of_nothing: "Solo una modifica della scheda stessa può precisare un campo.",
