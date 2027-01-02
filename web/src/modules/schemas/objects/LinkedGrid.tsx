@@ -55,6 +55,7 @@ interface LinkedProps {
 interface Draft {
   labels: Labels;
   guard: string | null;
+  own_rights: boolean;
 }
 
 /** One of them: neither its object nor its key ever changes. */
@@ -79,11 +80,14 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   const [typed, setTyped] = useState(resumed);
   /** How many records would no longer have it, once it is told. */
   const [asking, setAsking] = useState<{ input: LinkedTableUpdate; records: number } | null>(null);
+  /** What was refused until someone agrees. */
+  const sent = useRef<LinkedTableUpdate | null>(null);
   const [done, setDone] = useState((state as Arrival | null)?.notice ?? null);
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const specialized = linked.kind === "specialization";
-  const draft = typed ?? { labels: linked.labels, guard: linked.guard };
+  const { guard: known, own_rights } = linked;
+  const draft = typed ?? { labels: linked.labels, guard: known, own_rights };
   const { labels } = draft;
   function change(changes: Partial<Draft>) {
     setTyped({ ...draft, ...changes });
@@ -96,13 +100,15 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   const host = hostOf(scope, table);
   const of = host ?? owner;
   const save = useSchemaChange(
-    (input: LinkedTableUpdate) =>
-      perform(
+    (input: LinkedTableUpdate) => {
+      sent.current = input;
+      return perform(
         form.action,
         "PUT",
         `/schemas/modules/${module.key}/linked_tables/${linked.object}/${linked.key}`,
         input,
-      ),
+      );
+    },
     () => {
       setTyped(null);
       setAsking(null);
@@ -143,6 +149,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
   const former = useGuards().data?.find(({ key }) => key === linked.guard);
   const busy = save.isPending || ask.isPending;
   const error = ask.error ?? save.error;
+  const following = consequencesOf(save.error);
   const fill = useFillGroup(table);
   const rules = useDuplicateRules().data;
   const properties: Property[] = [
@@ -188,6 +195,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
         groups={[
           ...groupsIn(form, "general"),
           ...groupsIn(form, "conditions"),
+          ...groupsIn(form, "rights"),
           { key: "fields", label: t.objects.fields },
           ...linksGroup(scope, table, open),
           ...rulesGroup(rules, table, open),
@@ -201,6 +209,7 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
           key: linked.key,
           standard: specialized ? t.linked.specialization : t.objects.part,
           guard: guard.value,
+          own_rights: draft.own_rights,
           object: ownName(owner.one),
           host: host ? ownName(host.names) : null,
           module: named(module.labels),
@@ -209,8 +218,11 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
           native: nativeFields(scope, table).length,
           added: addedFields(scope, table).length,
         }}
-        onChange={(key, value) => change({ labels: renamed(labels, key, value) ?? labels })}
-        errors={errorsOf(error, properties)}
+        onChange={(key, value) => {
+          if (key === "own_rights") change({ own_rights: value === true });
+          else change({ labels: renamed(labels, key, value) ?? labels });
+        }}
+        errors={errorsOf(following ? null : error, properties)}
         {...(!locked && { onSubmit: () => !busy && ask.mutate(draft) })}
         actions={<TableActions table={table.key} />}
         footer={
@@ -218,13 +230,28 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
             lock.action
           ) : (
             <>
-              <OtherError error={asking ? null : error} properties={properties} />
+              <OtherError error={asking || following ? null : error} properties={properties} />
               <SaveButton changed={typed !== null} busy={busy} />
             </>
           )
         }
       />
-      {asking && (
+      {following && (
+        <Dialog title={t.linked.followsAgain} onClose={save.reset}>
+          <p>{named(following)}</p>
+          <div className="row">
+            <Button
+              primary
+              busy={save.isPending}
+              onClick={() => save.mutate({ ...draft, ...sent.current, confirmed: true })}
+            >
+              {t.linked.followAnyway}
+            </Button>
+            <Button onClick={save.reset}>{t.common.cancel}</Button>
+          </div>
+        </Dialog>
+      )}
+      {asking && !following && (
         <Dialog
           title={
             former
@@ -265,6 +292,12 @@ function Known({ table, linked, module, form }: LinkedProps & { form: ActionForm
       {leaving.dialog}
     </>
   );
+}
+
+/** What changes for the roles once it follows the rights of the record again. */
+function consequencesOf(error: unknown): Labels | null {
+  const reason = error instanceof ApiError ? error.reason : null;
+  return reason?.reason === "follows_again" ? reason.consequences : null;
 }
 
 /** A link has its own place in the diagram. */
@@ -398,7 +431,7 @@ function New({
     : { kind: specialization ? "newSpecialization" : "newTable" };
   const resumed = useResumed<NewDraft>(place);
   const [typed, setTyped] = useState(resumed);
-  const draft = typed ?? { labels: {}, module: only, guard: null };
+  const draft = typed ?? { labels: {}, module: only, guard: null, own_rights: false };
   const { labels, module } = draft;
   const change = (changes: Partial<NewDraft>) => setTyped({ ...draft, ...changes });
   const toSave = useRef<HTMLFormElement>(null);
@@ -415,6 +448,7 @@ function New({
         labels: namesToSend(tenant, labels, LABELS),
         kind: specialization ? "specialization" : "lines",
         guard: draft.guard,
+        own_rights: draft.own_rights,
         host: host?.target ?? null,
       };
       if (!module) throw new ApiError(422, "invalid", "module", { reason: "required" });
@@ -461,6 +495,7 @@ function New({
         groups={[
           ...groupsIn(form, "general"),
           ...groupsIn(form, "conditions"),
+          ...groupsIn(form, "rights"),
           { key: "supplied", label: t.modules.supplied },
           ...groupsIn(form, "translations"),
         ]}
@@ -469,11 +504,13 @@ function New({
           ...nameValues(labels),
           key,
           module,
+          own_rights: draft.own_rights,
           fields: specialization ? t.linked.noSuppliedField : t.linked.suppliedFields(one),
           history: t.linked.suppliedHistory(one),
         }}
         onChange={(property, value) => {
           if (property === "module") change({ module: value === null ? null : String(value) });
+          else if (property === "own_rights") change({ own_rights: value === true });
           else change({ labels: renamed(labels, property, value) ?? labels });
         }}
         errors={errors}

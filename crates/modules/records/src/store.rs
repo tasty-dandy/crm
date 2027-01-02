@@ -2,8 +2,8 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::EventType;
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
-    Charged, Context, Error, IN_CHARGE, Reason, Result, TenantTx, acts, check_in_charge, events,
-    history, seen,
+    Charged, Context, Error, IN_CHARGE, Permission, Reason, Result, TenantTx, acts,
+    check_in_charge, events, history, seen,
 };
 use crm_schemas::{Own, Specializations};
 use serde_json::{Map, Value, json};
@@ -248,6 +248,7 @@ pub async fn update(
     id: Uuid,
     version: i32,
     input: Input,
+    needs: Option<Permission>,
 ) -> Result<Extended> {
     let input = input.validated()?;
     let before = get(tx, own, id).await?;
@@ -273,7 +274,9 @@ pub async fn update(
         .await?;
     let specializations =
         Specializations::of(tx, &own.table, Some(id), &input.specializations).await?;
-    let same = input.matches(&before) && *given.now() == current && !specializations.change();
+    let kept = input.matches(&before) && *given.now() == current;
+    specializations.check(tx, needs, !kept || given.waits())?;
+    let same = kept && !specializations.change();
     if same && !given.waits() && !specializations.waits() {
         return told(tx, own, before, current).await;
     }
@@ -342,7 +345,7 @@ pub async fn change_values(
         specializations: crm_schemas::specializations_given(tx, &own.table, id, values).await?,
     };
     let input = records::input_over(&current, values)?;
-    update(tx, own, id, record.version, input).await?;
+    update(tx, own, id, record.version, input, None).await?;
     Ok(())
 }
 

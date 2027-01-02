@@ -53,6 +53,13 @@ const linked: typeof fr = {
 
   /** What only some records of an object have. */
   noLonger: "Gilt nicht mehr",
+  /** Seen, and only changed by others. */
+  readOnly: "Nur lesen",
+  /** Required, and whoever made the record could not fill it in. */
+  toComplete: (specialization, fields, count) =>
+    `${specialization}: ${fields} ${count > 1 ? "sind" : "ist"} noch auszufüllen.`,
+  followsAgain: "Wieder den Rechten des Eintrags folgen?",
+  followAnyway: "Dem Eintrag folgen",
   noFieldYet: "Noch kein Feld.",
   specialization: "Spezialisierung",
   newSpecialization: "Neue Spezialisierung",

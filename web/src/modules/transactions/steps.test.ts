@@ -14,6 +14,9 @@ const table = (module: string, object: string, key: string) => ({
   table: `m_${module}.${object.split(".").at(-1)}__${key}`,
   kind: "lines" as const,
   guard: null, host: null,
+  own_rights: false,
+  can_read: true,
+  can_write: true,
 });
 const ALL: [OwnObject[], LinkedTable[]] = [
   [order, { ...order, id: "2", module: "claims", key: "claim" }],

@@ -53,6 +53,13 @@ const linked: typeof fr = {
 
   /** What only some records of an object have. */
   noLonger: "No longer applies",
+  /** Seen, and only changed by others. */
+  readOnly: "Read only",
+  /** Required, and whoever made the record could not fill it in. */
+  toComplete: (specialization, fields, count) =>
+    `${specialization}: ${fields} ${count > 1 ? "are" : "is"} still to be filled in.`,
+  followsAgain: "Follow the rights of the record again?",
+  followAnyway: "Follow the record",
   noFieldYet: "No field yet.",
   specialization: "Specialization",
   newSpecialization: "New specialization",

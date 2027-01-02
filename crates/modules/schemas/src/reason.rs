@@ -256,8 +256,12 @@ pub enum Reason {
         specialization: Labels,
         guard: Option<Labels>,
     },
-    /// A table with lines has no guard.
+    /// A table with lines has no guard, nor rights of its own.
     OnlyForSpecialization,
+    /// Some roles get back, or lose, what they could do there: to be confirmed.
+    FollowsAgain {
+        consequences: Labels,
+    },
 
     /// Another record that is not archived has the same values.
     Duplicate {

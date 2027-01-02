@@ -11,7 +11,7 @@ import { LoadFailure, Loading } from "../../ui/controls.tsx";
 import { useKinds } from "../own/queries.ts";
 import { type AnyRecord, fieldsOf } from "../records/kind.ts";
 import { recordQuery } from "../records/queries.ts";
-import { NoLonger } from "../records/specializations.tsx";
+import { NoLonger, ToComplete } from "../records/specializations.tsx";
 import { ExtendedValues } from "../schemas/ExtendedValue.tsx";
 import { isOwnTarget } from "../schemas/keys.ts";
 import { useSchemas } from "../schemas/queries.ts";
@@ -62,6 +62,7 @@ export function SpecializationCard({
   return (
     <section className="card stack">
       <h2>{title}</h2>
+      <ToComplete of={its} fields={fields} />
       {fields.some((field) => !field.archived_at) ? (
         values
       ) : (

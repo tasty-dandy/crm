@@ -468,6 +468,8 @@ export const reasons: ReasonTexts = {
   not_maskable: "Seul un champ texte ajouté à une fiche, avec une seule valeur, peut être masqué.",
   masked_in_reference: "Un champ masqué ne peut pas être dans des données de référence.",
   unmasking: "Les valeurs de ce champ ne seront plus masquées : à confirmer.",
+  follows_again: ({ consequences }) =>
+    `Cette spécialisation suivra de nouveau les droits de la fiche, à confirmer : ${named(consequences)}`,
   mask_typed: "Saisissez la valeur entière, sans les points.",
   rule_mismatch: "Cette règle ne va pas avec ce type de champ.",
   limits_reversed: "Le maximum est plus petit que le minimum : aucune valeur ne serait acceptée.",

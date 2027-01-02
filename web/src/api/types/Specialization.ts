@@ -19,6 +19,15 @@ table: string,
  */
 active: boolean, 
 /**
+ * Whoever asks may change them.
+ */
+can_write: boolean, 
+/**
+ * Keys of the fields that it requires, and that are still empty: whoever made the record
+ * could not fill them, or they are required since.
+ */
+missing: Array<string>, 
+/**
  * Id of what the record has there, to ask for one of its masked values. None if it never
  * had anything.
  */

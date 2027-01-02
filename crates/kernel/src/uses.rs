@@ -6,7 +6,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::culture::Labels;
-use crate::{Error, Reason, Result, TenantTx};
+use crate::{Error, Reason, Result, TenantTx, events};
 
 /// A setting that others may rely on, under the names that never change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +69,14 @@ pub async fn following(tx: &mut TenantTx, setting: Setting<'_>) -> Result<Vec<Fo
 
 /// Everything saved that cannot be used as it is, in all the modules.
 pub async fn unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
+    // Whatever whoever asks may know of.
+    let looking = events::look_as_them(tx);
+    let unsound = every_unsound(tx).await;
+    looking.over(tx);
+    unsound
+}
+
+async fn every_unsound(tx: &mut TenantTx) -> Result<Vec<Usage>> {
     let settings = tx.settings();
     let mut unsound = Vec::new();
     for module in settings.modules() {

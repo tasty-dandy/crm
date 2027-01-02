@@ -2,7 +2,7 @@
 //! reads one gets the mask in its place, as any other text: only what asks for the whole
 //! value, and notes it, has it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
@@ -65,19 +65,32 @@ pub struct MaskedColumn {
     pub shown: usize,
 }
 
-/// All those of a tenant.
+/// All those of a tenant, and the tables that whoever asks may know nothing of.
 #[derive(Debug, Default)]
-pub struct Masks(HashMap<String, usize>);
+pub struct Masks {
+    columns: HashMap<String, usize>,
+    unseen: HashSet<String>,
+}
 
 impl Masks {
     pub async fn of(tx: &mut TenantTx) -> Result<Self> {
         let settings = tx.settings();
         let mut all = HashMap::new();
+        let mut unseen = HashSet::new();
         for module in settings.modules() {
             let masked = module.masked(tx).await?.into_iter();
             all.extend(masked.map(|one| (one.column, one.shown)));
+            unseen.extend(module.unseen(tx).await?);
         }
-        Ok(Self(all))
+        Ok(Self {
+            columns: all,
+            unseen,
+        })
+    }
+
+    /// The tables that whoever asks may know nothing of.
+    pub fn unseen(&self) -> &HashSet<String> {
+        &self.unseen
     }
 
     /// How much is told of this column of a table, if it is masked.
@@ -87,12 +100,12 @@ impl Masks {
             "value" => table.rsplit_once('.')?.1.trim_matches('"'),
             _ => column,
         };
-        self.0.get(name).copied()
+        self.columns.get(name).copied()
     }
 
     /// Masks the values of a row of this table, by column.
     pub fn hide(&self, table: &str, row: &mut Map<String, Value>) {
-        if self.0.is_empty() {
+        if self.columns.is_empty() {
             return;
         }
         for (column, value) in row.iter_mut() {
@@ -104,7 +117,7 @@ impl Masks {
 
     /// The same for a row before and after a change.
     pub fn hide_change(&self, table: &str, before: &mut Option<Value>, after: &mut Option<Value>) {
-        if self.0.is_empty() {
+        if self.columns.is_empty() {
             return;
         }
         let rows = [&*before, &*after].into_iter().flatten();
@@ -165,7 +178,10 @@ mod tests {
 
     #[test]
     fn a_change_is_told_without_the_values() {
-        let masks = Masks(HashMap::from([("x_iban".to_owned(), 4)]));
+        let masks = Masks {
+            columns: HashMap::from([("x_iban".to_owned(), 4)]),
+            unseen: HashSet::new(),
+        };
         let change = |before: Value, after: Value| {
             let row = |value: Value| Some(json!({ "id": 1, "x_iban": value }));
             let (mut before, mut after) = (row(before), row(after));

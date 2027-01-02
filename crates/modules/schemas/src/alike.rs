@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::duplicates::{self, DuplicateRule, EXTENDED, Watch};
 use crate::structure::{Properties, Storage};
-use crate::{FieldType, Reason, Table, store};
+use crate::{FieldType, Reason, Table, store, unseen};
 
 /// Told at most, the nearest first.
 const TOLD: usize = 5;
@@ -260,10 +260,13 @@ struct Near {
 async fn near(tx: &mut TenantTx, of: Option<Uuid>) -> Result<Vec<Near>> {
     // `now()` is when the transaction began. What a workflow writes meanwhile is not told to
     // the person: another one did it.
+    let unseen = unseen::targets(tx).await?;
     Ok(sqlx::query_as(
         "SELECT a.owner AS mine, a.rule, n.record, n.owner
          FROM (SELECT owner, rule, record FROM schemas.alike
                WHERE written = now() AND rank = 1
+                   AND rule NOT IN (SELECT id FROM schemas.duplicate_rules
+                                    WHERE target = ANY ($4))
                    AND CASE WHEN $1::uuid IS NULL THEN writer = current_setting('app.actor', true)
                             ELSE owner = $1 END
                ORDER BY record LIMIT $2) a,
@@ -273,6 +276,7 @@ async fn near(tx: &mut TenantTx, of: Option<Uuid>) -> Result<Vec<Near>> {
     .bind(of)
     .bind(WRITTEN)
     .bind(NEAREST)
+    .bind(&unseen)
     .fetch_all(tx.conn())
     .await?)
 }

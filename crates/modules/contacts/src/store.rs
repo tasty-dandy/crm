@@ -4,8 +4,8 @@ use chrono::{DateTime, Utc};
 use crm_kernel::records::{self, Values};
 use crm_kernel::text::optional;
 use crm_kernel::{
-    Charged, Context, Error, Reason as Common, Result, TenantTx, acts, check_in_charge, events,
-    history,
+    Charged, Context, Error, Permission, Reason as Common, Result, TenantTx, acts, check_in_charge,
+    events, history,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -283,6 +283,7 @@ pub async fn update(
     id: Uuid,
     version: i32,
     input: ContactInput,
+    needs: Option<Permission>,
 ) -> Result<ExtendedContact> {
     let conflict = || Error::conflict(Common::RecordChanged);
     let input = input.validated()?;
@@ -302,7 +303,9 @@ pub async fn update(
         .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
         .await?;
     let specializations = Specializations::of(tx, &TABLE, Some(id), &input.specializations).await?;
-    let same = input.matches(&before) && *given.now() == current && !specializations.change();
+    let kept = input.matches(&before) && *given.now() == current;
+    specializations.check(tx, needs, !kept || given.waits())?;
+    let same = kept && !specializations.change();
     if same && !given.waits() && !specializations.waits() {
         return Ok(ExtendedContact {
             contact: before,
@@ -368,7 +371,7 @@ pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Resu
         specializations: crm_schemas::specializations_given(tx, &TABLE, id, values).await?,
     };
     let input = records::input_over(&current, values)?;
-    update(tx, id, contact.version, input).await?;
+    update(tx, id, contact.version, input, None).await?;
     Ok(id)
 }
 
@@ -516,11 +519,12 @@ async fn check_link(tx: &mut TenantTx, id: Uuid, account_id: Uuid) -> Result<()>
 }
 
 /// Changes the link of someone with an account. Does nothing if already so.
+/// `needs`: as for [`update`].
 pub async fn update_link(
     tx: &mut TenantTx,
-    id: Uuid,
-    account_id: Uuid,
+    (id, account_id): (Uuid, Uuid),
     input: LinkUpdate,
+    needs: Option<Permission>,
 ) -> Result<()> {
     let job_title = optional("job_title", input.job_title)?;
     check_link(tx, id, account_id).await?;
@@ -546,7 +550,9 @@ pub async fn update_link(
         .await?;
     let specializations = &input.specializations;
     let specializations = Specializations::of(tx, &LINKS, Some(link_id), specializations).await?;
-    let same = before == job_title && *given.now() == current && !specializations.change();
+    let kept = before == job_title && *given.now() == current;
+    specializations.check(tx, needs, !kept || given.waits())?;
+    let same = kept && !specializations.change();
     if same && !given.waits() && !specializations.waits() {
         return Ok(());
     }

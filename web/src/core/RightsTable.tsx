@@ -1,7 +1,7 @@
 import { t } from "../i18n/index.ts";
 import { capital } from "../i18n/words.ts";
 import { Checkbox } from "../ui/controls.tsx";
-import { ACTIONS, type Rights } from "./roles.ts";
+import { ACTIONS, nameIn, type Rights } from "./roles.ts";
 
 interface Box {
   checked: boolean;
@@ -36,7 +36,7 @@ export function RightsTable({
       </thead>
       <tbody>
         {records.map((record) => (
-          <tr key={record.grants.read}>
+          <tr key={record.grants.read} className={record.of && "within"}>
             <th scope="row">{record.name}</th>
             {ACTIONS.map((action) => {
               const permission = record.grants[action];
@@ -48,17 +48,17 @@ export function RightsTable({
                       {...given}
                       label={
                         <span className="visually-hidden">
-                          {record.name + t.common.colon + t.roles[action]}
+                          {nameIn(record) + t.common.colon + t.roles[action]}
                         </span>
                       }
                     />
                   ) : (
-                    permission && (
+                    (permission || record.of) && (
                       <>
                         <span aria-hidden="true" className="muted">
                           –
                         </span>
-                        <span className="visually-hidden">{missing}</span>
+                        <span className="visually-hidden">{permission ? missing : t.roles.asRecord}</span>
                       </>
                     )
                   )}

@@ -85,8 +85,11 @@ async fn update(
     Path((table, record, id)): Path<(String, Uuid, Uuid)>,
     Json(input): Json<Input>,
 ) -> Result<Json<Row>> {
-    let (mut tx, place) = change(&db, &ctx, tables, (&table, record)).await?;
-    let row = store::update(&mut tx, &place, (record, id), input).await?;
+    let (mut tx, place) = begin(&db, &ctx, tables, &table).await?;
+    let needs = place.assignment.write;
+    ctx.require(crm_schemas::edit_needs(&mut tx, place.table.target, needs).await?)?;
+    store::check_open(&mut tx, &place, record).await?;
+    let row = store::update(&mut tx, &place, (record, id), input, Some(needs)).await?;
     tx.commit().await?;
     Ok(Json(row))
 }

@@ -14,7 +14,9 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::model::{Account, AccountInput, AddressInput, ExtendedAccount, ExtendedAddress};
-use crate::{ADDRESS_TYPES, ARCHIVE, INDUSTRIES, LEGAL_FORMS, READ, Status, TABLE, WRITE, store};
+use crate::{
+    ADDRESS_TYPES, ADDRESSES, ARCHIVE, INDUSTRIES, LEGAL_FORMS, READ, Status, TABLE, WRITE, store,
+};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -157,8 +159,10 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateBody>,
 ) -> Result<Json<ExtendedAccount>> {
-    let mut tx = db.begin(&ctx, WRITE).await?;
-    let account = store::update(&mut tx, id, body.version, body.account).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
+    ctx.require(crm_schemas::edit_needs(&mut tx, TABLE.target, WRITE).await?)?;
+    let needs = Some(WRITE);
+    let account = store::update(&mut tx, id, body.version, body.account, needs).await?;
     tx.commit().await?;
     Ok(Json(account))
 }
@@ -225,8 +229,9 @@ async fn update_address(
     Path((id, address_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<AddressInput>,
 ) -> Result<Json<ExtendedAddress>> {
-    let mut tx = db.begin(&ctx, WRITE).await?;
-    let address = store::update_address(&mut tx, id, address_id, input).await?;
+    let mut tx = db.begin(&ctx, READ).await?;
+    ctx.require(crm_schemas::edit_needs(&mut tx, ADDRESSES.target, WRITE).await?)?;
+    let address = store::update_address(&mut tx, (id, address_id), input, Some(WRITE)).await?;
     tx.commit().await?;
     Ok(Json(address))
 }

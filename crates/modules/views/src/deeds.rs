@@ -55,8 +55,12 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
             all.extend(restore.map(|needs| place.deed(tx, RESTORE, RESTORES, needs)));
         }
         Some(_) => {
-            let edit = record.write;
-            all.extend(edit.map(|needs| place.deed(tx, EDIT, EDITS, needs)));
+            if let Some(mut needs) = record.write {
+                if let Some(properties) = record.object.properties {
+                    needs = crm_schemas::edit_needs(tx, properties.target, needs).await?;
+                }
+                all.push(place.deed(tx, EDIT, EDITS, needs));
+            }
             let archive = record.archive;
             all.extend(archive.map(|needs| place.deed(tx, ARCHIVE, ARCHIVES, needs)));
         }
@@ -98,6 +102,7 @@ pub async fn asks(
                 None => true,
             };
             fields.retain(|field| active(&field.key));
+            crm_schemas::keep_writable(tx, &place.record, &mut fields).await?;
             // What waits for someone to accept it is not asked again.
             let of_record = object.map(|object| object.target);
             for (target, key) in crm_schemas::coming(tx, one.id).await? {

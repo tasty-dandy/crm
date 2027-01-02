@@ -20,7 +20,7 @@ import { isSingle } from "../records/onlyOne.ts";
 import { Badges, type NamedRow, UseFor, useReplacements } from "../records/OnlyOne.tsx";
 import { useRecordChange } from "../records/queries.ts";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
-import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
+import { OfRecord, RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import { ownObjectOf } from "../schemas/keys.ts";
 import { useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
@@ -220,16 +220,18 @@ function RowForm({
           save.mutate();
         }}
       >
-        {start.choice}
-        <AddedInputs
-          bare
-          fields={start.properties}
-          drafts={start.extended}
-          onChange={start.setExtended}
-          schemas={schemas}
-          error={save.error}
-          saved={line?.extended}
-        />
+        <OfRecord kind={kind}>
+          {start.choice}
+          <AddedInputs
+            bare
+            fields={start.properties}
+            drafts={start.extended}
+            onChange={start.setExtended}
+            schemas={schemas}
+            error={save.error}
+            saved={line?.extended}
+          />
+        </OfRecord>
         <RowSpecializationParts of={specialized} refused={save.error} />
         {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
         <div className="row">

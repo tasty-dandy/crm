@@ -3,8 +3,8 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use crm_kernel::records::{self, Values};
 use crm_kernel::{
-    Charged, Context, Error, Reason as Common, Result, TenantTx, acts, check_in_charge, countries,
-    events, history,
+    Charged, Context, Error, Permission, Reason as Common, Result, TenantTx, acts, check_in_charge,
+    countries, events, history,
 };
 use crm_schemas::formats::{Kind, Written};
 use crm_schemas::{Heirs, Specializations};
@@ -251,12 +251,14 @@ pub async fn create_as(
 }
 
 /// Replaces all editable fields, provided nobody changed the account since
-/// the client read `version`. Does nothing if they are already as requested.
+/// the client read `version`. Does nothing if they are already as requested. `needs`: to change
+/// more than the specializations that have rights of their own, unless it was checked.
 pub async fn update(
     tx: &mut TenantTx,
     id: Uuid,
     version: i32,
     input: AccountInput,
+    needs: Option<Permission>,
 ) -> Result<ExtendedAccount> {
     let conflict = || Error::conflict(Common::RecordChanged);
     let mut input = input.validated()?;
@@ -283,7 +285,9 @@ pub async fn update(
         .given(tx, Some(id), definition.as_ref(), &input.extended, &current)
         .await?;
     let specializations = Specializations::of(tx, &TABLE, Some(id), &input.specializations).await?;
-    let same = input.matches(&before) && *given.now() == current && !specializations.change();
+    let kept = input.matches(&before) && *given.now() == current;
+    specializations.check(tx, needs, !kept || given.waits())?;
+    let same = kept && !specializations.change();
     if same && !given.waits() && !specializations.waits() {
         return Ok(ExtendedAccount::new(before, current));
     }
@@ -353,7 +357,8 @@ pub async fn write(tx: &mut TenantTx, id: Option<Uuid>, values: &Values) -> Resu
         extended,
         specializations: crm_schemas::specializations_given(tx, &TABLE, id, values).await?,
     };
-    update(tx, id, version, records::input_over(&current, values)?).await?;
+    let input = records::input_over(&current, values)?;
+    update(tx, id, version, input, None).await?;
     Ok(id)
 }
 
@@ -556,11 +561,12 @@ pub async fn add_address_as(
     Ok(ExtendedAddress::new(address, extended, specializations))
 }
 
+/// `needs`: as for [`update`].
 pub async fn update_address(
     tx: &mut TenantTx,
-    account_id: Uuid,
-    id: Uuid,
+    (account_id, id): (Uuid, Uuid),
     input: AddressInput,
+    needs: Option<Permission>,
 ) -> Result<ExtendedAddress> {
     let input = input.validated()?;
     get(tx, account_id).await?;
@@ -621,9 +627,10 @@ pub async fn update_address(
         .save(tx, id, definition.as_ref(), &given, &current)
         .await?;
     // When all that changes waits, it stays as it is.
-    let same = *given.now() == current
-        && !specializations.change()
+    let kept = *given.now() == current
         && serde_json::to_value(&before)? == serde_json::to_value(&address)?;
+    specializations.check(tx, needs, !kept || given.waits())?;
+    let same = kept && !specializations.change();
     let waits = given.waits() || specializations.waits();
     specializations.save(tx, id).await?;
     if !(same && waits) {

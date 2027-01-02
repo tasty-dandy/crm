@@ -13,7 +13,7 @@ import { ACCOUNTS } from "../accounts/kind.ts";
 import { AddedInputs, isAboutAdded, useAdded } from "../records/Added.tsx";
 import { type Choice, Picker } from "../records/Picker.tsx";
 import { type NamedRow, useReplacements } from "../records/OnlyOne.tsx";
-import { RowSpecializationParts, useRowSpecializations } from "../records/specializations.tsx";
+import { OfRecord, RowSpecializationParts, useRowSpecializations } from "../records/specializations.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { type Values, valuesOf } from "../schemas/values.ts";
@@ -187,14 +187,16 @@ export function EditLink({ action, link, onClose }: LinkProps) {
           update.mutate({ contactId: link.contactId, ...input, specializations: specialized.given });
         }}
       >
-        <TextInput
-          label={jobTitleLabel()}
-          optional
-          value={jobTitle}
-          onChange={setJobTitle}
-          error={problemOf(update.error, "job_title")}
-        />
-        {added.inputs(update.error)}
+        <OfRecord kind={CONTACTS}>
+          <TextInput
+            label={jobTitleLabel()}
+            optional
+            value={jobTitle}
+            onChange={setJobTitle}
+            error={problemOf(update.error, "job_title")}
+          />
+          {added.inputs(update.error)}
+        </OfRecord>
         <RowSpecializationParts of={specialized} refused={update.error} />
         {!isAboutAdded(update.error) && <ErrorNote error={update.error} />}
         <div className="row">

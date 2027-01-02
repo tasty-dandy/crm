@@ -171,8 +171,11 @@ async fn update(
     Path((module, object, id)): Path<One>,
     Json(body): Json<UpdateBody>,
 ) -> Result<Json<Extended>> {
-    let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Write).await?;
-    let record = store::update(&mut tx, own, id, body.version, body.record).await?;
+    let (mut tx, own) = begin(&db, &ctx, (&module, &object), To::Read).await?;
+    let [_, write, _] = own.object.permissions;
+    ctx.require(crm_schemas::edit_needs(&mut tx, own.table.target, write).await?)?;
+    let needs = Some(write);
+    let record = store::update(&mut tx, own, id, body.version, body.record, needs).await?;
     tx.commit().await?;
     Ok(Json(record))
 }

@@ -164,7 +164,8 @@ async fn a_table_is_linked_to_any_object_within_reach(pool: PgPool) {
         all[1],
         json!({ "module": "sales", "object": "accounts", "key": "contracts",
                 "labels": { "fr": "Contrats" }, "table": CONTRACTS,
-                "kind": "lines", "guard": null, "host": null })
+                "kind": "lines", "guard": null, "host": null,
+                "own_rights": false, "can_read": true, "can_write": true })
     );
 
     for (object, key, name, status, field, reason) in [

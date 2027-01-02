@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use crate::linked::{self, Kind, OWNER, OwnTable, ROW};
 use crate::routes::Tables;
-use crate::{Definition, Reason, Table, WRITE, links, own};
+use crate::{Definition, Reason, Table, WRITE, approvals, links, own};
 
 pub fn routes() -> Router<Db> {
     Router::new()
@@ -44,6 +44,11 @@ pub struct Specialization {
     pub table: String,
     /// The record meets its guard: its values can change.
     pub active: bool,
+    /// Whoever asks may change them.
+    pub can_write: bool,
+    /// Keys of the fields that it requires, and that are still empty: whoever made the record
+    /// could not fill them, or they are required since.
+    pub missing: Vec<String>,
     /// Id of what the record has there, to ask for one of its masked values. None if it never
     /// had anything.
     pub row: Option<Uuid>,
@@ -90,6 +95,40 @@ pub(crate) async fn all(tx: &mut TenantTx, table: &Table) -> Result<Vec<&'static
         own.kind == Kind::Specialization && about_rows == table.owner.is_some()
     });
     Ok(all)
+}
+
+/// The same without those that whoever asks may know nothing of.
+pub(crate) async fn seen(tx: &mut TenantTx, table: &Table) -> Result<Vec<&'static OwnTable>> {
+    let mut all = all(tx, table).await?;
+    all.retain(|own| own.is_seen(tx));
+    Ok(all)
+}
+
+/// Whoever asks may not change it: it takes a right of its own, or that on the record.
+fn is_kept_from(tx: &TenantTx, own: &OwnTable) -> bool {
+    !tx.allows(own.write)
+}
+
+/// What it takes to change something of a record of this table, named as in the schemas, or of
+/// one of its rows: this permission, or one that whoever asks has and that lets change a
+/// specialization only.
+pub async fn edit_needs(tx: &mut TenantTx, target: &str, needs: Permission) -> Result<Permission> {
+    if tx.allows(needs) {
+        return Ok(needs);
+    }
+    let all = linked::find_all(tx).await?.into_iter();
+    let theirs = all.filter(|one| {
+        one.own_rights && one.host.as_deref().unwrap_or(one.object.as_str()) == target
+    });
+    for one in theirs {
+        let Some((read, write)) = one.table().map(|table| linked::rights_of(&table)) else {
+            continue;
+        };
+        if tx.allows_named(&read) && tx.allows_named(&write) {
+            return Ok(Permission::new(linked::lasting_name(write)));
+        }
+    }
+    Ok(needs)
 }
 
 pub(crate) fn key(own: &OwnTable) -> &'static str {
@@ -216,11 +255,14 @@ async fn row(tx: &mut TenantTx, own: &OwnTable, id: Uuid) -> Result<Option<Uuid>
 }
 
 fn shown(
+    tx: &TenantTx,
     own: &OwnTable,
     active: bool,
     (row, extended): (Option<Uuid>, Map<String, Value>),
 ) -> Specialization {
     Specialization {
+        can_write: tx.allows(own.write),
+        missing: Vec::new(),
         key: key(own).to_owned(),
         labels: own.part.part.names.into(),
         table: own.table.target.to_owned(),
@@ -228,6 +270,26 @@ fn shown(
         row,
         extended,
     }
+}
+
+/// Keys of the fields that one of them requires, and that are empty. What waits for someone
+/// to accept it is on its way.
+async fn missing(
+    tx: &mut TenantTx,
+    definition: Option<&Definition>,
+    one: &Specialization,
+) -> Result<Vec<String>> {
+    let fields = definition.into_iter().flat_map(Definition::active_fields);
+    let mut empty: Vec<_> = fields
+        .filter(|field| field.required && !one.extended.contains_key(&field.key))
+        .collect();
+    if let Some(row) = one.row
+        && empty.iter().any(|field| field.needs_approval)
+    {
+        let awaited = approvals::awaited(tx, row).await?;
+        empty.retain(|field| !awaited.contains(&field.id));
+    }
+    Ok(empty.into_iter().map(|field| field.key.clone()).collect())
 }
 
 /// Those of a record, even if it has nothing there.
@@ -246,7 +308,7 @@ pub async fn read_all(
     if ids.is_empty() {
         return Ok(found);
     }
-    let all = all(tx, table).await?;
+    let all = seen(tx, table).await?;
     if all.is_empty() {
         return Ok(found);
     }
@@ -269,7 +331,10 @@ pub async fn read_all(
         for id in ids {
             let row = rows.get(id).copied();
             let its = row.and_then(|row| values.remove(&row)).unwrap_or_default();
-            let one = shown(own, active.contains(id), (row, its));
+            let mut one = shown(tx, own, active.contains(id), (row, its));
+            if one.active {
+                one.missing = missing(tx, definition.as_ref(), &one).await?;
+            }
             found.entry(*id).or_default().push(one);
         }
     }
@@ -284,7 +349,7 @@ pub async fn read_at(
     id: Uuid,
     at: DateTime<Utc>,
 ) -> Result<Vec<Specialization>> {
-    let all = all(tx, object).await?;
+    let all = seen(tx, object).await?;
     if all.is_empty() {
         return Ok(Vec::new());
     }
@@ -298,7 +363,7 @@ pub async fn read_at(
         let its = rows.into_iter().next();
         let its = its.map(|(there, extended)| (Some(there.id), extended));
         let active = is_active(tx, of, own, Subject::Past(&then)).await?;
-        found.push(shown(own, active, its.unwrap_or_default()));
+        found.push(shown(tx, own, active, its.unwrap_or_default()));
     }
     Ok(found)
 }
@@ -319,7 +384,7 @@ pub async fn read_rows_at(
     at: DateTime<Utc>,
 ) -> Result<HashMap<Uuid, Vec<Specialization>>> {
     let mut found: HashMap<Uuid, Vec<Specialization>> = HashMap::new();
-    let (all, Some(owner)) = (all(tx, table).await?, &table.owner) else {
+    let (all, Some(owner)) = (seen(tx, table).await?, &table.owner) else {
         return Ok(found);
     };
     if all.is_empty() {
@@ -339,7 +404,7 @@ pub async fn read_rows_at(
         let mut rows: HashMap<Uuid, _> = rows.collect();
         for (id, row) in &then {
             let active = is_active(tx, of, own, Subject::Past(row)).await?;
-            let one = shown(own, active, rows.remove(id).unwrap_or_default());
+            let one = shown(tx, own, active, rows.remove(id).unwrap_or_default());
             found.entry(*id).or_default().push(one);
         }
     }
@@ -401,7 +466,7 @@ pub async fn given(
         return Ok(Map::new());
     };
     let mut found = Map::new();
-    for own in all(tx, object).await? {
+    for own in seen(tx, object).await? {
         if changed.contains_key(key(own)) {
             let (.., current) = now(tx, own, Some(id)).await?;
             found.insert(key(own).to_owned(), Value::Object(current));
@@ -466,6 +531,8 @@ struct One {
     current: Map<String, Value>,
     /// None if nobody said anything of it.
     given: Option<Map<String, Value>>,
+    /// Whoever asks may not change it: it stays as it is, even if it lacks something.
+    kept: bool,
 }
 
 impl One {
@@ -514,7 +581,7 @@ impl Specializations {
         let known = all(tx, object).await?;
         if let Some(unknown) = given
             .keys()
-            .find(|one| !known.iter().any(|own| key(own) == *one))
+            .find(|one| !known.iter().any(|own| own.is_seen(tx) && key(own) == *one))
         {
             let refused = Error::invalid(Reason::UnknownProperty);
             return Err(refused.on(format!("{SPECIALIZATIONS}.{unknown}")));
@@ -538,13 +605,19 @@ impl Specializations {
                     return Err(refused.on(format!("{SPECIALIZATIONS}.{}", key(own))));
                 }
             };
-            all.push(One {
+            let one = One {
                 own,
                 definition,
                 row,
                 current,
                 given,
-            });
+                kept: is_kept_from(tx, own),
+            };
+            if one.kept && one.changes().next().is_some() {
+                let refused = tx.context().require(own.write);
+                refused.map_err(|error| error.on(format!("{SPECIALIZATIONS}.{}", key(own))))?;
+            }
+            all.push(one);
         }
         Ok(Self { of, all })
     }
@@ -552,6 +625,18 @@ impl Specializations {
     /// Saving them would change something at once.
     pub fn change(&self) -> bool {
         self.all.iter().any(|one| one.changes().any(|waits| !waits))
+    }
+
+    /// Refuses whoever lacks this permission, if something changes besides the specializations
+    /// that have rights of their own. `others`: something else does. `needs`: none if it was
+    /// checked already.
+    pub fn check(&self, tx: &TenantTx, needs: Option<Permission>, others: bool) -> Result<()> {
+        let mut all = self.all.iter();
+        let follows = |one: &One| one.own.part.rights.is_none() && one.changes().next().is_some();
+        match needs {
+            Some(needs) if others || all.any(follows) => tx.context().require(needs),
+            _ => Ok(()),
+        }
     }
 
     /// The same once someone else accepts it.
@@ -570,7 +655,7 @@ impl Specializations {
         let Some(of) = self.of else {
             return Ok(());
         };
-        for one in self.all {
+        for one in self.all.into_iter().filter(|one| !one.kept) {
             let own = one.own;
             let at = format!("{SPECIALIZATIONS}.{}", key(own));
             if !is_active(tx, of, own, Subject::Saved(id)).await? {
@@ -756,7 +841,7 @@ async fn active(
         check_seen(&mut tx, of, typed).await?;
     }
     let mut active = Vec::new();
-    for own in all(&mut tx, table).await? {
+    for own in seen(&mut tx, table).await? {
         if is_active(&mut tx, of, own, Subject::Draft(&draft)).await? {
             active.push(key(own));
         }

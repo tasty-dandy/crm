@@ -735,6 +735,11 @@ impl TenantTx {
         self.ctx.rights.allows(permission)
     }
 
+    /// The same by its name.
+    pub fn allows_named(&self, permission: &str) -> bool {
+        self.ctx.rights.has(permission)
+    }
+
     /// Every type of record, for what works with any of them: those of the
     /// installed modules, then those of the tenant.
     pub async fn records(&mut self) -> Result<Arc<[RecordType]>> {
