@@ -89,12 +89,42 @@ pub const BY_DEFAULT: Names = Names::new(
     "Applicato per impostazione predefinita",
 );
 
+pub const IMPORTS: Names = Names::new(
+    "Utilisé par ces imports",
+    "Used by these imports",
+    "Usado por estas importaciones",
+    "Verwendet von diesen Importen",
+    "Usato da queste importazioni",
+);
+pub const IMPORT: Names = Names::new("Import", "Import", "Importación", "Import", "Importazione");
+
 pub const UNUSED: Names = Names::new(
     "Aucun profil ne l'utilise.",
     "No profile uses it.",
     "Ningún perfil lo usa.",
     "Kein Profil verwendet es.",
     "Nessun profilo lo usa.",
+);
+pub const ONE_IMPORT_WAITS: Names = Names::new(
+    "Un import l'utilise et attendra un autre choix : {names}.",
+    "One import uses it, and will wait for another choice: {names}.",
+    "Una importación lo usa y esperará otra elección: {names}.",
+    "Ein Import verwendet es und wartet dann auf eine andere Wahl: {names}.",
+    "Un'importazione lo usa e attenderà un'altra scelta: {names}.",
+);
+pub const SOME_IMPORTS_WAIT: Names = Names::new(
+    "{count} imports l'utilisent et attendront un autre choix : {names}.",
+    "{count} imports use it, and will wait for another choice: {names}.",
+    "{count} importaciones lo usan y esperarán otra elección: {names}.",
+    "{count} Importe verwenden es und warten dann auf eine andere Wahl: {names}.",
+    "{count} importazioni lo usano e attenderanno un'altra scelta: {names}.",
+);
+pub const NEXT_IMPORTS: Names = Names::new(
+    "Ces imports rempliront leurs prochaines fiches avec les nouvelles valeurs : {names}.",
+    "These imports will fill their next records with the new values: {names}.",
+    "Estas importaciones rellenarán sus próximas fichas con los nuevos valores: {names}.",
+    "Diese Importe füllen ihre nächsten Datensätze mit den neuen Werten: {names}.",
+    "Queste importazioni compileranno le prossime schede con i nuovi valori: {names}.",
 );
 pub const ONE_LESS: Names = Names::new(
     "Un profil l'utilise et ne le proposera plus : {names}.",

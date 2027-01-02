@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use crm_kernel::culture::Labels;
+use crm_kernel::uses::Usage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::types::Json;
@@ -159,6 +160,9 @@ pub struct PresetDetail {
     pub preset: Preset,
     /// The profiles that have it.
     pub profiles: Vec<PresetProfile>,
+    /// The imports that complete their records with it, among those that the person may know
+    /// of. They wait for another choice once it is deleted.
+    pub used_by: Vec<Usage>,
 }
 
 #[derive(Debug, Serialize, TS)]

@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::alike::{self, Choosing, ChoosingAll};
 use crate::model::{Object, Settings};
+use crate::presets::{self, Offered};
 use crate::preview::{self, Change, Preview, Tested};
 use crate::published::{Page, Refusals, RefusedRow, Tables};
 use crate::reading::{self, Fillable, Reading};
@@ -121,6 +122,9 @@ struct ImportDetail {
     #[serde(flatten)]
     summary: ImportSummary,
     settings: Settings,
+    /// The preset of its settings, whether or not the person can choose it. `None` when there
+    /// is none, or once it is not there any more.
+    preset: Option<Offered>,
     version: i32,
     /// The last ones first.
     runs: Vec<Detail>,
@@ -301,6 +305,10 @@ async fn detail(tx: &mut TenantTx, tables: &'static [Table], id: Uuid) -> Result
     let all = runs::of_import(tx, id, MOST_RUNS).await?;
     let last = all.iter().find(|run| import.last_run == Some(run.id));
     let (settings, version) = (import.settings(), import.version);
+    let preset = match &object {
+        Some(object) => presets::told(tx, object, &settings).await?,
+        None => None,
+    };
     let busy = all.iter().any(Run::is_underway);
     let runs = all
         .iter()
@@ -309,6 +317,7 @@ async fn detail(tx: &mut TenantTx, tables: &'static [Table], id: Uuid) -> Result
     Ok(ImportDetail {
         summary: summary(tx, tables, import, object.as_ref(), last.cloned(), busy).await?,
         settings,
+        preset,
         version,
         runs,
     })
