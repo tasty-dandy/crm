@@ -185,6 +185,7 @@ async fn stop(tx: &mut TenantTx, one: &Instance) -> Result<()> {
         guard: None,
         at,
         made: None,
+        kept: None,
         sent_events: None,
         dropped: timing::leave(tx, one.id, one.record_id).await?,
     };
