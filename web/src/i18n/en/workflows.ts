@@ -190,7 +190,6 @@ const workflows: Texts["workflows"] = {
     submit: "Add the arrow",
     itself: (step) => `${step} (the same step)`,
     create: "Create an event",
-    chosen: (event) => `Chosen: ${event}`,
     remove: (arrow) => `Delete the arrow: ${arrow}`,
     removeHelp: "Delete the arrow (Delete)",
   },

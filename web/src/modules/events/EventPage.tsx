@@ -61,7 +61,7 @@ import { addedType, objectsOf, type Scope } from "../schemas/objects/model.ts";
 import { keyOf, namesToSend } from "../schemas/objects/naming.ts";
 import { pathTo, type Place, placeOf } from "../schemas/objects/place.ts";
 import { useStructure } from "../schemas/objects/queries.ts";
-import { type Arrival, CurrentObject } from "../schemas/objects/scope.ts";
+import { type Arrival, CurrentObject, useDeleting } from "../schemas/objects/scope.ts";
 import { useLists, useOwnModules, useSchemaChange, useSchemas } from "../schemas/queries.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly } from "../schemas/values.ts";
@@ -491,7 +491,7 @@ function Settings({
   const readOnly = lock !== null;
   const { typed, draft: labels, setTyped, sends, keeps } = useTyped<Labels>(event.labels);
   const [done, setDone] = useState(notice ? ((state as Arrival | null)?.notice ?? null) : null);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const url = `${EVENTS_API}/${event.id}`;

@@ -26,6 +26,7 @@ import { pathToArchive } from "./archives.ts";
 import { Family } from "./Family.tsx";
 import { objectsOf, specializationsIn } from "./model.ts";
 import { NEW_OBJECT, newModulePath, pathTo, pathToModule, pathToNewObject } from "./place.ts";
+import { useModuleActions } from "./queries.ts";
 import type { Arrival } from "./scope.ts";
 import "./objects.css";
 
@@ -182,6 +183,8 @@ export function ItsObjects({
     (one) => one.kind !== "module" && one.module === module,
   );
   const specialized = specializationsIn(structure);
+  const { tables = {} } = useModuleActions(module).data ?? {};
+  const canDelete = (table: string) => tables[table]?.some(({ key, off }) => key === "delete" && !off) ?? false;
   return (
     <Family
       id="objects"
@@ -197,6 +200,7 @@ export function ItsObjects({
             to: pathTo(object),
             state: OPENING,
             current: object === current,
+            deletable: canDelete(key),
           },
           // Those of its linked tables too.
           ...structure.tables
@@ -208,6 +212,7 @@ export function ItsObjects({
               state: OPENING,
               current: table === current,
               under: true,
+              deletable: canDelete(table),
             })),
         ])}
       add={
@@ -258,6 +263,12 @@ function Panel({ path, edge, children }: PanelProps) {
   const shown = useRef(path);
   const fold = useFold("crm.objects.gridHidden");
   const reveal = () => fold.folded && fold.toggle();
+  const { state, key } = useLocation();
+  // The question is in the grid: it would not be seen.
+  useEffect(() => {
+    if ((state as Arrival | null)?.deleting) reveal();
+    // oxlint-disable-next-line react/exhaustive-deps -- once for each time it is asked
+  }, [key]);
   // The button pressed is gone with the previous grid: the focus is not lost.
   const takeFocus = useCallback(() => {
     if (inside.current && document.activeElement === document.body) {

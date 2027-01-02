@@ -190,7 +190,6 @@ const workflows: Texts["workflows"] = {
     submit: "Pfeil hinzufügen",
     itself: (step) => `${step} (derselbe Schritt)`,
     create: "Ereignis erstellen",
-    chosen: (event) => `Ausgewählt: ${event}`,
     remove: (arrow) => `Pfeil löschen: ${arrow}`,
     removeHelp: "Pfeil löschen (Entf)",
   },

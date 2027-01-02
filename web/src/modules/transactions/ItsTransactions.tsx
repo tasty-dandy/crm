@@ -5,11 +5,13 @@ import { Family } from "../schemas/objects/Family.tsx";
 import { servicePage, useWaiting } from "../webhooks/queries.ts";
 import { newTransactionPath, transactionPath } from "./address.ts";
 import { useTransactionReviews, useTransactions } from "./queries.ts";
+import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 
 /** In « Modules »: what one of them does with the messages of other programs. */
 export function ItsTransactions({ module }: { module: string }) {
   const { tenant, can, path } = useTenant();
   const { data, error } = useTransactions();
+  const deletable = useModuleLock() === null;
   const reviews = useTransactionReviews().data;
   const waiting = (useWaiting().data ?? []).filter(({ offer }) =>
     offer.transactions.some((one) => one.module === module),
@@ -42,6 +44,7 @@ export function ItsTransactions({ module }: { module: string }) {
             label: method,
             detail: [name, waits].filter(Boolean).join(" · ") || undefined,
             to: transactionPath(id),
+            deletable,
           };
         })
       }

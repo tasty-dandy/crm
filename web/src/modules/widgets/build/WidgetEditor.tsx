@@ -78,6 +78,7 @@ import {
 } from "./settings.tsx";
 import { titleOf } from "./title.ts";
 import { useSent } from "./useSent.ts";
+import { useDeleting } from "../../schemas/objects/scope.ts";
 
 export interface Loaded {
   data: Building;
@@ -187,6 +188,7 @@ function Editing({
   const [naming, setNaming] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; from: Element | null } | null>(null);
   const [question, setQuestion] = useState<Question | null>(null);
+  const [asksDelete, setAsksDelete] = useDeleting();
   const [done, setDone] = useState(() =>
     (returned as Arrival | null)?.made ? t.building.created : null,
   );
@@ -440,7 +442,7 @@ function Editing({
             key: "delete",
             label: named(widget.actions[1].names),
             danger: true,
-            onSelect: () => setQuestion({ type: "delete" }),
+            onSelect: () => setAsksDelete(true),
           },
         ]
       : []),
@@ -524,7 +526,7 @@ function Editing({
                     <LinkButton to={path(trip?.back ?? origin ?? "objets")}>{t.common.cancel}</LinkButton>
                   )}
                   {canDelete && (
-                    <Button danger onClick={() => setQuestion({ type: "delete" })}>
+                    <Button danger onClick={() => setAsksDelete(true)}>
                       {t.common.delete}
                     </Button>
                   )}
@@ -650,11 +652,11 @@ function Editing({
           </div>
         </Dialog>
       )}
-      {question?.type === "delete" && widget && (
+      {asksDelete && widget && (
         <Delete
           data={data}
           widget={widget}
-          onClose={() => setQuestion(null)}
+          onClose={() => setAsksDelete(false)}
           onDeleted={unsaved.release}
           onDone={() => unsaved.leave(path("objets"), { replace: true })}
         />
@@ -668,8 +670,7 @@ function Editing({
 type Question =
   | { type: "everywhere" }
   | { type: "conflict"; by: string | null }
-  | { type: "object"; to: string }
-  | { type: "delete" };
+  | { type: "object"; to: string };
 
 /**
  * The way that a widget is shown from: one of those that lead to it, or else that of a page. A

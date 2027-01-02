@@ -59,6 +59,7 @@ import { useFillable, usePresetActions, usePresetChange, usePresets } from "./qu
 import { propertyKey } from "./start.ts";
 import "../guards/guards.css";
 import "./presets.css";
+import { useDeleting } from "../schemas/objects/scope.ts";
 
 const PRESETS = "objets/presets";
 
@@ -292,7 +293,7 @@ function Form({
     };
   });
   const [before] = useState(draft);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const object = objects.find(({ target }) => target === draft.target)!;
   const properties = propertiesIn(draft.target, fillable);
   const form = useRef<HTMLFormElement>(null);

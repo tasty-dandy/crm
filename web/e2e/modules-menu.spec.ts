@@ -44,7 +44,7 @@ test("the column of a module holds in families, that stay as they were left", as
     "Automatismes",
     "Commun à toute l'entreprise",
   ]);
-  const line = (name: string) => familyOf(page, name).getByRole("button");
+  const line = (name: string) => familyOf(page, name).locator("button[aria-expanded]");
   await expect(line("Objets")).toHaveAttribute("aria-expanded", "true");
   await expect(line("Pages")).toHaveAttribute("aria-expanded", "true");
   await expect(line("Widgets")).toHaveAttribute("aria-expanded", "false");

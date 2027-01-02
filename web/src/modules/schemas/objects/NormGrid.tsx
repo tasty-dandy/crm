@@ -39,7 +39,7 @@ import { type FieldUser, normUsers, userName } from "./model.ts";
 import { keyOf, namesToSend } from "./naming.ts";
 import { useOffRules } from "./offRules.tsx";
 import { pathTo } from "./place.ts";
-import { useObject } from "./scope.ts";
+import { useObject, useDeleting } from "./scope.ts";
 import { useTry } from "./useTry.ts";
 
 /** What can be typed for a norm. */
@@ -129,7 +129,7 @@ export function NormGrid({ norm, actions }: { norm: Norm; actions: Action<NormDe
     messages,
   });
   const [done, setDone] = useState(arrival.notice ?? null);
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const toSave = useRef<HTMLFormElement>(null);
   const leaving = useUnsavedChanges(typed !== null, toSave);
   const goTo = useArrivals(leaving.leave);

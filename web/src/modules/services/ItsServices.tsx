@@ -6,10 +6,12 @@ import { useOwnModules } from "../schemas/queries.ts";
 import { newServicePath, servicePath } from "./address.ts";
 import { offersOf } from "./offers.ts";
 import { fullName, useOffers, useServices } from "./queries.ts";
+import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 
 /** In « Modules »: the services that one of them can call, and who proposes each. */
 export function ItsServices({ module }: { module: string }) {
   const { can } = useTenant();
+  const deletable = useModuleLock() === null;
   const reads = can("schemas.write");
   const { data, error } = useOffers(module, reads);
   const services = useServices(reads);
@@ -36,7 +38,11 @@ export function ItsServices({ module }: { module: string }) {
             label: named(offer.labels),
             detail: by(offer.module),
             // The CRM's own: there is nothing to set.
-            ...(described && { to: servicePath(described.id) }),
+            ...(described && {
+              to: servicePath(described.id),
+              // One of another module is deleted there.
+              deletable: deletable && offer.module === module,
+            }),
           };
         })
       }
