@@ -107,6 +107,8 @@ codegen-units = 256
 opt-level = 3
 
 [profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
 hmac.opt-level = 3
 sha2.opt-level = 3
 sqlx-postgres.opt-level = 3
