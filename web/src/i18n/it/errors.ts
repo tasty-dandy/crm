@@ -59,7 +59,7 @@ export const permissions: PermissionTexts = {
 /** What else comes with some of them. */
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
-    "Può anche aprire e chiudere un lotto in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
+    "Può anche salvare una versione in un ambiente di prova. Applicare in produzione resta compito dell'amministratore.",
   "feed.read":
     "Può dare a un programma come Excel una chiave che legge ciò che un amministratore ha scelto di esporre, tra le schede che vede lui stesso.",
   "views.export":

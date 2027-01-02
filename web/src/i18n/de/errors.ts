@@ -59,7 +59,7 @@ export const permissions: PermissionTexts = {
 /** What else comes with some of them. */
 export const permissionHelp: Partial<PermissionTexts> = {
   "schemas.create_modules":
-    "Diese Rolle kann in einer Testumgebung auch ein Änderungspaket öffnen und schließen. In die Produktion übernimmt es weiterhin der Administrator.",
+    "Diese Rolle kann in einer Testumgebung auch eine Version speichern. In die Produktion übernimmt es weiterhin der Administrator.",
   "feed.read":
     "Die Person kann einem Programm wie Excel einen Schlüssel geben, der liest, was ein Administrator freigegeben hat, unter den Datensätzen, die sie selbst sieht.",
   "views.export":
