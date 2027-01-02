@@ -29,6 +29,7 @@ const common: Texts["common"] = {
   editThis: (name) => `Modifica ${name}`,
   removeThis: (name) => `Rimuovi ${name}`,
   editing: (name) => `Modifica «${name}»`,
+  deleteNamed: (name) => `Eliminare «${name}»`,
   deleting: (name) => `Eliminare «${name}»?`,
   noWayBack: "L'operazione non si può annullare.",
 

@@ -29,6 +29,7 @@ const common: Texts["common"] = {
   editThis: (name) => `${name} bearbeiten`,
   removeThis: (name) => `${name} entfernen`,
   editing: (name) => `„${name}“ bearbeiten`,
+  deleteNamed: (name) => `„${name}“ löschen`,
   deleting: (name) => `„${name}“ löschen?`,
   noWayBack: "Das lässt sich nicht rückgängig machen.",
 

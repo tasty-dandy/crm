@@ -1,5 +1,5 @@
 /** The settings of a page that the tenant made in a module. */
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { useAction } from "../../../api/useAction.ts";
 import type { OwnPage } from "../../../api/types/OwnPage.ts";
 import { useRefresh, useRoles } from "../../../core/queries.ts";
@@ -21,6 +21,7 @@ import { sorted } from "./editor.ts";
 import { Others } from "./grids.tsx";
 import { actionOf, type PageDraft } from "./pageDraft.ts";
 import { usePageForm } from "./queries.ts";
+import { useDeleting } from "../../schemas/objects/scope.ts";
 
 const ROLE = "roles.";
 
@@ -41,7 +42,7 @@ interface Props {
 
 export function PageGrid({ page, draft, module, onChange, errors = {}, lock, leaving }: Props) {
   const { data: roles = [], error } = useRoles();
-  const [deleting, setDeleting] = useState(false);
+  const [deleting, setDeleting] = useDeleting();
   const locked = Boolean(lock);
   const isTitle = page.kind === "title";
   const asked = usePageForm(page, draft);

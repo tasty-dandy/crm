@@ -1,5 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
+import { t } from "../../../i18n/index.ts";
 import { openedFrom } from "../../../core/addresses.ts";
 import { useHere, useOrigin } from "../../../core/origin.ts";
 import { useTenant } from "../../../core/tenant.ts";
@@ -27,6 +28,8 @@ export interface FamilyItem extends Omit<Leading, "to"> {
   detail?: string | undefined;
   /** Someone has something to do there: what. */
   waits?: string;
+  /** Whether this person can have it deleted: its page asks, as its own button does. */
+  deletable?: boolean;
 }
 
 interface Props {
@@ -67,6 +70,7 @@ export function Family({
   const here = useHere();
   const origin = useOrigin();
   const list = useId();
+  const navigate = useNavigate();
   const stored = `crm.modules.${id}`;
   const [chosen, setChosen] = useState(() => localStorage.getItem(stored));
   /** What was on the screen when it was closed. */
@@ -130,7 +134,8 @@ export function Family({
         {items?.length === 0 && <p className="muted">{intro}</p>}
         <ul>
           {items?.map((item) => {
-            const { key, label, detail, waits, to, state } = item;
+            const { key, label, detail, waits, to, state, deletable } = item;
+            const askedToDelete: Arrival = { ...state, deleting: true };
             const told = (
               <>
                 {label}
@@ -158,6 +163,17 @@ export function Family({
                   <Link to={path(to)} state={state} aria-current={marked(key === shown)}>
                     {told}
                   </Link>
+                )}
+                {to !== undefined && deletable && (
+                  <button
+                    type="button"
+                    className="family-delete"
+                    aria-label={t.common.deleteNamed(label)}
+                    title={t.common.deleteNamed(label)}
+                    onClick={() => void navigate(path(to), { state: askedToDelete })}
+                  >
+                    <Icon name="trash" size={16} />
+                  </button>
                 )}
               </li>
             );

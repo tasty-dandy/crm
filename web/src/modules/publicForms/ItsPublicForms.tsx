@@ -4,11 +4,13 @@ import { named } from "../../i18n/names.ts";
 import { Family } from "../schemas/objects/Family.tsx";
 import { newPublicFormPath, publicFormPath } from "./address.ts";
 import { usePublicForms } from "./queries.ts";
+import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 
 /** In « Modules »: the forms that one of them offers to anyone. */
 export function ItsPublicForms({ module }: { module: string }) {
   const { tenant, can } = useTenant();
   const { data, error } = usePublicForms();
+  const deletable = useModuleLock() === null;
   const texts = t.publicForms;
   const forms = (data ?? [])
     .filter((one) => one.module === module)
@@ -25,6 +27,7 @@ export function ItsPublicForms({ module }: { module: string }) {
           key: id,
           label: named(labels),
           to: publicFormPath(id),
+          deletable,
           detail: open ? undefined : texts.states.closed,
         }))
       }

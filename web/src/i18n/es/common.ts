@@ -29,6 +29,7 @@ const common: Texts["common"] = {
   editThis: (name) => `Modificar ${name}`,
   removeThis: (name) => `Quitar ${name}`,
   editing: (name) => `Modificar «${name}»`,
+  deleteNamed: (name) => `Eliminar «${name}»`,
   deleting: (name) => `¿Eliminar «${name}»?`,
   noWayBack: "Esta acción no se puede deshacer.",
 
