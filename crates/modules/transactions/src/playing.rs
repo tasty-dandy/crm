@@ -984,6 +984,8 @@ async fn similar(
             let (table, id) = match &target {
                 Target::Own(own) => (own.table.target, values.id),
                 Target::Linked(place) => (place.table.object, one.parent),
+                Target::Base(base) if base.parent().is_some() => (base.table().target, one.parent),
+                Target::Base(base) => (base.table().target, values.id),
             };
             let Some(id) = id.filter(|id| written.remove(id)) else {
                 continue;

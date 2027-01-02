@@ -4,6 +4,7 @@
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use crate::batches::open;
 use crate::modules::{MODULES, change, refusal, why};
 use crate::objects::{field, id, schema_of};
 use crate::removal::{ended_batch, get};
@@ -156,4 +157,29 @@ async fn a_module_keeps_what_its_messages_write_in(pool: PgPool) {
         .send("POST", SALES, input(&sales.made, &wrong))
         .await;
     assert!(refused.0 == 422 || refused.0 == 409, "{}", refused.1);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_message_tells_what_its_account_looks_like(pool: PgPool) {
+    let sales = ready(&pool).await;
+    let recette = &sales.recette;
+    open(recette).await;
+    let near = json!({ "key": "near", "labels": { "fr": "Noms proches" }, "fields": ["name"],
+                       "loose": true, "alike": { "name": { "level": "normal" } } });
+    let path = "/schemas/tables/accounts/duplicate_rules";
+    recette.ok("POST", path, near).await;
+    ended_batch(recette).await;
+    sales.done(&message("C-1", "732 829 320", "1 rue A")).await;
+    let first = get(recette, "/accounts").await["items"][0]["id"].clone();
+    // Another number: another account, that is made all the same.
+    let mut second = message("C-2", "552 100 554", "1 rue A");
+    second["societe"] = json!("Lumens");
+    let second = sales.done(&second).await;
+    assert_eq!(
+        second["warnings"]["similar"],
+        json!([{ "step": 1, "table": "accounts", "row": null, "object": "account",
+                 "records": [first] }]),
+        "{second}"
+    );
+    assert_eq!(get(recette, "/accounts").await["total"], 2);
 }
