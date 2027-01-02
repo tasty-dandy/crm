@@ -28,6 +28,7 @@ use crm_kernel::records::{EXTENDED, Way};
 use crm_kernel::{Error, Reason as Common, Result, TenantTx, countries, text};
 use crm_presets::{Fill, Fills, Hole, Part};
 use crm_services::{Field, FieldKind as Kind, Given, Inputs, Offer};
+use crm_transactions::{LinkedTable, row_field};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
@@ -300,7 +301,7 @@ pub fn properties<'a>(
             );
             let record = catalogue.record(object).ok();
             used.extend(action.filled().into_iter().filter_map(|key| {
-                let (table, field) = crm_transactions::row_field(key)?;
+                let (table, field) = row_field(key)?;
                 let mut parts = record?.object.parts.iter();
                 let part = parts.find(|part| part.field == table)?;
                 Some((
@@ -749,7 +750,7 @@ fn written<'a>(action: &'a Action, key: &'a str) -> &'a str {
 
 /// Whether this field of a record, or of a row that goes with it, is one of the company.
 fn is_property(key: &str) -> bool {
-    let key = crm_transactions::row_field(key).map_or(key, |(_, field)| field);
+    let key = row_field(key).map_or(key, |(_, field)| field);
     key.starts_with(EXTENDED)
 }
 
@@ -824,6 +825,26 @@ async fn limits(
             Some(_) if action.makes().is_none() => error.on("inputs.value"),
             _ => error.within("inputs"),
         })?;
+    }
+    if !values.keys().any(|key| row_field(key).is_some()) {
+        return Ok(());
+    }
+    // The properties of the rows that go with a new record have limits too.
+    for linked in LinkedTable::of(tx, record).await? {
+        let of_row = |key: &str| {
+            let (table, field) = row_field(key)?;
+            property(field).filter(|_| table == linked.key)
+        };
+        let given = values.iter();
+        let given: Map<String, Value> = given
+            .filter_map(|(key, value)| Some((of_row(key)?, value.clone())))
+            .collect();
+        if let Some(definition) = linked.table.definition(tx).await?
+            && !given.is_empty()
+        {
+            let checked = definition.validate_some(&given, &Map::new());
+            checked.map_err(|error| error.within(&format!("inputs.{}", linked.key)))?;
+        }
     }
     Ok(())
 }

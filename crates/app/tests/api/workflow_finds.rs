@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use crate::automations::SUPPORT as AUTOMATIONS;
 use crate::backups::join_as;
 use crate::common::{Client, db};
-use crate::objects::{close, id};
+use crate::objects::{close, field, id, schema_of};
 use crate::workflow_actions::{
     DELIVERIES, DELIVERY, SUPPORT, TICKET, TICKETS, WORKFLOWS, account, at, button, constant, copy,
     create, detail, followed, labels, link, made, passages, ready, settle, step,
@@ -355,8 +355,48 @@ async fn to_contacts(db: &Db) -> Client {
     assert_eq!(status, 422, "{answer}");
     assert_eq!(answer["error"]["reason"], "unknown_field", "{answer}");
     assert!(saved["id"].is_string());
+    // The screen knows that a rule of its e-mails finds a contact.
+    let objects = recette.ok("GET", "/widgets/objects", Value::Null).await;
+    let told = |object: &str| {
+        let mut all = objects.as_array().unwrap().iter();
+        all.find(|one| one["object"] == object).unwrap()["told_apart"].clone()
+    };
+    assert_eq!(
+        (told("contact"), told("account")),
+        (json!(true), json!(false))
+    );
     close(&recette).await;
     recette
+}
+
+/// What an action gives to a row is checked and kept as what it gives to its record.
+#[sqlx::test(migrations = false)]
+async fn a_row_is_set_as_its_record_is(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, recette) = ready(&db).await;
+    let of_emails = schema_of(&recette, "contacts.emails").await;
+    let mut rank = field("rank", "Rang", "number");
+    rank["maximum"] = json!(5);
+    let rank = recette.ok("POST", &of_emails, rank).await;
+    let mut workflow = workflow(button("Convertir", "won"));
+    let making = |rank: i64| {
+        let values = json!({ "last_name": constant(json!("Byron")),
+            "emails.value": constant(json!("ada@example.com")),
+            "emails.extended.rank": constant(json!(rank)) });
+        json!([{ "key": "contact", "service": "crm:create_record",
+                 "context": { "object": "contact" }, "values": values }])
+    };
+    workflow["definition"]["steps"][1]["actions"] = making(9);
+    let (status, answer) = recette.send("POST", SUPPORT, workflow.clone()).await;
+    assert_eq!(status, 422, "{answer}");
+    let place = answer["error"]["field"].as_str().unwrap();
+    assert!(place.ends_with("values.emails.extended.rank"), "{answer}");
+    workflow["definition"]["steps"][1]["actions"] = making(3);
+    recette.ok("POST", SUPPORT, workflow).await;
+    let path = format!("{of_emails}/{}", id(&rank));
+    let (status, answer) = recette.send("DELETE", &path, Value::Null).await;
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(answer["error"]["reason"], "setting_used", "{answer}");
 }
 
 async fn contact(client: &Client, name: &str, email: &str) -> Value {

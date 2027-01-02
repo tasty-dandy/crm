@@ -332,6 +332,32 @@ async fn nobody_learns_who_has_an_e_mail(pool: PgPool) {
     assert_eq!(visitor.read().await["questions"], page);
 }
 
+/// What they typed for a row goes away with them too.
+#[sqlx::test(migrations = false)]
+async fn nothing_is_left_of_an_e_mail_once_anonymised(pool: PgPool) {
+    let db = db(&pool).await;
+    let (_, recette) = site(&db).await;
+    let (form, visitor) = opened(&db, &recette, writing(json!({}))).await;
+    visitor.sends(ada(&json!({}))).await;
+    let ada = people(&recette).await.remove(0);
+    let path = format!("/contacts/{}", id(&ada));
+    let history = format!("{path}/history");
+    let before = recette.ok("GET", &history, Value::Null).await;
+    assert!(before.to_string().contains("ada@example.com"), "{before}");
+    let sure = json!({ "version": ada["version"] });
+    recette.ok("POST", &format!("{path}/anonymise"), sure).await;
+    settle(&db).await;
+    let came = json!(deposits(&recette, &form).await);
+    let message = format!("/events/{}", came[0]["id"].as_str().unwrap());
+    for told in [
+        recette.ok("GET", &history, Value::Null).await,
+        recette.ok("GET", &message, Value::Null).await,
+        came,
+    ] {
+        assert!(!told.to_string().contains("ada@example.com"), "{told}");
+    }
+}
+
 #[sqlx::test(migrations = false)]
 async fn what_a_form_uses_of_a_linked_table_stays(pool: PgPool) {
     let db = db(&pool).await;
