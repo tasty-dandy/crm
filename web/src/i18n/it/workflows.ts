@@ -211,6 +211,26 @@ const workflows: Texts["workflows"] = {
     told: (amount, unit) => `La fase è scaduta, dopo ${time(amount, unit)}`,
   },
 
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Durata normale",
+    after: "Normale fino a",
+    help: "Oltre, la scheda viene segnalata. Non cambia fase: per farla avanzare da sola, c'è «La fase scade». Vuoto: non viene mai segnalata.",
+    badge: (amount, unit) => `normale fino a ${time(amount, unit)}`,
+    told: (amount, unit) => `Più di ${time(amount, unit)} in questa fase`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Tempo in ogni fase",
+    step: "Fase",
+    spent: "Tempo",
+    times: "Passaggi",
+    now: (total, now) => `${total}, di cui ${now} adesso`,
+    over: (time) => `${time} di troppo`,
+    short: "meno di un minuto",
+  },
+
   /** What a step does some time after a record entered it. */
   timed: {
     when: "Quando",
@@ -571,6 +591,7 @@ const workflows: Texts["workflows"] = {
 
   told: {
     acted: (action, workflow) => `ha fatto in «${workflow}»: ${action}`,
+    overdue: (workflow, step) => `è da troppo tempo alla fase «${step}» di «${workflow}»`,
     passedOver: (action, workflow) => `ha saltato un'azione di «${workflow}»: ${action}`,
     notActed: (action, workflow) => `non ha potuto fare un'azione di «${workflow}»: ${action}`,
     dropped: (count) => plural(count, "azione programmata eliminata", "azioni programmate eliminate"),

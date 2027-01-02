@@ -146,7 +146,7 @@ async fn section(
         Column::new(
             "action",
             Names::new("Changement", "Change", "Cambio", "Änderung", "Modifica"),
-            Kind::Choice(&ACTIONS),
+            Kind::Choice((&ACTIONS).into()),
         ),
         Column::new(
             "type",

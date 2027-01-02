@@ -105,6 +105,10 @@ pub enum Reason {
     },
     /// The step expires before this action would be done.
     AfterExpiration,
+    /// The step expires before a record could be late there.
+    NormalAfterExpiration,
+    /// The workflow is over at this step: no record is late there.
+    NeverLate,
     /// The workflow is over at this step: nothing is done there later.
     NothingLater,
     /// The value comes from something that is not there, at this step at least.

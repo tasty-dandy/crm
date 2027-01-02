@@ -211,6 +211,26 @@ const workflows: Texts["workflows"] = {
     told: (amount, unit) => `The step expired, after ${time(amount, unit)}`,
   },
 
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Normal time",
+    after: "Normal up to",
+    help: "Longer, the record is flagged. It does not change step: to have it advance by itself, there is “The step expires”. Empty: it is never flagged.",
+    badge: (amount, unit) => `normal up to ${time(amount, unit)}`,
+    told: (amount, unit) => `More than ${time(amount, unit)} at this step`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Time spent at each step",
+    step: "Step",
+    spent: "Time spent",
+    times: "Visits",
+    now: (total, now) => `${total}, ${now} of it now`,
+    over: (time) => `${time} too long`,
+    short: "less than a minute",
+  },
+
   /** What a step does some time after a record entered it. */
   timed: {
     when: "When",
@@ -571,6 +591,7 @@ const workflows: Texts["workflows"] = {
 
   told: {
     acted: (action, workflow) => `did in “${workflow}”: ${action}`,
+    overdue: (workflow, step) => `has been for too long at the step “${step}” of “${workflow}”`,
     passedOver: (action, workflow) => `skipped an action of “${workflow}”: ${action}`,
     notActed: (action, workflow) => `could not do an action of “${workflow}”: ${action}`,
     dropped: (count) => plural(count, "scheduled action removed", "scheduled actions removed"),

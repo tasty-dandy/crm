@@ -221,6 +221,26 @@ export default {
     told: (amount: number, unit: WorkflowDelayUnit) => `L'étape a expiré, après ${time(amount, unit)}`,
   },
 
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Durée normale",
+    after: "Normal jusqu'à",
+    help: "Au-delà, la fiche est signalée. Elle ne change pas d'étape : pour la faire avancer seule, il y a « L'étape expire ». Vide : elle n'est jamais signalée.",
+    badge: (amount: number, unit: WorkflowDelayUnit) => `normal jusqu'à ${time(amount, unit)}`,
+    told: (amount: number, unit: WorkflowDelayUnit) => `Plus de ${time(amount, unit)} à cette étape`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Temps passé à chaque étape",
+    step: "Étape",
+    spent: "Temps passé",
+    times: "Passages",
+    now: (total: string, now: string) => `${total}, dont ${now} en ce moment`,
+    over: (time: string) => `${time} de trop`,
+    short: "moins d'une minute",
+  },
+
   /** What a step does some time after a record entered it. */
   timed: {
     when: "Quand",
@@ -593,6 +613,7 @@ export default {
 
   told: {
     acted: (action: string, workflow: string) => `a fait dans « ${workflow} » : ${action}`,
+    overdue: (workflow: string, step: string) => `est depuis trop longtemps à l'étape « ${step} » de « ${workflow} »`,
     passedOver: (action: string, workflow: string) => `a passé une action de « ${workflow} » : ${action}`,
     notActed: (action: string, workflow: string) => `n'a pas pu faire une action de « ${workflow} » : ${action}`,
     dropped: (count: number) => plural(count, "action programmée supprimée", "actions programmées supprimées"),

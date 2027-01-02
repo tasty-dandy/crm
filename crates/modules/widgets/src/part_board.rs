@@ -465,7 +465,10 @@ impl<'a> Board<'a> {
                 let names = [crm_kernel::IN_CHARGE.names, CREATED, UPDATED];
                 let others = check::LISTED.into_iter().zip(names);
                 let others = others.map(|(key, names)| (key.to_owned(), names.into(), true));
-                Some(of(target).chain(others).collect())
+                let known = self.catalogue.known_of(&list.object).iter();
+                let measured = known.filter(|one| one.is_measure());
+                let measured = measured.map(|one| (one.key.clone(), one.labels.clone(), true));
+                Some(of(target).chain(others).chain(measured).collect())
             }
             _ => None,
         }

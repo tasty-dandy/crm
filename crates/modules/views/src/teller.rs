@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use axum::http::HeaderMap;
-use crm_kernel::culture::{self, Labels, Language};
+use crm_kernel::culture::{self, Labels, Language, Names};
 use crm_kernel::views::{Column, Kind, Lines};
 use crm_kernel::{Context, Error, Named, Result, TenantTx, countries};
 use crm_schemas::{AskedPeople, Listed as ListValue, listed, record_names};
@@ -64,6 +64,8 @@ pub struct Teller {
     files: HashMap<Uuid, File>,
 }
 
+const DAYS: Names = Names::new("jours", "days", "días", "Tage", "giorni");
+
 impl Teller {
     pub fn new(words: Words, views: &[Listed]) -> Self {
         let mut by_object = HashMap::new();
@@ -98,6 +100,15 @@ impl Teller {
         self.views.get(object).cloned()
     }
 
+    /// Name of a column where only its values are written, without what they count.
+    pub fn title(&self, column: &Column) -> String {
+        let name = self.words.text(&column.labels);
+        match column.kind {
+            Kind::Duration => format!("{name} ({})", DAYS.get(self.words.language)),
+            _ => name,
+        }
+    }
+
     pub fn field(&self, column: &Column) -> Field {
         let fields = match &column.kind {
             Kind::Group(columns) => Some(self.fields(columns)),
@@ -105,7 +116,7 @@ impl Teller {
         };
         Field {
             name: column.key.clone(),
-            label: self.words.text(&column.labels),
+            label: self.title(column),
             kind: FieldType::of(&column.kind),
             multiple: column.many,
             fields,
@@ -271,9 +282,8 @@ impl Teller {
         };
         match kind {
             Kind::Choice(choices) => {
-                let found = choices.iter().find(|one| one.key == text);
-                let name = found.map(|one| one.names.get(self.words.language).to_owned());
-                choice(name)
+                let name = choices.name(text);
+                choice(name.map(|labels| self.words.text(&labels)))
             }
             Kind::List(key) => {
                 let mut values = self.lists.get(key).into_iter().flatten();
@@ -320,6 +330,7 @@ impl Teller {
             Kind::Text
             | Kind::Url
             | Kind::Number
+            | Kind::Duration
             | Kind::Boolean
             | Kind::Date
             | Kind::Moment

@@ -11,6 +11,7 @@ import type { WidgetPlace } from "../../api/types/WidgetPlace.ts";
 import type { WidgetPlug } from "../../api/types/WidgetPlug.ts";
 import { t } from "../../i18n/index.ts";
 import type { Node } from "./tree/paths.ts";
+import { isMeasured } from "../guards/definition.ts";
 
 export type Settings = Omit<WidgetInput, "key">;
 
@@ -67,8 +68,12 @@ export const same = (a: unknown, b: unknown) =>
   JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 
 /** Whether an information goes in a place. */
-export const suits = (place: WidgetPlace, { kind }: WidgetInformation) =>
-  place.accepts.some((one) => one.type === "information" && one.kind === kind);
+export const suits = (place: WidgetPlace, { key, kind }: WidgetInformation) =>
+  place.accepts.some(
+    (one) =>
+      (one.type === "information" && one.kind === kind) ||
+      (one.type === "step" && kind === "choice" && isMeasured({ key })),
+  );
 
 export const accepts = (place: WidgetPlace, type: "calculation" | "text") =>
   place.accepts.some((one) => one.type === type);
@@ -117,6 +122,7 @@ export function plugOf(code: string): WidgetPlug {
 /** Both directions, in words, for a kind of information. */
 export function ordersOf(kind: InformationKind | undefined): readonly string[] {
   const { orders } = t.arrange;
+  if (kind === "duration") return orders.number;
   if (kind === "number" || kind === "date" || kind === "boolean") return orders[kind];
   return kind === "choice" || kind === "list" ? orders.listed : orders.text;
 }

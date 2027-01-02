@@ -139,7 +139,7 @@ pub fn plugged(
     match plug {
         Plug::Information { key } => {
             let offer = offer::find(offers, key).map_err(|r| Error::invalid(r).on("key"))?;
-            if !accepts.contains(&Accepted::Information(offer.kind)) {
+            if !Accepted::suits(accepts, offer) {
                 return Err(Error::invalid(Reason::UnsuitedInformation).on("key"));
             }
         }
@@ -150,7 +150,7 @@ pub fn plugged(
             let number = match of {
                 Some(key) => {
                     let offer = offer::find(offers, key).map_err(|r| Error::invalid(r).on("of"))?;
-                    offer.kind == Kind::Number && !offer.several()
+                    offer.is_counted()
                 }
                 None => false,
             };
@@ -253,7 +253,7 @@ pub fn needs_one(component: &Component, definition: &Definition) -> bool {
     match component.reading {
         Reading::Steps | Reading::Button => true,
         Reading::One => definition.places.values().flatten().any(of_record),
-        Reading::Many | Reading::Groups => false,
+        Reading::Many | Reading::Groups | Reading::Times => false,
     }
 }
 
@@ -495,7 +495,13 @@ impl Layout<'_> {
         let target = record.object.properties.as_ref().map(|all| all.target);
         let properties = target.and_then(|target| self.properties.get(target));
         let columns = list.columns.as_deref().unwrap_or_default();
-        self.chosen(columns, properties, &LISTED, &format!("{path}.columns"))
+        let known = self.catalogue.known_of(&list.object).iter();
+        let measured = known.filter(|one| one.is_measure());
+        let others: Vec<&str> = LISTED
+            .into_iter()
+            .chain(measured.map(|one| one.key.as_str()))
+            .collect();
+        self.chosen(columns, properties, &others, &format!("{path}.columns"))
     }
 
     fn guard(&self, has_one: bool, path: &str) -> Result<()> {

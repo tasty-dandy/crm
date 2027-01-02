@@ -38,9 +38,7 @@ pub fn cells(
     lines: &[Line],
     at: impl Fn(DateTime<Utc>) -> NaiveDateTime,
 ) -> Vec<Vec<Cell>> {
-    let titles = columns
-        .iter()
-        .map(|column| text(teller.words.text(&column.labels)));
+    let titles = columns.iter().map(|column| text(teller.title(column)));
     let lines = lines.iter().map(|line| {
         let cells = columns.iter().map(|column| {
             let value = line.values.get(&column.key).unwrap_or(&Value::Null);
@@ -68,7 +66,7 @@ fn cell(
 ) -> Cell {
     if !column.many {
         let found = match column.kind {
-            Kind::Number => told.as_f64().map(Cell::Number),
+            Kind::Number | Kind::Duration => told.as_f64().map(Cell::Number),
             Kind::Date => day(told).map(Cell::Day),
             Kind::Moment => moment(told).map(|moment| Cell::Moment(at(moment))),
             _ => None,

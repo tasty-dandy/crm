@@ -19,7 +19,7 @@ fn keep(keys: &[&str]) -> Value {
 }
 
 /// The cells of the file, line by line.
-async fn cells(client: &Client, path: &str, keys: &[&str]) -> Vec<Vec<Data>> {
+pub async fn cells(client: &Client, path: &str, keys: &[&str]) -> Vec<Vec<Data>> {
     let (status, file) = client.file(path, keep(keys)).await;
     assert!(status.is_success(), "{}", String::from_utf8_lossy(&file));
     let mut book = Xlsx::new(Cursor::new(file)).unwrap();

@@ -453,12 +453,12 @@ fn element_columns() -> Vec<Column> {
         Column::new(
             "type",
             Names::new("Type", "Type", "Tipo", "Typ", "Tipo"),
-            Kind::Choice(&KINDS),
+            Kind::Choice((&KINDS).into()),
         ),
         Column::new(
             "group",
             Names::new("Groupe", "Group", "Grupo", "Gruppe", "Gruppo"),
-            Kind::Choice(&GROUPS),
+            Kind::Choice((&GROUPS).into()),
         ),
         Column::new(
             "shared",

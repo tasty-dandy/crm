@@ -99,7 +99,7 @@ impl Checker<'_> {
             }
             match condition {
                 Condition::Field { .. } => {
-                    let checked = self.field(self.catalogue.all_of(object), condition, &path);
+                    let checked = self.field(self.catalogue.known_of(object), condition, &path);
                     self.keep(checked);
                 }
                 Condition::Group { conditions, .. } => {
@@ -189,7 +189,7 @@ impl Checker<'_> {
             let Some(object) = self.other else {
                 return refuse(path, Reason::NoOtherRecord);
             };
-            let theirs = match information::find(self.catalogue.all_of(object), key) {
+            let theirs = match information::find(self.catalogue.known_of(object), key) {
                 Ok(theirs) => theirs,
                 Err(reason) => return refuse(path, reason),
             };
@@ -250,6 +250,7 @@ impl Checker<'_> {
                 fits
             }
             (Kind::Number, Value::Number(_)) | (Kind::Boolean, Value::Bool(_)) => true,
+            (Kind::Duration, Value::Number(days)) => days.as_f64().is_some_and(|days| days >= 0.0),
             (Kind::Date, Value::String(text)) => match text.parse::<NaiveDate>() {
                 Ok(date) if (1..=9999).contains(&date.year()) => {
                     *value = Value::String(date.to_string());
@@ -289,6 +290,6 @@ pub fn check_value(
     checked.map_err(|refused| refused.reason)
 }
 
-fn choices(information: &Information) -> impl Iterator<Item = &'static str> {
-    information.choices.iter().map(|choice| choice.key)
+fn choices(information: &Information) -> impl Iterator<Item = &str> {
+    information.choices.keys()
 }

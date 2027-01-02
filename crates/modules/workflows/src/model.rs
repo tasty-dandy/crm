@@ -106,6 +106,11 @@ pub struct Step {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expiration: Option<Expiration>,
+    /// How long it is normal to stay there. Longer, the record is told as late, and nothing
+    /// else happens to it. Not kept when there is none, for the same reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub normal: Option<Delay>,
 }
 
 /// The only one of a step. It counts from when the record entered it.
@@ -715,6 +720,20 @@ impl Definition {
                 {
                     let path = format!("steps[{place}].timed_actions[{rank}].after.amount");
                     wrong.add(Error::invalid(Reason::AfterExpiration).on(path));
+                }
+            }
+            if let Some(normal) = &step.normal {
+                let path = format!("steps[{place}].normal");
+                let expires = step.expiration.as_ref().map(|one| one.after);
+                let expires = expires.filter(|after| after.amount.is_some());
+                if step.is_end() {
+                    let path = format!("{path}.amount");
+                    wrong.add(Error::invalid(Reason::NeverLate).on(path));
+                } else if let Err(error) = normal.validate(&path) {
+                    wrong.add(error);
+                } else if expires.is_some_and(|after| normal.minutes() > after.minutes()) {
+                    let path = format!("{path}.amount");
+                    wrong.add(Error::invalid(Reason::NormalAfterExpiration).on(path));
                 }
             }
         }

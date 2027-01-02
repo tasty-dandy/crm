@@ -308,7 +308,7 @@ fn value_of(information: Option<&Information>, is: Comparison, value: &Value) ->
     let one = |text: &str| {
         let text = text.trim();
         let read = match information.map(|one| one.kind) {
-            Some(Kind::Number) => text.parse().ok().map(Value::Number),
+            Some(Kind::Number | Kind::Duration) => text.parse().ok().map(Value::Number),
             Some(Kind::Boolean) => text.parse().ok().map(Value::Bool),
             _ => None,
         };
@@ -462,7 +462,7 @@ fn read(
         places: HashMap::new(),
         done: HashSet::new(),
     };
-    let conditions = builder.inside(None, catalogue.all_of(object), "definition");
+    let conditions = builder.inside(None, catalogue.known_of(object), "definition");
     let mut definition = Group {
         matching: named(given, MATCHING).unwrap_or(before.matching),
         conditions,
@@ -546,7 +546,7 @@ fn information_told(all: &[Information], language: Language) -> String {
         if let Some(list) = &one.list {
             name = format!("{name}, {} {list}", words::LIST.get(language));
         } else if !one.choices.is_empty() {
-            let keys: Vec<_> = one.choices.iter().map(|choice| choice.key).collect();
+            let keys: Vec<_> = one.choices.keys().collect();
             name = format!("{name}, {}", keys.join(" | "));
         }
         let told = format!("{} ({name})", one.key);
@@ -573,7 +573,7 @@ fn all_told(catalogue: &Catalogue, object: &str, other: Option<&str>) -> Labels 
     Labels::in_each(|language| {
         let own = words::INFORMATION_OF.get(language);
         let own = own.replace("{name}", name_in(&name, language));
-        let mut all = vec![own, information_told(catalogue.all_of(object), language)];
+        let mut all = vec![own, information_told(catalogue.known_of(object), language)];
         for link in catalogue.links(object).iter().filter(|one| !one.archived) {
             let way = words::RELATION_OF.get(language);
             let way = way.replace("{key}", link.key);
@@ -582,7 +582,7 @@ fn all_told(catalogue: &Catalogue, object: &str, other: Option<&str>) -> Labels 
         }
         if let Some(other) = other {
             all.push(words::OTHER_HAS.get(language).to_owned());
-            all.push(information_told(catalogue.all_of(other), language));
+            all.push(information_told(catalogue.known_of(other), language));
         }
         all.join(" ")
     })

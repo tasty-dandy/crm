@@ -53,7 +53,8 @@ pub use model::Guard;
 pub use query::{Filter, Subject};
 pub use reason::Reason;
 pub use store::{
-    Conditions, all, check, check_all, filter, is_met, is_met_among, names, object_of, unsuited,
+    Conditions, Narrowing, all, check, check_all, filter, is_met, is_met_among, measured, names,
+    object_of, unsuited,
 };
 
 /// Kind of a guard among the settings that others use.

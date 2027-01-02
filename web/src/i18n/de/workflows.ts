@@ -1,7 +1,7 @@
 /** The steps that records go through. */
 import type { Texts } from "../index.ts";
 import { enumeration, number, plural } from "../words.ts";
-import { after } from "./coming.ts";
+import { after, time } from "./coming.ts";
 
 const workflows: Texts["workflows"] = {
   title: "Workflows",
@@ -209,6 +209,26 @@ const workflows: Texts["workflows"] = {
     on: (when, step) => `Dieser Schritt läuft ab: ${when}. Der Eintrag geht dann zu „${step}“.`,
     fromNow: (when) => `Die Frist beginnt jetzt von vorn. Dieser Schritt läuft ab: ${when}.`,
     told: (amount, unit) => `Der Schritt ist nach ${after(amount, unit)} abgelaufen`,
+  },
+
+  /** How long it is normal to stay at a step. Longer, the record is told as late. */
+  normal: {
+    title: "Normale Dauer",
+    after: "Normal bis zu",
+    help: "Danach wird der Eintrag gemeldet. Er wechselt den Schritt nicht: Damit er von selbst weitergeht, gibt es „Der Schritt läuft ab“. Leer: Er wird nie gemeldet.",
+    badge: (amount, unit) => `normal: höchstens ${time(amount, unit)}`,
+    told: (amount, unit) => `Mehr als ${time(amount, unit)} in diesem Schritt`,
+  },
+
+  /** How long a record was at each step. */
+  stays: {
+    title: "Zeit in jedem Schritt",
+    step: "Schritt",
+    spent: "Zeit",
+    times: "Durchgänge",
+    now: (total, now) => `${total}, davon ${now} jetzt`,
+    over: (time) => `${time} zu lange`,
+    short: "weniger als eine Minute",
   },
 
   /** What a step does some time after a record entered it. */
@@ -572,6 +592,7 @@ const workflows: Texts["workflows"] = {
 
   told: {
     acted: (action, workflow) => `hat in „${workflow}“ ausgeführt: ${action}`,
+    overdue: (workflow, step) => `ist zu lange im Schritt „${step}“ von „${workflow}“`,
     passedOver: (action, workflow) => `hat eine Aktion von „${workflow}“ übersprungen: ${action}`,
     notActed: (action, workflow) => `konnte eine Aktion von „${workflow}“ nicht ausführen: ${action}`,
     dropped: (count) => plural(count, "geplante Aktion gelöscht", "geplante Aktionen gelöscht"),

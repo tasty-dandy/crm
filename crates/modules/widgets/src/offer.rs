@@ -2,10 +2,13 @@
 //! information as the guards know it, its whole name, the day it was added, and
 //! what the rows linked to it say, those that link it to other records included.
 
+use std::sync::Arc;
+
 use crm_guards::{Catalogue, Information, Kind, Place, Property, Via};
 use crm_kernel::culture::{Labels, Names};
+use crm_kernel::measures;
 use crm_kernel::records::Way;
-use crm_kernel::structure::Choice;
+use crm_kernel::structure::Choices;
 use serde::Serialize;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -25,7 +28,7 @@ pub struct Offer {
     pub kind: Kind,
     /// Key of the list of its values.
     pub list: Option<String>,
-    pub choices: &'static [Choice],
+    pub choices: Choices,
     /// Put away: still there for the widgets that have it.
     pub archived: bool,
     /// Of the tenant.
@@ -43,6 +46,8 @@ enum Source {
     Name(&'static [&'static str]),
     /// The day of a moment.
     Day(&'static str),
+    /// Worked out from the id of the record: see [`measures`].
+    Measure(Arc<str>),
     /// A column of the rows of a table that belong to the record by this other one.
     Rows {
         table: String,
@@ -67,6 +72,7 @@ impl Offer {
         let own = |key: &str| (self.table.to_owned(), key.to_owned());
         match &self.source {
             _ if self.property.is_some() => Vec::new(),
+            Source::Measure(_) => Vec::new(),
             Source::Column(column) => vec![own(column)],
             Source::Name(columns) => columns.iter().map(|column| own(column)).collect(),
             Source::Day(column) => vec![own(column)],
@@ -74,6 +80,16 @@ impl Offer {
                 vec![(table.clone(), column.clone())]
             }
         }
+    }
+
+    /// At which step of a workflow the record is.
+    pub fn is_step(&self) -> bool {
+        self.kind == Kind::Choice && matches!(self.source, Source::Measure(_))
+    }
+
+    /// What is added up, and has an average.
+    pub fn is_counted(&self) -> bool {
+        matches!(self.kind, Kind::Number | Kind::Duration) && !self.several()
     }
 
     /// There can be several values.
@@ -92,6 +108,7 @@ impl Offer {
                     columns.join(", ")
                 ))
             }
+            Source::Measure(sql) => Some(measures::of(sql, &format!("{row}.id"))),
             Source::Day(column) => Some(format!("({row}.\"{column}\" AT TIME ZONE 'UTC')::date")),
             // Several can have it once the field no longer asks for a single one.
             Source::Row {
@@ -198,7 +215,7 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         labels: names.into(),
         kind,
         list: None,
-        choices: &[],
+        choices: Choices::NONE,
         archived: false,
         property: None,
         ticked: None,
@@ -217,7 +234,7 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         );
         offers.push(own(NAME, names, Kind::Text, Source::Name(title)));
     }
-    let information = catalogue.all_of(object).iter();
+    let information = catalogue.known_of(object).iter();
     offers.extend(information.filter_map(|one| offered(one, record.object.table, None)));
     for link in catalogue.links(object) {
         let (table, owner, links) = match link.via {
@@ -288,7 +305,7 @@ fn of_the_ticked(all: &[Information], record: &'static str, within: &Within) -> 
                 labels: labels.collect(),
                 kind: one.kind,
                 list: one.list.clone(),
-                choices: one.choices,
+                choices: one.choices.clone(),
                 archived: one.archived || tick.archived || !property.only_one,
                 property: one.property.clone(),
                 ticked: Some(property.clone()),
@@ -315,6 +332,9 @@ fn offered(
         return None;
     }
     let source = match (&information.place, within) {
+        (Place::Measure(sql), None) => Source::Measure(Arc::clone(sql)),
+        // Nothing is worked out about the rows of a table.
+        (Place::Measure(_), Some(_)) => return None,
         (Place::Column(column), None) => Source::Column(column.clone()),
         (Place::Column(column), Some(within)) => Source::Rows {
             table: within.table.to_owned(),
@@ -362,7 +382,7 @@ fn offered(
         labels,
         kind: information.kind,
         list: information.list.clone(),
-        choices: information.choices,
+        choices: information.choices.clone(),
         archived: information.archived,
         property: information.property.clone(),
         ticked: None,

@@ -11,7 +11,7 @@ import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital, languageName } from "../../i18n/words.ts";
 import type { Group, Property, Value } from "../../property-grid/index.ts";
-import { type Known as Values, typeOf } from "../guards/definition.ts";
+import { type Known as Values, isMeasured, typeOf } from "../guards/definition.ts";
 import type { WorkflowBound } from "../../api/types/WorkflowBound.ts";
 import type { WorkflowQuantity } from "../../api/types/WorkflowQuantity.ts";
 import { Button } from "../../ui/controls.tsx";
@@ -149,6 +149,9 @@ export function stepPart({
   const has = (moment: WorkflowMoment) => leaves || step.actions[moment].length > 0;
   const { expiration } = step;
   const time = `${at}.expiration`;
+  const { normal } = step;
+  const limit = `${at}.normal`;
+  const inNormal = { group: "normal", readOnly } as const;
   const inExpiration = { group: "expiration", readOnly } as const;
   return {
     groups: [
@@ -178,6 +181,8 @@ export function stepPart({
           onOpen: (key) => openEvent(Number(key)),
         },
       },
+      // Nothing is late where nothing more happens.
+      ...(leaves || normal.amount !== null ? [{ key: "normal", label: texts.normal.title }] : []),
       {
         key: "expiration",
         label: texts.expiration.title,
@@ -209,6 +214,29 @@ export function stepPart({
           disabled: readOnly,
         }),
       ),
+      ...(leaves || normal.amount !== null
+        ? ([
+            {
+              ...inNormal,
+              key: `${limit}.amount`,
+              label: texts.normal.after,
+              type: "number",
+              ...(!readOnly && { help: texts.normal.help }),
+            },
+          ] satisfies Property[])
+        : []),
+      ...(normal.amount !== null
+        ? ([
+            {
+              ...inNormal,
+              key: `${limit}.unit`,
+              label: texts.expiration.unit,
+              type: "choice",
+              required: true,
+              choices: unitChoices(),
+            },
+          ] satisfies Property[])
+        : []),
       {
         ...inExpiration,
         key: `${time}.after.amount`,
@@ -242,6 +270,8 @@ export function stepPart({
       [`${at}.key`]: step.key,
       about,
       ...Object.fromEntries(fields.map(({ key }) => [FIELD + key, step.fields.includes(key)])),
+      [`${limit}.amount`]: normal.amount,
+      [`${limit}.unit`]: normal.unit,
       [`${time}.after.amount`]: expiration.amount,
       [`${time}.after.unit`]: expiration.unit,
       [`${time}.to`]: expiration.to === null ? null : String(expiration.to),
@@ -250,6 +280,10 @@ export function stepPart({
       const labels = renamed(step.labels, key, value, names);
       if (labels) return { labels };
       if (key === `${at}.key`) return { key: String(value ?? "") };
+      if (key === `${limit}.amount`) {
+        return { normal: { ...normal, amount: typeof value === "number" ? value : null } };
+      }
+      if (key === `${limit}.unit`) return { normal: { ...normal, unit: value as WorkflowDelayUnit } };
       if (key === `${time}.after.amount`) {
         return { expiration: { ...expiration, amount: typeof value === "number" ? value : null } };
       }
@@ -662,7 +696,7 @@ function aimPart(options: EventOptions): Part<DraftEvent> {
     ),
   };
   const { matches } = event;
-  const said = found ? (typeOf(values, targetOf(found))?.information ?? []) : [];
+  const said = found ? (typeOf(values, targetOf(found))?.information ?? []).filter((one) => !isMeasured(one)) : [];
   const to = singles.find(({ key }) => key === matches?.to);
   const choice = ({ key, labels }: Pick<WorkflowSingle, "key" | "labels">) => ({
     value: key,

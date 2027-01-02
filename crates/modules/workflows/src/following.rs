@@ -40,6 +40,7 @@ use crate::objects::{ADVANCED, FAILED, FORCED, RECORD_ADDED, RUN_STARTED, START_
 use crate::origin::{self, Aimed, Arrival, Known, Left, Reach, Unstarted, Why};
 use crate::person;
 use crate::sending::{self, EventSent, Sender};
+use crate::stays::{self, Limit, Stay};
 use crate::store::{self, Held, Workflow, objects};
 use crate::timing::{self, Expires, Planned};
 use crate::turns::Chosen;
@@ -203,6 +204,10 @@ pub enum By {
         after: Delay,
         action: ActionName,
     },
+    /// The record is there for longer than what is normal. It stays there.
+    Late {
+        after: Delay,
+    },
     /// Someone, without what the step expects.
     Force(Forced),
     /// An administrator, to another version.
@@ -232,6 +237,8 @@ pub struct Instance {
     pub passed: Vec<Passed>,
     started_at: DateTime<Utc>,
     pub entered_at: DateTime<Utc>,
+    /// The same, or before if it follows another version since.
+    pub arrived_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
     #[sqlx(json)]
     pub made: AllMade,
@@ -243,8 +250,8 @@ pub struct Instance {
 
 const FOUND: &str =
     "SELECT i.id, v.workflow_id, i.version_id, v.number, v.module, v.labels, i.object, i.record_id,
-            v.definition, i.step, i.passed, i.started_at, i.entered_at, i.ended_at, i.made,
-            i.event_id, i.person_id
+            v.definition, i.step, i.passed, i.started_at, i.entered_at, i.arrived_at,
+            i.ended_at, i.made, i.event_id, i.person_id
      FROM workflows.instances i JOIN workflows.versions v ON v.id = i.version_id";
 
 impl Instance {
@@ -1043,16 +1050,13 @@ fn told(catalogue: &Catalogue, event: &Occurrence) -> Option<By> {
             record: None,
         });
     }
-    let mut objects = catalogue.records().iter().map(|record| record.object);
-    objects.find_map(|object| {
-        let event = object.events.iter().find(|event| event.name() == name)?;
-        Some(By::Event {
-            name: name.to_owned(),
-            object: object.names.into(),
-            labels: event.names().into(),
-            from: None,
-            record: None,
-        })
+    let (object, event) = store::heard(catalogue).find(|(_, event)| event.name() == name)?;
+    Some(By::Event {
+        name: name.to_owned(),
+        object: object.names.into(),
+        labels: event.names().into(),
+        from: None,
+        record: None,
     })
 }
 
@@ -1297,9 +1301,9 @@ async fn start(
     let version = version_of(tx, &workflow).await?;
     sqlx::query(
         "INSERT INTO workflows.instances
-             (id, version_id, object, record_id, step, started_at, entered_at, ended_at, last,
-              event_id, person_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9, $10)",
+             (id, version_id, object, record_id, step, started_at, entered_at, arrived_at,
+              ended_at, last, event_id, person_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $6, $6, $7, $8, $9, $10)",
     )
     .bind(id)
     .bind(version)
@@ -1523,8 +1527,8 @@ pub async fn advance(
     };
     sqlx::query(
         "UPDATE workflows.instances
-         SET step = $2, passed = $3, entered_at = $4, ended_at = $5, last = $6, made = $7,
-             person_id = $8
+         SET step = $2, passed = $3, entered_at = $4, arrived_at = $4, late_at = NULL,
+             ended_at = $5, last = $6, made = $7, person_id = $8
          WHERE id = $1",
     )
     .bind(instance.id)
@@ -1627,12 +1631,19 @@ pub struct InstanceView {
     pub version: i32,
     pub started_at: DateTime<Utc>,
     pub entered_at: DateTime<Utc>,
+    /// Since when it is at its step, whatever the version that it followed there.
+    pub arrived_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
     /// Key of the step where it is.
     pub step: String,
     pub steps: Vec<StepView>,
     /// Those that it left in another version, when the steps of this one do not show them.
     former: Vec<StepView>,
+    /// Each time that it was at a step, in order.
+    pub stays: Vec<Stay>,
+    /// How long it is normal to stay where it is. None if nothing says it, or for an archived
+    /// record.
+    pub limit: Option<Limit>,
     /// Those that the person can press. None on an archived record.
     pub buttons: Vec<ButtonView>,
     /// The ways out that the person can force.
@@ -1720,10 +1731,8 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
         .fetch_all(tx.conn())
         .await?;
     // Only an administrator has a record follow another version.
-    let now = match ctx.allows(Permission::Admin) && !archived {
-        true => store::all(tx).await?,
-        false => Vec::new(),
-    };
+    let moves = ctx.allows(Permission::Admin) && !archived;
+    let now = store::all(tx).await?;
     let pause = deeds::pause(tx).await?;
     let changes = !archived && kind.write.is_some_and(|write| ctx.allows(write));
     let mut known = HashSet::new();
@@ -1731,7 +1740,7 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
     for one in all {
         let first = known.insert(one.workflow_id);
         if first || one.ended_at.is_none() {
-            workflows.push(view(tx, &ctx, one, here, (&now, pause.as_ref())).await?);
+            workflows.push(view(tx, &ctx, one, here, (&now, moves), pause.as_ref()).await?);
         }
     }
     let mut failures: Vec<FailureView> = sqlx::query_as(
@@ -1759,14 +1768,15 @@ pub async fn followed(tx: &mut TenantTx, object: &str, record: Uuid) -> Result<F
     })
 }
 
-/// `here`: the type of the record, unless it is archived. `now`: the workflows that the
-/// person can have it follow as they are today.
+/// `here`: the type of the record, unless it is archived. `now`: the workflows as they are
+/// today. `moves`: whether the person can have the record follow them.
 async fn view(
     tx: &mut TenantTx,
     ctx: &Context,
     one: Instance,
     here: Option<(&Catalogue, &RecordType)>,
-    (now, pause): (&[Workflow], Option<&Common>),
+    (now, moves): (&[Workflow], bool),
+    pause: Option<&Common>,
 ) -> Result<InstanceView> {
     let changes = here.is_some_and(|(_, kind)| kind.write.is_some_and(|one| ctx.allows(one)));
     let sent = match here {
@@ -1859,9 +1869,16 @@ async fn view(
     };
     let versions = moving::former(tx, &one.passed).await?;
     let (steps, former) = moving::trail(&one.definition, &one.step, &one.passed, &versions);
-    let moves_to = moving::target(&one, now);
+    let moves_to = moving::target(&one, now).filter(|_| moves);
+    let today = now.iter().find(|workflow| workflow.id == one.workflow_id);
+    let limit = match here {
+        Some(_) => stays::limit(tx, &one, today).await?,
+        None => None,
+    };
     Ok(InstanceView {
         id: one.id,
+        stays: stays::stays(&one, &versions),
+        limit,
         steps,
         former,
         forced,
@@ -1871,6 +1888,7 @@ async fn view(
         version: one.number,
         started_at: one.started_at,
         entered_at: one.entered_at,
+        arrived_at: one.arrived_at,
         ended_at: one.ended_at,
         step: one.step,
         buttons,
@@ -2083,7 +2101,12 @@ pub async fn retry(tx: &mut TenantTx, id: Uuid) -> Result<()> {
     let name = match &by {
         By::Event { name, .. } => name.clone(),
         // Whoever did it was told at once.
-        By::Button { .. } | By::Force(_) | By::Move(_) | By::Merge | By::Launch(_) => {
+        By::Button { .. }
+        | By::Force(_)
+        | By::Move(_)
+        | By::Merge
+        | By::Late { .. }
+        | By::Launch(_) => {
             return Err(Error::Internal("nothing else leaves a failure".to_owned()));
         }
         By::Timed { .. } => {

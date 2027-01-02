@@ -1,0 +1,136 @@
+//! What a module knows of the records of any type without being one of their fields: at
+//! which step of a workflow they are, and for how long. It is worked out when it is read,
+//! in a single place: lists, conditions, widgets and reports all take it from here.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use serde_json::Value;
+
+use crate::culture::Labels;
+use crate::uses::Setting;
+use crate::{Result, TenantTx};
+
+/// Before the key of all of them: no field has it, since those of the tenant come after
+/// « extended. » and those of the program have no dot.
+pub const PREFIX: &str = "workflow.";
+
+/// What they end with, after the keys of the module and of the workflow.
+pub const STEP: &str = "step";
+pub const SINCE: &str = "since";
+pub const LATE: &str = "late";
+/// Before the key of a step.
+pub const TIME: &str = "time.";
+
+/// Kinds of settings that they come from: a workflow, in its module, and a step of it, in
+/// « module.workflow ».
+pub const OF_WORKFLOW: &str = "workflow";
+pub const OF_STEP: &str = "workflow.step";
+
+/// What stands for the id of the record in [`Measure::sql`].
+const ID: &str = "#id";
+
+#[derive(Clone, Debug)]
+pub enum Kind {
+    /// One of these, by its key.
+    Step(Arc<[(String, Labels)]>),
+    /// A number of days, that may have a part of one.
+    Duration,
+    /// Yes or no, never missing.
+    Flag,
+}
+
+#[derive(Clone, Debug)]
+pub struct Measure {
+    /// Starts with [`PREFIX`]. Among those of a type of record. Never changes: settings
+    /// have it.
+    pub key: String,
+    pub labels: Labels,
+    pub kind: Kind,
+    /// What gives it, where `#id` is the id of the record. NULL if there is none.
+    pub sql: Arc<str>,
+}
+
+impl Measure {
+    pub fn is_one(key: &str) -> bool {
+        key.starts_with(PREFIX)
+    }
+}
+
+/// The value for the record with this id, both in SQL.
+pub fn of(sql: &str, id: &str) -> String {
+    sql.replace(ID, id)
+}
+
+/// Those of each type of record that has some, as the modules tell them.
+pub async fn all(tx: &mut TenantTx) -> Result<HashMap<String, Vec<Measure>>> {
+    let settings = tx.settings();
+    let mut all: HashMap<String, Vec<Measure>> = HashMap::new();
+    for module in settings.modules() {
+        for (object, measures) in module.measures(tx).await? {
+            all.entry(object).or_default().extend(measures);
+        }
+    }
+    Ok(all)
+}
+
+/// The measure of the same workflow that ends with this.
+pub fn beside(step: &str, end: &str) -> Option<String> {
+    let base = step.strip_suffix(STEP).filter(|_| Measure::is_one(step))?;
+    Some(format!("{base}{end}"))
+}
+
+/// Whether a setting that has this measure relies on a workflow or on one of its steps.
+/// `value`: what it compares the measure with, if it does.
+pub fn relies_on(key: &str, value: Option<&Value>, setting: &Setting<'_>) -> bool {
+    let (within, name) = (setting.within, setting.key);
+    let of = |base: &str| {
+        let rest = key.strip_prefix(PREFIX)?.strip_prefix(base)?;
+        rest.strip_prefix('.').map(str::to_owned)
+    };
+    match setting.kind {
+        OF_WORKFLOW => of(&format!("{within}.{name}")).is_some(),
+        OF_STEP => of(within).is_some_and(|rest| {
+            let names = |value: &Value| value.as_str() == Some(name);
+            let compared = value.is_some_and(|value| match value {
+                Value::Array(values) => values.iter().any(names),
+                one => names(one),
+            });
+            rest.strip_prefix(TIME) == Some(name) || (rest == STEP && compared)
+        }),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_setting_relies_on_the_workflow_and_on_the_steps_that_it_names() {
+        let on = |kind, within, key| Setting { kind, within, key };
+        let workflow = on(OF_WORKFLOW, "support", "main");
+        assert!(relies_on("workflow.support.main.since", None, &workflow));
+        assert!(!relies_on("workflow.support.mainly.since", None, &workflow));
+        assert!(!relies_on("extended.main", None, &workflow));
+        let step = on(OF_STEP, "support.main", "open");
+        assert!(relies_on("workflow.support.main.time.open", None, &step));
+        assert!(!relies_on("workflow.support.main.time.opened", None, &step));
+        assert!(!relies_on("workflow.support.main.since", None, &step));
+        let key = "workflow.support.main.step";
+        assert!(relies_on(key, Some(&json!("open")), &step));
+        assert!(relies_on(key, Some(&json!(["new", "open"])), &step));
+        assert!(!relies_on(key, Some(&json!("new")), &step));
+        assert!(!relies_on(key, None, &step));
+    }
+
+    #[test]
+    fn the_measures_of_a_workflow_are_together() {
+        let beside = |key: &str| beside(key, SINCE);
+        let since = beside("workflow.support.main.step");
+        assert_eq!(since.as_deref(), Some("workflow.support.main.since"));
+        assert_eq!(beside("extended.step"), None);
+    }
+}

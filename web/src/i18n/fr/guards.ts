@@ -54,6 +54,8 @@ export default {
     empty: "est vide",
     filled: "est rempli",
   },
+  /** After a duration: « À cette étape depuis plus de 7 jours ». */
+  durations: { above: "plus de", below: "moins de", between: "entre" },
   containsOneOf: "contient au moins une de",
   caseSensitive: "Respecter les majuscules",
   accentSensitive: "Respecter les accents",

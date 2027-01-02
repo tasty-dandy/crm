@@ -1,22 +1,23 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crm_kernel::conditions;
 use crm_kernel::culture::{self, Labels};
+use crm_kernel::measures::{self, Measure};
 use crm_kernel::records::EXTENDED;
 use crm_kernel::uses::{self, Setting, Usage};
-use crm_kernel::{Context, Error, Result, TenantTx, events};
+use crm_kernel::{Context, Error, Result, TenantTx, events, quoted, views};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::types::Json;
 use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::check::{self, Refused};
-use crate::information::{self, Catalogue, Information, Site, read};
+use crate::information::{self, Catalogue, Information, Kind, Site, read};
 use crate::model::{Condition, Group, Guard, GuardDetail, GuardInput, GuardUpdate};
 use crate::query::{Asked, Query};
-use crate::{Filter, GUARD, Reason, Subject, objects};
+use crate::{Filter, GUARD, Reason, Subject, check_value, objects};
 
 const COLUMNS: &str = "id, key, object, other, labels, definition";
 
@@ -235,7 +236,8 @@ async fn check_labels(
 
 /// The guards that rely on a property.
 pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<Usage>> {
-    if setting.kind != PROPERTY {
+    let kinds = [PROPERTY, measures::OF_WORKFLOW, measures::OF_STEP];
+    if !kinds.contains(&setting.kind) {
         return Ok(Vec::new());
     }
     let catalogue = Catalogue::load(tx).await?;
@@ -247,7 +249,7 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
             other: guard.other.as_deref(),
             setting,
         };
-        search.any(object, catalogue.all_of(object), conditions)
+        search.any(object, catalogue.known_of(object), conditions)
     });
     let usage = |guard: Guard| Usage {
         object: GUARD,
@@ -273,11 +275,22 @@ impl Search<'_> {
     /// they can be about.
     fn any(&self, object: &str, there: &[Information], conditions: &[Condition]) -> bool {
         conditions.iter().any(|condition| match condition {
-            Condition::Field { field, other, .. } => {
+            Condition::Field {
+                field,
+                other,
+                value,
+                ..
+            } => {
                 let theirs = self.other.zip(other.as_deref());
-                self.is_property(there, field)
+                let measured = [(Some(field), value.as_ref()), (other.as_ref(), None)];
+                let mut measured = measured.iter();
+                let measured = measured.any(|(key, value)| {
+                    key.is_some_and(|key| measures::relies_on(key, *value, self.setting))
+                });
+                measured
+                    || self.is_property(there, field)
                     || theirs.is_some_and(|(object, key)| {
-                        self.is_property(self.catalogue.all_of(object), key)
+                        self.is_property(self.catalogue.known_of(object), key)
                     })
             }
             Condition::Group { conditions, .. } => self.any(object, there, conditions),
@@ -483,6 +496,168 @@ pub async fn filter(
         sql: query.row(&guard, row).map_err(Error::conflict)?,
         input: query.input(other, None),
     })
+}
+
+/// What a list is asked besides its own filters: a guard, and what the modules work out about
+/// its records, see [`crm_kernel::measures`].
+#[derive(Clone, Debug, Default)]
+pub struct Narrowing {
+    /// Key of a guard that they meet, for the person who asks.
+    pub guard: Option<String>,
+    /// Measures, each with the value that they have.
+    by: Vec<(String, String)>,
+    /// A measure, and whether the greatest come first.
+    sort: Option<(String, bool)>,
+}
+
+impl Narrowing {
+    /// What is in the address of a list: its filters, `sort`, and `descending` for the
+    /// greatest first.
+    pub fn read(guard: Option<String>, all: &BTreeMap<String, String>) -> Self {
+        let descending = all.get("descending").is_some_and(|value| value == "true");
+        let sort = all.get("sort").map(|sort| (sort.as_str(), descending));
+        Self::new(guard, all, sort)
+    }
+
+    /// The same for a list that a program reads, with what was checked.
+    pub fn of(asked: &views::Asked) -> Self {
+        let sort = asked
+            .sort
+            .as_deref()
+            .map(|sort| match sort.strip_prefix('-') {
+                Some(sort) => (sort, true),
+                None => (sort, false),
+            });
+        Self::new(asked.guard.clone(), &asked.filters, sort)
+    }
+
+    /// Keeps what is about measures.
+    fn new(
+        guard: Option<String>,
+        filters: &BTreeMap<String, String>,
+        sort: Option<(&str, bool)>,
+    ) -> Self {
+        let by = filters.iter().filter(|(key, _)| Measure::is_one(key));
+        let sort = sort.filter(|(key, _)| Measure::is_one(key));
+        Self {
+            guard,
+            by: by
+                .map(|(key, value)| (key.clone(), value.clone()))
+                .collect(),
+            sort: sort.map(|(key, descending)| (key.to_owned(), descending)),
+        }
+    }
+
+    /// The condition, for the rows called `row` in the query of a list, whose input is bound
+    /// to the parameter number `parameter`. Then what comes first in its order: nothing, or a
+    /// value and a comma.
+    pub async fn sql(
+        &self,
+        tx: &mut TenantTx,
+        ctx: &Context,
+        object: &str,
+        row: &str,
+        parameter: usize,
+    ) -> Result<(Filter, String)> {
+        if self.guard.is_none() && self.by.is_empty() && self.sort.is_none() {
+            return Ok((Filter::none(parameter), String::new()));
+        }
+        let guard = match &self.guard {
+            Some(key) => Some(
+                suited(tx, key, object, |_| false)
+                    .await
+                    .map_err(|error| error.on("guard"))?,
+            ),
+            None => None,
+        };
+        let catalogue = Catalogue::load(tx).await?;
+        let query = Query::new(&catalogue, ctx, None, parameter);
+        let known = catalogue.known_of(object);
+        let mut values = Vec::new();
+        for (key, value) in &self.by {
+            let refused = |reason: Reason| Error::invalid(reason).on(key);
+            let information = information::find(known, key).map_err(refused)?;
+            let mut value = match information.kind {
+                Kind::Boolean => value.parse().map_or(Value::Null, Value::Bool),
+                _ => Value::String(value.clone()),
+            };
+            check_value(&catalogue, information, &mut value).map_err(refused)?;
+            values.push((key.clone(), value));
+        }
+        let mut sql = query.with(object, values, row).map_err(Error::conflict)?;
+        if let Some(guard) = &guard {
+            let refused = |reason: Reason| Error::conflict(reason).on("guard");
+            let met = query.row(guard, row).map_err(refused)?;
+            sql = format!("{sql} AND {met}");
+        }
+        // The parameter is always used.
+        sql = format!("{sql} AND ${parameter}::jsonb IS NOT NULL");
+        let order = match &self.sort {
+            Some((key, descending)) => {
+                let refused = |reason: Reason| Error::invalid(reason).on("sort");
+                let information = information::find(known, key).map_err(refused)?;
+                let value = information.measured(&format!("{row}.id"));
+                let value = value.ok_or_else(|| refused(Reason::UnsuitedValue))?;
+                // The steps come in the order of their workflow.
+                let value = match information.kind {
+                    Kind::Choice => {
+                        let steps = information.choices.keys();
+                        let steps: Vec<_> = steps.map(quoted).collect();
+                        format!(
+                            "array_position(ARRAY[{}]::text[], {value})",
+                            steps.join(", ")
+                        )
+                    }
+                    _ => value,
+                };
+                let way = if *descending { "DESC" } else { "ASC" };
+                format!("{value} {way} NULLS LAST, ")
+            }
+            None => String::new(),
+        };
+        let input = query.input(None, None);
+        Ok((Filter { sql, input }, order))
+    }
+}
+
+/// What the modules work out about these records, by their id then by key: see
+/// [`crm_kernel::measures`]. Only for those that the person sees, and for what there is.
+pub async fn measured(
+    tx: &mut TenantTx,
+    object: &str,
+    ids: &[Uuid],
+    keys: &[String],
+) -> Result<HashMap<Uuid, Map<String, Value>>> {
+    if ids.is_empty() || keys.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let catalogue = Catalogue::load(tx).await?;
+    let known = catalogue.known_of(object).iter();
+    let known = known.filter(|one| keys.contains(&one.key));
+    let known: Vec<_> = known
+        .filter_map(|one| Some((&one.key, one.measured("t.id")?)))
+        .collect();
+    let Site {
+        table, seen, read, ..
+    } = catalogue.site(object).map_err(Error::conflict)?;
+    tx.context().require(read)?;
+    let values: Vec<_> = known
+        .iter()
+        .map(|(_, sql)| format!("to_jsonb({sql})"))
+        .collect();
+    let sql = format!(
+        "SELECT t.id, jsonb_build_array({}) FROM {table} t WHERE t.id = ANY ($1) AND {seen}",
+        values.join(", ")
+    );
+    let found: Vec<(Uuid, Json<Vec<Value>>)> = sqlx::query_as(AssertSqlSafe(sql))
+        .bind(ids)
+        .fetch_all(tx.conn())
+        .await?;
+    let found = found.into_iter().map(|(id, Json(values))| {
+        let keys = known.iter().map(|(key, _)| (*key).clone());
+        (id, keys.zip(values).collect())
+    });
+    Ok(found.collect())
 }
 
 /// The same for a module that knows no guard, only their keys.

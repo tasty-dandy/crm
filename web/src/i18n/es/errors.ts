@@ -808,6 +808,8 @@ export const reasons: ReasonTexts = {
     return `Este valor viene de la acción ${rank} ${where}, que se hace después de esta. Colóquela antes.`;
   },
   after_expiration: "La etapa vence antes: indique un plazo más corto o quite esta acción.",
+  normal_after_expiration: "La etapa vence antes: indique una duración normal más corta.",
+  never_late: "El workflow termina en esta etapa: ninguna ficha se retrasa ahí.",
   nothing_later: "Esta etapa termina el workflow: nada puede hacerse allí más tarde. Quite esta acción o añada algo que pueda ocurrir en la etapa.",
   unknown_source: "Este valor viene de algo que no existe aquí. Elija otro.",
   unsuited_source: "Este origen no es adecuado para este campo.",

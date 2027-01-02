@@ -33,7 +33,7 @@ use crate::composing::{self, ComposeInput, Why, Written};
 use crate::drafting::{self as lines, About, Draft, Given, lines_of, text};
 use crate::model::{Action as Made, Definition, Moment, Step, check_key};
 use crate::sources::{Checks, Target};
-use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate};
+use crate::store::{self, Workflow, WorkflowInput, WorkflowUpdate, heard};
 use crate::wrongs::Wrongs;
 use crate::{Reason, WORKFLOWS, automations, following};
 
@@ -293,11 +293,15 @@ impl Board {
         for record in catalogue.records() {
             let object = record.object;
             let (block, name) = (block_of(object.name), Labels::from(object.names));
-            for event in object.events {
-                let names = of(&name, &event.names().into());
-                events.push(choice(event.name().to_owned(), names, block));
-            }
             objects.push(choice(object.name.to_owned(), name, block));
+        }
+        for (object, event) in heard(&catalogue) {
+            let names = of(&object.names.into(), &event.names().into());
+            events.push(choice(
+                event.name().to_owned(),
+                names,
+                block_of(object.name),
+            ));
         }
         let mut sent = Vec::new();
         for event in crm_schemas::business_events(tx).await? {
@@ -501,6 +505,8 @@ impl Board {
             asked("expires_after", EXPIRES_AFTER, ParameterKind::Number).help(EXPIRES_HELP),
             listed("expires_unit", UNIT, &UNITS),
             asked("expires_to", EXPIRES_TO, ParameterKind::Text),
+            asked("normal", NORMAL, ParameterKind::Number).help(NORMAL_HELP),
+            listed("normal_unit", UNIT, &UNITS),
         ]);
         all
     }
