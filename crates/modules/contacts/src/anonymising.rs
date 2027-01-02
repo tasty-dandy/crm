@@ -11,7 +11,7 @@ use crm_kernel::culture::{self, Names};
 use crm_kernel::deeds::{Asks, Deed, Place};
 use crm_kernel::http::{Json, Path};
 use crm_kernel::people::{self, Anonymised, Found, Person, phone_mark};
-use crm_kernel::{Context, Db, Permission, Result, TenantTx, actor_name, events};
+use crm_kernel::{Context, Db, Permission, Result, TenantTx, actor_name, events, merging};
 use crm_schemas::Table;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -153,13 +153,20 @@ pub async fn anonymise(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Does nothing if it is done already.
+/// With those that were merged into them: they are the same person. Does nothing if it is done
+/// already.
 pub async fn for_good(tx: &mut TenantTx, id: Uuid) -> Result<()> {
-    store::lock(tx, id).await?;
-    if store::get(tx, id).await?.anonymised_at.is_none() {
-        let done = Anonymised::now(tx, CONTACT, id);
-        empty(tx, &done).await?;
-        tx.note_anonymised(done);
+    // What was merged is only anonymised with the one that was kept.
+    let kept = merging::kept(tx, id).await?;
+    store::lock(tx, kept).await?;
+    let mut all = merging::merged_into(tx, kept).await?;
+    all.push(kept);
+    for id in all {
+        if store::get(tx, id).await?.anonymised_at.is_none() {
+            let done = Anonymised::now(tx, CONTACT, id);
+            empty(tx, &done).await?;
+            tx.note_anonymised(done);
+        }
     }
     Ok(())
 }

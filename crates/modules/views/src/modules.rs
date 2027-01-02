@@ -558,6 +558,7 @@ impl Opened<'_> {
         Ok(Record {
             view: VIEW.to_owned(),
             key: self.id,
+            merged_key: None,
             name: teller.words.text(self.labels),
             version: dates.version,
             created_at: dates.created_at,

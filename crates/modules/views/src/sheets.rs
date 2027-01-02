@@ -19,8 +19,8 @@ const LONGEST_NAME: usize = 31;
 /// So that nobody takes what was cut for the whole.
 const CUT: &str = " […]";
 
-const YES: Names = Names::new("Oui", "Yes", "Sí", "Ja", "Sì");
-const NO: Names = Names::new("Non", "No", "No", "Nein", "No");
+pub const YES: Names = Names::new("Oui", "Yes", "Sí", "Ja", "Sì");
+pub const NO: Names = Names::new("Non", "No", "No", "Nein", "No");
 
 #[derive(Debug, PartialEq)]
 pub enum Cell {
@@ -89,7 +89,7 @@ fn moment(told: &Value) -> Option<DateTime<Utc>> {
 }
 
 /// Several values in the same cell, or a single one.
-fn words(
+pub fn words(
     column: &Column,
     told: &Value,
     language: Language,

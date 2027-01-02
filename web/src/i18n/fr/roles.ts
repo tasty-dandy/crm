@@ -12,6 +12,7 @@ export default {
   read: "voir",
   write: "créer et modifier",
   archive: "archiver",
+  merge: "fusionner",
   /** Where a part of a record cannot be archived on its own. */
   asRecord: "avec la fiche",
   /** Which records a role lets see: after the name of a type, its choices, and in one line. */

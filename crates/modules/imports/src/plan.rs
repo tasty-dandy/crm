@@ -14,6 +14,7 @@ use crate::cell::Cell;
 use crate::convert::{self, Form, Words};
 use crate::file::same;
 use crate::model::{self, NAME, Object, OnExisting, Settings, is_of_address};
+use crate::presets;
 use crate::problem::{Problem, Record, Wrong, required};
 use crate::slots::{self, ACCOUNT, Slot};
 use crate::work::Whole;
@@ -36,6 +37,8 @@ pub struct Plan {
     usual: Values,
     /// What the import says for all those that it makes.
     fixed: Values,
+    /// What its preset gives to the same ones, where neither a column nor `fixed` does.
+    preset: Values,
     settings: Settings,
 }
 
@@ -88,6 +91,19 @@ pub struct Identity {
     pub rule: Uuid,
     pub hash: Vec<u8>,
     records: Vec<(Uuid, bool)>,
+    /// They stand for records that were merged: see [`crm_schemas::Same::merged`].
+    merged: bool,
+}
+
+/// Those that say something: a record that has the values itself is the right one, whatever
+/// those that were merged had.
+fn telling<'a>(
+    identities: &'a [(Identity, &'a DuplicateRule)],
+) -> impl Iterator<Item = &'a (Identity, &'a DuplicateRule)> {
+    let direct = |(one, _): &(Identity, _)| !one.merged && !one.records.is_empty();
+    let has = identities.iter().any(direct);
+    let found = identities.iter();
+    found.filter(move |(one, _)| !has || !one.merged)
 }
 
 impl Plan {
@@ -101,7 +117,8 @@ impl Plan {
     ) -> Result<Self> {
         let object = Object::of(tx, tables, object).await?;
         tx.context().require(object.write())?;
-        object.check_still(settings)?;
+        let preset = presets::still(tx, &object, settings).await?;
+        object.check_still(settings, preset.as_ref())?;
         object.check_fixed(tx, settings).await?;
         let mut parts = Vec::new();
         for column in &settings.columns {
@@ -176,6 +193,7 @@ impl Plan {
             looks_alike,
             usual,
             fixed,
+            preset: presets::values(preset.as_ref(), settings),
             settings: settings.clone(),
             object,
         })
@@ -189,7 +207,8 @@ impl Plan {
             Some(part) => Some(part.column.clone()),
             // No column fills it: told by its name.
             None => {
-                let labels = self.object.label(key)?;
+                let property = || Some(self.object.property(key)?.labels.clone());
+                let labels = self.object.label(key).or_else(property)?;
                 labels.iter().next().map(|(_, name)| name.to_owned())
             }
         }
@@ -256,6 +275,7 @@ impl Plan {
                         rule: rule.id,
                         hash: same.hash,
                         records: same.records,
+                        merged: same.merged,
                     };
                     all.push((identity, rule));
                 }
@@ -292,7 +312,7 @@ impl Plan {
                         Err(_) => continue,
                     }
                 }
-                None => match self.fixed.get(model::extended(field).unwrap_or(field)) {
+                None => match self.for_all(model::extended(field).unwrap_or(field)) {
                     Some(value) => value.clone(),
                     None => return Vec::new(),
                 },
@@ -302,12 +322,17 @@ impl Plan {
         vec![compared]
     }
 
+    /// What the import gives to all the records that it makes.
+    fn for_all(&self, key: &str) -> Option<&Value> {
+        self.fixed.get(key).or_else(|| self.preset.get(key))
+    }
+
     /// The country of the record, which says how its numbers are written.
     fn country(&self, values: &Values, current: Option<&Values>) -> Option<String> {
         let country = match (values.get("country"), current) {
             (Some(country), _) => Some(country),
             (None, Some(current)) => current.get("country"),
-            (None, None) => self.fixed.get("country").or(self.usual.get("country")),
+            (None, None) => self.for_all("country").or(self.usual.get("country")),
         };
         country.and_then(Value::as_str).map(str::to_owned)
     }
@@ -567,10 +592,24 @@ impl Plan {
     /// What a new record has, with what the import says and what its form would propose.
     fn new_record(&self, values: Values) -> Values {
         let mut all = self.usual.clone();
+        all.extend(self.preset.clone());
         let fixed = self.fixed.iter().filter(|(key, _)| !is_of_address(key));
         all.extend(fixed.map(|(key, value)| (key.clone(), value.clone())));
         all.extend(values);
         all
+    }
+
+    /// The fields that a record keeps as they are: they only tell which one it is, for a row
+    /// about one that was merged into it.
+    pub fn stays<'a>(
+        &self,
+        identities: &'a [(Identity, &'a DuplicateRule)],
+    ) -> impl Iterator<Item = &'a str> {
+        let target = self.object.table().target;
+        let found =
+            telling(identities).filter(move |(one, rule)| one.merged && rule.target == target);
+        let fields = found.flat_map(|(_, rule)| rule.fields.iter());
+        fields.map(|field| model::extended(field).unwrap_or(field))
     }
 
     /// The record that a row is already, or why nobody can say.
@@ -580,7 +619,7 @@ impl Plan {
         identities: &[(Identity, &DuplicateRule)],
     ) -> Result<std::result::Result<Option<Uuid>, Problem>> {
         let mut found: Vec<(Uuid, bool, &DuplicateRule)> = Vec::new();
-        for (identity, rule) in identities {
+        for (identity, rule) in telling(identities) {
             // An active one is the record, whatever those that were archived before.
             let mut records = identity.records.iter();
             let active = records.find(|(_, active)| *active);

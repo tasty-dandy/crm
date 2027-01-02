@@ -30,13 +30,14 @@ pub struct Import {
     on_existing: OnExisting,
     columns: Json<Vec<Column>>,
     fixed: Json<BTreeMap<String, String>>,
+    pub preset: Option<Uuid>,
     pub version: i32,
     pub last_run: Option<Uuid>,
     pub archived: bool,
 }
 
-const COLUMNS: &str = "id, key, name, object, sheet, on_existing, columns, fixed, version,
-    last_run, archived_at IS NOT NULL AS archived";
+const COLUMNS: &str = "id, key, name, object, sheet, on_existing, columns, fixed, preset,
+    version, last_run, archived_at IS NOT NULL AS archived";
 
 impl Import {
     pub fn settings(&self) -> Settings {
@@ -45,6 +46,7 @@ impl Import {
             on_existing: self.on_existing,
             columns: self.columns.0.clone(),
             fixed: self.fixed.0.clone(),
+            preset: self.preset,
         }
     }
 }
@@ -78,6 +80,16 @@ pub async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Import> {
         .fetch_optional(tx.conn())
         .await?
         .ok_or(Error::NotFound)
+}
+
+/// Those that are not archived and complete their records with this preset.
+pub async fn with_preset(tx: &mut TenantTx, preset: Uuid) -> Result<Vec<Import>> {
+    let query = format!(
+        "SELECT {COLUMNS} FROM imports.imports
+         WHERE preset = $1 AND archived_at IS NULL ORDER BY lower(name), id"
+    );
+    let found = sqlx::query_as(sqlx::AssertSqlSafe(query)).bind(preset);
+    Ok(found.fetch_all(tx.conn()).await?)
 }
 
 pub async fn with_key(tx: &mut TenantTx, key: &str) -> Result<Import> {
@@ -157,11 +169,11 @@ pub async fn create(
     let name = check_name(tx, None, input.name).await?;
     let key = new_key(tx, &name).await?;
     let id = Uuid::now_v7();
-    let settings = input.settings.validated(tx, &object).await?;
+    let settings = input.settings.validated(tx, &object, None).await?;
     sqlx::query(
         "INSERT INTO imports.imports (id, key, name, object, sheet, on_existing, columns, fixed,
-                                      version)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)",
+                                      preset, version)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 1)",
     )
     .bind(id)
     .bind(key)
@@ -171,6 +183,7 @@ pub async fn create(
     .bind(settings.on_existing)
     .bind(Json(settings.columns))
     .bind(Json(settings.fixed))
+    .bind(settings.preset)
     .execute(tx.conn())
     .await?;
     events::record(tx, IMPORT_CREATED, id).await?;
@@ -189,13 +202,14 @@ pub async fn update(
         return Err(Error::conflict(Reason::ImportChanged));
     }
     let name = check_name(tx, Some(id), input.name).await?;
-    let settings = input.settings.validated(tx, &object).await?;
+    let settings = input.settings;
+    let settings = settings.validated(tx, &object, before.preset).await?;
     if name == before.name && settings == before.settings() {
         return Ok(());
     }
     sqlx::query(
         "UPDATE imports.imports SET name = $2, sheet = $3, on_existing = $4, columns = $5,
-             fixed = $6, version = version + 1
+             fixed = $6, preset = $7, version = version + 1
          WHERE id = $1",
     )
     .bind(id)
@@ -204,6 +218,7 @@ pub async fn update(
     .bind(settings.on_existing)
     .bind(Json(settings.columns))
     .bind(Json(settings.fixed))
+    .bind(settings.preset)
     .execute(tx.conn())
     .await?;
     events::record(tx, IMPORT_UPDATED, id).await
@@ -227,7 +242,7 @@ pub async fn learn(
     })?;
     found.words.retain(|known, _| plain(known) != plain(word));
     found.words.insert(word.to_owned(), value.to_owned());
-    let settings = settings.validated(tx, object).await?;
+    let settings = settings.validated(tx, object, import.preset).await?;
     sqlx::query("UPDATE imports.imports SET columns = $2, version = version + 1 WHERE id = $1")
         .bind(import.id)
         .bind(Json(settings.columns))

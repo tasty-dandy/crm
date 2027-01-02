@@ -8,7 +8,7 @@ use crm_kernel::events::ObjectType;
 use crm_kernel::records::RecordType;
 use crm_kernel::structure::FieldKind;
 use crm_kernel::{Error, Named, Permission, Result, TenantTx};
-use crm_schemas::{AskedPeople, Definition, FieldType, Own, Table};
+use crm_schemas::{AskedPeople, Definition, Field, FieldType, Own, Table};
 use crm_transactions::Base;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::convert::Form;
 use crate::file::same;
 use crate::plan::Values;
+use crate::presets::{self, Filling};
 use crate::reason::Reason;
 use crate::slots::{self, ACCOUNT, JOB_TITLE, Slot};
 
@@ -86,6 +87,9 @@ pub struct Settings {
     /// the key of a value.
     #[serde(default)]
     pub fixed: BTreeMap<String, String>,
+    /// What completes the records that it makes, where neither a column nor `fixed` does.
+    #[serde(default)]
+    pub preset: Option<Uuid>,
 }
 
 /// How its records are written.
@@ -146,7 +150,10 @@ impl Written {
     /// To read, to write, and to archive its records.
     fn permissions(self) -> [Permission; 3] {
         match self {
-            Self::Own(own) => own.object.permissions,
+            Self::Own(own) => {
+                let [read, write, archive, _] = own.object.permissions;
+                [read, write, archive]
+            }
             Self::Base(Base::Account) => [
                 crm_accounts::READ,
                 crm_accounts::WRITE,
@@ -266,6 +273,18 @@ impl Object {
         Some(self.slot(name)?.labels.clone())
     }
 
+    /// A field of the record that the tenant made, even one that no column can fill.
+    pub fn property(&self, name: &str) -> Option<&Field> {
+        let key = extended(name)?;
+        let mut fields = self.definition.iter().flat_map(Definition::active_fields);
+        fields.find(|field| field.key == key)
+    }
+
+    /// The tables of the program, and those that the tenant made.
+    pub fn tables(&self) -> &[&'static Table] {
+        &self.tables
+    }
+
     /// `None` when the person does not see its records, or when it is not there any more.
     pub async fn linked(&self, tx: &mut TenantTx, slot: &Slot) -> Result<Option<Linked<'_>>> {
         let target = slot.target.as_deref().unwrap_or_default();
@@ -301,11 +320,12 @@ impl Object {
     }
 
     /// Names of the required fields that nothing fills.
-    fn unfilled(&self, settings: &Settings) -> Vec<Labels> {
+    fn unfilled(&self, settings: &Settings, preset: Option<&Filling>) -> Vec<Labels> {
         let columns = settings.columns.iter();
         let filled: HashSet<&str> = columns
             .filter_map(|one| one.field.as_deref())
             .chain(settings.fixed.keys().map(String::as_str))
+            .chain(presets::given(preset))
             .collect();
         let has = |name: &str| filled.contains(name);
         let mut missing: Vec<Labels> = self
@@ -316,8 +336,10 @@ impl Object {
             .collect();
         // One that no column can fill has none either.
         let fields = self.definition.iter().flat_map(Definition::active_fields);
-        let others = fields
-            .filter(|field| field.required && self.slot(&extended_name(&field.key)).is_none());
+        let others = fields.filter(|field| {
+            let name = extended_name(&field.key);
+            field.required && self.slot(&name).is_none() && !has(&name)
+        });
         missing.extend(others.map(|field| field.labels.clone()));
         // An address is whole, or there is none. Its country can be that of its account.
         let mut columns = settings.columns.iter();
@@ -333,7 +355,7 @@ impl Object {
     }
 
     /// Refuses what was true when the import was saved, and is not any more.
-    pub fn check_still(&self, settings: &Settings) -> Result<()> {
+    pub fn check_still(&self, settings: &Settings, preset: Option<&Filling>) -> Result<()> {
         let used = settings.columns.iter();
         let gone = used.filter(|column| {
             let field = column.field.as_deref();
@@ -343,11 +365,11 @@ impl Object {
         if !columns.is_empty() {
             return Err(Error::conflict(Reason::FieldsGone { columns }));
         }
-        self.check_required(settings)
+        self.check_required(settings, preset)
     }
 
-    fn check_required(&self, settings: &Settings) -> Result<()> {
-        let fields = self.unfilled(settings);
+    fn check_required(&self, settings: &Settings, preset: Option<&Filling>) -> Result<()> {
+        let fields = self.unfilled(settings, preset);
         match fields.is_empty() {
             true => Ok(()),
             false => Err(Error::conflict(Reason::RequiredWithoutColumn { fields })),
@@ -409,8 +431,14 @@ impl Linked<'_> {
 }
 
 impl Settings {
-    /// Cleans up what someone saves, and refuses what could not work.
-    pub async fn validated(mut self, tx: &mut TenantTx, object: &Object) -> Result<Self> {
+    /// Cleans up what someone saves, and refuses what could not work. `before`: the preset that
+    /// the import had, which stays even if this person cannot choose it.
+    pub async fn validated(
+        mut self,
+        tx: &mut TenantTx,
+        object: &Object,
+        before: Option<Uuid>,
+    ) -> Result<Self> {
         let sheet = self.sheet.take();
         self.sheet = sheet.filter(|name| !name.trim().is_empty());
         let mut names = HashSet::new();
@@ -485,8 +513,11 @@ impl Settings {
             .check_fixed(tx, &self)
             .await
             .map_err(|error| error.on("fixed"))?;
+        let preset = presets::chosen(tx, object, &self, before)
+            .await
+            .map_err(|error| error.on("preset"))?;
         object
-            .check_required(&self)
+            .check_required(&self, preset.as_ref())
             .map_err(|error| error.on("columns"))?;
         Ok(self)
     }

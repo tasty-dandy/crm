@@ -13,6 +13,7 @@ workspace = true
 crm-kernel.workspace = true
 crm-accounts.workspace = true
 crm-contacts.workspace = true
+crm-presets.workspace = true
 crm-records.workspace = true
 crm-schemas.workspace = true
 crm-transactions.workspace = true

@@ -25,7 +25,7 @@ pub async fn at(tx: &mut TenantTx, place: &Place) -> Result<Vec<Deed>> {
     };
     let record = store::get_extended(tx, own, id).await?;
     let changed = record.delivered.is_some_and(|delivered| delivered.changed);
-    let [_, write, _] = own.object.permissions;
+    let [_, write, ..] = own.object.permissions;
     let deed = changed.then(|| place.deed(tx, TAKE_BACK, TAKES_BACK, write));
     Ok(deed.into_iter().collect())
 }

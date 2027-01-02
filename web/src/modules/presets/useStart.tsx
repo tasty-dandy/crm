@@ -18,31 +18,38 @@ export const presetsFor = (presets: AvailablePreset[] | undefined, target: strin
 export const defaultOf = (presets: AvailablePreset[]) =>
   presets.find((preset) => preset.is_default) ?? null;
 
-/** The preset that a form starts with. Nothing if there is no choice. */
-export function PresetChoice({
+/** The preset that a form or an import starts with. Nothing if there is no choice. */
+export function PresetChoice<Preset extends Pick<AvailablePreset, "id" | "labels"> & { is_default?: boolean }>({
   presets,
   chosen,
+  gone = null,
   onChoose,
   label = t.presets.one,
   help,
+  error,
 }: {
-  presets: AvailablePreset[];
-  chosen: AvailablePreset | null;
-  onChoose: (preset: AvailablePreset | null) => void;
+  presets: Preset[];
+  chosen: Preset | null;
+  /** The id of the one that was chosen, and is not there any more. */
+  gone?: string | null;
+  onChoose: (preset: Preset | null) => void;
   label?: string;
   help?: string;
+  error?: string | null;
 }) {
   // The only one there is, already applied: nothing to choose.
   const obvious = presets.length === 1 && presets[0]!.is_default;
-  if (presets.length === 0 || obvious) return null;
+  if (!gone && (presets.length === 0 || obvious)) return null;
   return (
     <Select
       label={label}
       help={help}
-      value={chosen?.id ?? ""}
+      error={error}
+      value={chosen?.id ?? gone ?? ""}
       onChange={(id) => onChoose(presets.find((one) => one.id === id) ?? null)}
       options={[
         { value: "", label: t.presets.without },
+        ...(gone ? [{ value: gone, label: t.presets.gone, withdrawn: true as const }] : []),
         ...presets.map(({ id, labels }) => ({ value: id, label: named(labels) })),
       ]}
     />

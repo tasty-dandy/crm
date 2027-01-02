@@ -268,6 +268,15 @@ const imports: Texts["imports"] = {
     gone: "Valore che non esiste più",
     add: "Compilare un altro campo",
     choose: "Scegliere un campo",
+    /** Of a preset. */
+    presetHelp: "Completa le schede create, dove il file non ha una colonna.",
+    presetFills: "Ciò che compila questo preset",
+    presetEmpty: "Questo preset non compila alcun campo.",
+    byColumn: (column) => `Prevale la colonna «${column}»`,
+    byChoice: "Prevale il valore scelto più in basso",
+    copied: "Riletto per chi importa",
+    withdrawn: "Questo valore non esiste più",
+    asPreset: "Come il preset",
   },
   duplicates: {
     title: "Duplicati.",

@@ -9,4 +9,6 @@ pub enum Reason {
     /// Also when a contact is linked to an account.
     UnknownAccount,
     GroupInItself,
+    /// One of the two accounts to merge is under the other.
+    MergedWithItsGroup,
 }

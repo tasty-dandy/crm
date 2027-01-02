@@ -14,6 +14,7 @@ test("another person in charge is told by name", () => {
     origin: null,
     origin_name: null,
     brought: null,
+    merged_with: null,
     labels: null,
     kind: "contact.updated",
     changes: [
@@ -77,6 +78,7 @@ test("a link and an e-mail are told with their properties", () => {
         origin: null,
         origin_name: null,
         brought: null,
+        merged_with: null,
         labels: null,
         kind,
         changes: [{ table_name, row_id: "", action: "update", before, after } as Event["changes"][number]],
