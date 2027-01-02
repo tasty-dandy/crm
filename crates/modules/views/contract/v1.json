@@ -1125,6 +1125,14 @@
             "format": "uuid",
             "type": "string"
           },
+          "merged_key": {
+            "description": "The key that was asked for, when that record was merged into this one: this is the one\nto keep. Null otherwise.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "name": {
             "type": "string"
           },
@@ -1152,6 +1160,7 @@
         "required": [
           "view",
           "key",
+          "merged_key",
           "name",
           "version",
           "created_at",

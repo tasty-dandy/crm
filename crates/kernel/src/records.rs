@@ -12,7 +12,7 @@ use crate::assignment::Assignment;
 use crate::culture::Names;
 use crate::events::{ListKey, ObjectType, link_of};
 use crate::structure::{ObjectTable, PartLook};
-use crate::{Error, Module, Permission, RegistryError, TenantTx};
+use crate::{Error, Module, Permission, RegistryError, TenantTx, merging};
 
 /// Kind of a relation among the settings that others use: it is a part of the type
 /// of record that it starts from.
@@ -61,6 +61,9 @@ pub struct RecordType {
     pub write: Option<Permission>,
     /// The same to archive them and to restore them, whose name ends in `.archive`.
     pub archive: Option<Permission>,
+    /// The same to merge two of them, whose name ends in `.merge`. It never comes with the
+    /// others: a merge cannot be undone.
+    pub merge: Option<Permission>,
     /// The columns of its table, and of those linked to it, that hold the key of
     /// a value of a list: the table, the column and the list.
     pub lists: Vec<(&'static str, &'static str, &'static str)>,
@@ -88,6 +91,7 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
             permissions.find(|permission| permission.name().ends_with(end))
         };
         let (write, archive) = (permission(".write"), permission(".archive"));
+        let merge = permission(merging::PERMISSION);
         for object in module.objects().iter().filter(|o| o.list.is_none()) {
             if let Some(table) = shown.iter().find(|table| table.object == object.name) {
                 records.push(RecordType {
@@ -95,6 +99,7 @@ pub(crate) fn of(modules: &[Arc<dyn Module>]) -> Result<Arc<[RecordType]>, Regis
                     table,
                     write,
                     archive,
+                    merge,
                     lists: (object.parts.iter())
                         .map(|part| (part.table, part.links))
                         .chain([(object.table, object.links)])

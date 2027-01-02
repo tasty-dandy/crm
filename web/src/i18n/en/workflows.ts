@@ -558,6 +558,7 @@ const workflows: Texts["workflows"] = {
     sent: (event) => `Sent “${event}”`,
     button: (button) => `Button “${button}”`,
     forced: (workflow, from, to) => `forced “${workflow}”: ${from} → ${to}`,
+    stopped: (workflow, step) => `stopped “${workflow}” at the step “${step}”`,
     reason: (reason) => `Reason: ${reason}`,
     unmet: (what) => `Condition not met: ${what}`,
     moved: (workflow, from, to) => `moved “${workflow}” from version ${from} to version ${to}`,

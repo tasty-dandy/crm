@@ -57,7 +57,7 @@ pub const APPROVERS: Names = Names::new(
 pub const SETTLED: &str = "waiting_changes";
 
 const REQUEST: &str = "change_request";
-const TABLE: &str = "schemas.change_requests";
+pub const TABLE: &str = "schemas.change_requests";
 
 /// Keys of the actions.
 const ACCEPT: &str = "accept_change";
@@ -952,6 +952,7 @@ async fn apply(
         record: id,
         key: EDIT,
         fields: &fields,
+        other: None,
     };
     acts::check(tx, act).await?;
     table

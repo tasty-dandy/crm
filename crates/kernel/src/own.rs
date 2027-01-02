@@ -28,8 +28,8 @@ pub struct OwnObject {
     pub object: ObjectType,
     pub table: ObjectTable,
     pub assignment: Assignment,
-    /// To see its records, then to change them and to archive them.
-    pub permissions: [Permission; 3],
+    /// To see its records, then to change them, to archive them and to merge them.
+    pub permissions: [Permission; 4],
     /// Its page.
     pub screen: Screen,
     pub supplied: Vec<Supplied>,
@@ -42,6 +42,7 @@ impl OwnObject {
             table: &self.table,
             write: Some(self.permissions[1]),
             archive: Some(self.permissions[2]),
+            merge: Some(self.permissions[3]),
             lists: Vec::new(),
             in_charge: Some(&self.assignment),
             relations: Vec::new(),

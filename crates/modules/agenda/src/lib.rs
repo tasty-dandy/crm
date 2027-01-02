@@ -27,6 +27,7 @@ use crm_kernel::culture::Labels;
 use crm_kernel::deeds::Deed;
 use crm_kernel::elements::{Detail, Element};
 use crm_kernel::events::{BoxFuture, Coming, Due, Listener, ObjectType, Told};
+use crm_kernel::merging::Holding;
 use crm_kernel::records::Values;
 use crm_kernel::structure::Block;
 use crm_kernel::uses::{Setting, Usage};
@@ -49,6 +50,16 @@ impl Module for Agenda {
 
     fn dependencies(&self) -> &'static [&'static str] {
         &["schemas", "guards", "presets"]
+    }
+
+    fn holdings(&self) -> &'static [Holding] {
+        const {
+            &[Holding::stays(
+                "agenda.departures",
+                "object_id",
+                "the event left about this record",
+            )]
+        }
     }
 
     fn migrations(&self) -> &'static [Migration] {

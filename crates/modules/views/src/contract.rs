@@ -470,6 +470,9 @@ pub struct Record {
     pub view: String,
     /// It never changes.
     pub key: Uuid,
+    /// The key that was asked for, when that record was merged into this one: this is the one
+    /// to keep. Null otherwise.
+    pub merged_key: Option<Uuid>,
     pub name: String,
     /// It changes each time the record does.
     pub version: i32,

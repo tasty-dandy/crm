@@ -27,6 +27,10 @@ pub enum Reason {
     },
     /// Someone else saved the record since it was read.
     RecordChanged,
+    /// It was merged into another one: nothing is done with it any more.
+    RecordMerged,
+    /// Both records have something that only one can have: nobody chose which one stays.
+    MergeChoice,
     /// Someone else added or removed something in a list to put in order.
     ListChanged,
     /// It was done, asked for again or given up meanwhile.

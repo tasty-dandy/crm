@@ -15,7 +15,7 @@ use crate::Program;
 use crate::calls::{self, Chosen, Opening};
 use crate::contract::{Action, Doing, Done, Record, Records, View, Views};
 use crate::listing::{self, ListingView};
-use crate::{deeds, exports, files, mcp, reason};
+use crate::{deeds, exports, files, mcp, merging, reason};
 
 pub fn for_screens(program: Program) -> Router<Db> {
     Router::new()
@@ -24,6 +24,11 @@ pub fn for_screens(program: Program) -> Router<Db> {
         .route("/{object}/actions", get(actions_of_list))
         .route("/{object}/actions/create", get(new_record))
         .route("/{object}/records/{id}/actions", get(actions_of_record))
+        .route(
+            "/{object}/records/{id}/merge",
+            get(merging::preview).post(merging::merge),
+        )
+        .route("/{object}/records/{id}/merged", get(merging::merged))
         .layer(axum::Extension(program))
 }
 

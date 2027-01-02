@@ -67,6 +67,7 @@ mod lists;
 mod masked_fields;
 mod mcp;
 mod menus;
+mod merging;
 mod messages_kept;
 mod module_widgets;
 mod modules;
