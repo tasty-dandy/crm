@@ -7,6 +7,7 @@ import { calendarDate, fileSize, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import formulas from "./formulas.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -469,6 +470,22 @@ export const reasons: ReasonTexts = {
   not_approver: "Su rol no permite aprobar este cambio.",
   change_decided: "Este cambio ya no está pendiente: alguien ya respondió.",
   own_change_alone: "Usted es la única persona de la empresa: confirme que aprueba su propio cambio.",
+  calculated: "Este campo es calculado: no se puede escribir a mano.",
+  not_with_formula: "Este ajuste no va con un campo calculado.",
+  formula_not_here: "Solo se puede calcular un campo situado directamente en una ficha o en una tabla vinculada.",
+  formula_pieces: "Este cálculo no se puede leer. Compóngalo con los botones.",
+  formula_sign_missing: "Falta un signo entre dos valores.",
+  formula_value_missing: "Falta un valor.",
+  formula_parenthesis: "Un paréntesis no está abierto o no está cerrado.",
+  formula_too_deep: "Demasiados cálculos unos dentro de otros.",
+  formula_not_numbers: ({ left, right }) => `Solo se pueden sumar, restar, multiplicar y dividir números. Aquí: ${formulas.kinds[left]} y ${formulas.kinds[right]}.`,
+  formula_kind: ({ expected, found }) => `Aquí hace falta ${formulas.kinds[expected]}, y no ${formulas.kinds[found]}.`,
+  formula_result: ({ expected, found }) => `El cálculo da ${formulas.kinds[found]}, pero el campo espera ${formulas.kinds[expected]}.`,
+  formula_guard_personal: "Este guard depende de la persona conectada, pero el resultado es el mismo para todos.",
+  formula_loop: ({ path }) => `Este cálculo depende de sí mismo: ${path.map(named).join(" → ")}.`,
+  formula_personal: ({ field }) => `El campo «${named(field)}» dice quién es alguien: solo sirve en los cálculos de su propia ficha.`,
+  formula_broken: ({ field, why }) => `El cálculo de «${named(field)}» dejaría de funcionar: ${why}`,
+  values_replaced: ({ count }) => plural(count, "valor escrito a mano se sustituiría: hay que confirmarlo.", "valores escritos a mano se sustituirían: hay que confirmarlo."),
   not_maskable: "Solo se puede ocultar un campo de texto añadido a una ficha, con un único valor.",
   masked_in_reference: "Un campo oculto no puede estar en los datos de referencia.",
   unmasking: "Los valores de este campo dejarán de estar ocultos: hay que confirmarlo.",

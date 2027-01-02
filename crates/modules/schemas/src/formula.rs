@@ -678,9 +678,12 @@ mod tests {
 
     fn refusal(of: Json) -> (String, String) {
         let error = compile(&pieces(of), "formula", &Sheet).unwrap_err();
+        let field = error.field().unwrap_or_default().to_owned();
         let told = Json::Object(error.told());
-        let text = |key: &str| told[key].as_str().unwrap_or_default().to_owned();
-        (text("field"), text("reason"))
+        (
+            field,
+            told["reason"].as_str().unwrap_or_default().to_owned(),
+        )
     }
 
     fn at(place: &str, reason: &str) -> (String, String) {

@@ -4,6 +4,8 @@ import type { ExtendedSchema } from "./schema.ts";
 import { FieldText } from "./FieldText.tsx";
 import { PeopleValue } from "./People.tsx";
 import { FilesShown } from "./files/Files.tsx";
+import { CalculatedMark } from "./formula/Live.tsx";
+import { isCalculated } from "./formula/pieces.ts";
 import { leadsToPeople } from "./people.ts";
 import { Pending } from "./Pending.tsx";
 import { isWide } from "./types.ts";
@@ -28,7 +30,15 @@ export function ExtendedValues({ fields, values, schemas, onChoose }: Props) {
         .filter((field) => !field.archived_at || values[field.key] !== undefined)
         .map((field) => (
           <div key={field.id} className={isWide(field) ? "full" : undefined}>
-            <dt>{named(field.labels)}</dt>
+            <dt>
+              {named(field.labels)}
+              {isCalculated(field) && (
+                <>
+                  {" "}
+                  <CalculatedMark />
+                </>
+              )}
+            </dt>
             <dd>
               <Value field={field} value={values[field.key]} schemas={schemas} />
               <ToChoose

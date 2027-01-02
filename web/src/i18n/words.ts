@@ -51,6 +51,8 @@ export type ReasonTexts = {
     ? (details: FailedAction & { why: string }) => string
     : Name extends "box_failed"
       ? (details: Details<"box_failed"> & { why: string }) => string
+      : Name extends "formula_broken"
+        ? (details: Omit<Details<"formula_broken">, "why"> & { why: string }) => string
       : keyof Details<Name> extends never
         ? string
         : (details: Details<Name>) => string;

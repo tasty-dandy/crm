@@ -14,6 +14,7 @@ import { named, ownName } from "../../i18n/names.ts";
 import { number } from "../../i18n/words.ts";
 import { calendarDate } from "../../ui/format.ts";
 import { fieldsOf } from "../records/kind.ts";
+import { isCalculated } from "../schemas/formula/pieces.ts";
 import { leadsToPeople, TEAM } from "../schemas/people.ts";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, isObject, type Values, valueText } from "../schemas/values.ts";
@@ -33,6 +34,7 @@ export interface Fillable {
 export const propertiesIn = (target: string, { schemas }: Fillable) =>
   activeOnly(fieldsOf(target, schemas))
     .filter(({ type }) => type !== "object" && type !== "file")
+    .filter((field) => !isCalculated(field))
     .filter((field) => field.type !== "link" || leadsToPeople(field))
     // Nothing has to be filled.
     .map((field) => ({ ...field, required: false }));

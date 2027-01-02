@@ -8,6 +8,7 @@ import { calendarDate, fileSize, list } from "../../ui/format.ts";
 import { named, tableName, titleText, ownName } from "../names.ts";
 import formats from "./formats.ts";
 import forms from "./forms.ts";
+import formulas from "./formulas.ts";
 import links from "./links.ts";
 import objects from "./objects.ts";
 import workflows from "./workflows.ts";
@@ -472,6 +473,22 @@ export const reasons: ReasonTexts = {
   not_approver: "Votre rôle ne permet pas de valider ce changement.",
   change_decided: "Ce changement n'attend plus : quelqu'un a déjà répondu.",
   own_change_alone: "Vous êtes la seule personne de l'entreprise : confirmez que vous validez votre propre changement.",
+  calculated: "Ce champ est calculé : on ne peut pas l'écrire à la main.",
+  not_with_formula: "Ce réglage ne va pas avec un champ calculé.",
+  formula_not_here: "Seul un champ placé directement dans une fiche ou une table liée peut être calculé.",
+  formula_pieces: "Ce calcul n'est pas lisible. Composez-le avec les boutons.",
+  formula_sign_missing: "Il manque un signe entre deux valeurs.",
+  formula_value_missing: "Il manque une valeur.",
+  formula_parenthesis: "Une parenthèse n'est pas ouverte ou pas fermée.",
+  formula_too_deep: "Trop de calculs les uns dans les autres.",
+  formula_not_numbers: ({ left, right }) => `Seuls des nombres s'additionnent, se soustraient, se multiplient et se divisent. Ici : ${formulas.kinds[left]} et ${formulas.kinds[right]}.`,
+  formula_kind: ({ expected, found }) => `Il faut ici ${formulas.kinds[expected]}, et non ${formulas.kinds[found]}.`,
+  formula_result: ({ expected, found }) => `Le calcul donne ${formulas.kinds[found]}, alors que le champ attend ${formulas.kinds[expected]}.`,
+  formula_guard_personal: "Ce guard dépend de la personne connectée, alors que le résultat est le même pour tout le monde.",
+  formula_loop: ({ path }) => `Ce calcul dépend de lui-même : ${path.map(named).join(" → ")}.`,
+  formula_personal: ({ field }) => `Le champ « ${named(field)} » dit qui est quelqu'un : il ne sert que dans les calculs de sa propre fiche.`,
+  formula_broken: ({ field, why }) => `Le calcul de « ${named(field)} » ne tiendrait plus : ${why}`,
+  values_replaced: ({ count }) => plural(count, "valeur saisie à la main serait remplacée : à confirmer.", "valeurs saisies à la main seraient remplacées : à confirmer."),
   not_maskable: "Seul un champ texte ajouté à une fiche, avec une seule valeur, peut être masqué.",
   masked_in_reference: "Un champ masqué ne peut pas être dans des données de référence.",
   unmasking: "Les valeurs de ce champ ne seront plus masquées : à confirmer.",

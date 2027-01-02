@@ -247,6 +247,7 @@ function AddressForm({
             schemas={schemas}
             error={save.error}
             saved={address?.extended}
+            live={{ target: ADDRESSES, record: { ...input, id: address?.id }, of: accountId }}
           />
         </OfRecord>
         <RowSpecializationParts of={specialized} refused={save.error} />
