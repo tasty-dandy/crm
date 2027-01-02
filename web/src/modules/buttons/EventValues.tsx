@@ -8,6 +8,7 @@ import type { ServiceField } from "../../api/types/ServiceField.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
 import { capital } from "../../i18n/words.ts";
+import { RequiredMark } from "../../property-grid/index.ts";
 import { Select } from "../../ui/controls.tsx";
 import { Fixed } from "../workflows/ActionFields.tsx";
 import { Composer, type Insertable } from "../workflows/Composer.tsx";
@@ -107,7 +108,12 @@ function Value({
     <fieldset className={`workflow-fill ${mode === "text" ? "wide" : ""}`} aria-label={name}>
       <strong>
         {name}
-        {field.required && " *"}
+        {field.required && (
+          <>
+            <RequiredMark filled={mode !== "empty"} title={t.common.required} />
+            <span className="visually-hidden"> {t.common.required}</span>
+          </>
+        )}
       </strong>
       <Select
         label={t.workflows.comesFrom}
