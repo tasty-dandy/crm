@@ -33,8 +33,8 @@ use crate::routes::Tables;
 use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
-    Reason, Table, approvals, business, elements as own_elements, event_building, held, keys,
-    masked, modules, named, one, own, reach, sources, store,
+    Reason, Table, approvals, business, elements as own_elements, event_building,
+    gathered_building, held, keys, masked, modules, named, one, own, reach, sources, store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -72,6 +72,7 @@ const ALWAYS_ONE: &str = "always_one";
 const FILLED_BY: &str = "filled_by";
 const BY_HAND: &str = "hand";
 const BY_FORMULA: &str = "formula";
+const BY_RELATED: &str = "related";
 const FORMULA: &str = "formula";
 const BY_NUMBER: &str = "number";
 /// What a field is numbered with.
@@ -129,7 +130,7 @@ async fn new_field(
     let place = Place::at(&mut tx, known, &target, group).await?;
     let locks = Locks::of(&mut tx).await?;
     let action = ModuleAction::AddField.told(place.lock(&locks));
-    let parameters = parameters(&mut tx, &place, None, &Given::new()).await?;
+    let parameters = parameters(&mut tx, known, &place, None, &Given::new()).await?;
     let form = ActionForm::of(action, parameters);
     Ok(Json(FieldForm {
         form,
@@ -154,7 +155,7 @@ async fn field(
         counter: AddedField::counter_of(&tx, &of.field),
     };
     let lock = place.lock(&locks);
-    let parameters = parameters(&mut tx, &place, Some(&of), &Given::new()).await?;
+    let parameters = parameters(&mut tx, known, &place, Some(&of), &Given::new()).await?;
     let mut actions = added.actions(lock);
     // Proposed to whoever deletes it, even if nothing has a value.
     if of.field.archived_at.is_none() && !of.used && !place.is_event {
@@ -555,6 +556,13 @@ const BY_FORMULA_HELP: Names = Names::new(
     "Das CRM berechnet den Wert und hält ihn aktuell. Niemand kann ihn eingeben.",
     "Il CRM calcola il valore e lo tiene aggiornato. Nessuno può scriverlo.",
 );
+const BY_RELATED_NAMES: Names = Names::new(
+    "Avec les fiches reliées",
+    "With the linked records",
+    "Con las fichas vinculadas",
+    "Mit den verknüpften Einträgen",
+    "Con le schede collegate",
+);
 const FORMULA_NAMES: Names = Names::new(
     "Le calcul",
     "The calculation",
@@ -943,18 +951,20 @@ fn after(names: &Labels) -> Labels {
 /// said so far.
 async fn parameters(
     tx: &mut TenantTx,
+    tables: &'static [Table],
     place: &Place,
     known: Option<&Known>,
     given: &Given,
 ) -> Result<Vec<Parameter>> {
     let fields: Vec<_> = known.iter().map(|known| &known.field).collect();
-    parameters_with(tx, place, known, &[given], &fields).await
+    parameters_with(tx, tables, place, known, &[given], &fields).await
 }
 
 /// The same for several fields at once: `given` is what was said of each one, and `has` those
 /// that are there.
 pub async fn parameters_with(
     tx: &mut TenantTx,
+    tables: &'static [Table],
     place: &Place,
     known: Option<&Known>,
     given: &[&Given],
@@ -1006,8 +1016,11 @@ pub async fn parameters_with(
             .when(TYPE, &["text"]),
     );
     let calculates = place.table.is_some() && !place.is_event && !is_group;
-    if calculates {
-        all.extend(calculated(known));
+    if let Some(table) = place.table.filter(|_| calculates) {
+        let now = now.map(|field| field.id);
+        let sources = gathered_building::offered(tx, tables, table, now).await?;
+        let related = gathered_building::parameters(&sources, given, GENERAL);
+        all.extend(calculated(known, (!sources.is_empty()).then_some(related)));
         all.extend(numbered(tx, place, known).await?);
     }
     let reached = reachable(tx, place, given, has).await?;
@@ -1158,8 +1171,9 @@ pub async fn parameters_with(
     Ok(all)
 }
 
-/// Who gives its value: someone, or the CRM from others.
-fn calculated(known: Option<&Known>) -> Vec<Parameter> {
+/// Who gives its value: someone, or the CRM from others. `related`: what is asked when they are
+/// other records, if some can lead there.
+fn calculated(known: Option<&Known>, related: Option<Vec<Parameter>>) -> Vec<Parameter> {
     let of = |one: Parameter| {
         let one = one.required();
         one.when(TYPE, &["text", "number", "date", "boolean"])
@@ -1171,17 +1185,29 @@ fn calculated(known: Option<&Known>) -> Vec<Parameter> {
     let filled = || Parameter::new(FILLED_BY, FILLED, GENERAL, ParameterKind::Choice).required();
     let number = ParameterChoice::new(BY_NUMBER, BY_NUMBER_NAMES).help(BY_NUMBER_HELP);
     let of_text = choices.iter().cloned().chain([number]).collect();
+    let with_related = ParameterChoice::new(BY_RELATED, BY_RELATED_NAMES).help(BY_FORMULA_HELP);
+    let more = related.is_some().then_some(with_related);
+    let with_more = choices.iter().cloned().chain(more).collect();
     let formula = Parameter::new(FORMULA, FORMULA_NAMES, GENERAL, ParameterKind::Formula);
     let mut all = vec![
         filled().choices(of_text).when(TYPE, &["text"]),
-        filled()
-            .choices(choices)
-            .when(TYPE, &["number", "date", "boolean"]),
+        filled().choices(with_more).when(TYPE, &["number", "date"]),
+        // A yes or no does not come from several records.
+        filled().choices(choices).when(TYPE, &["boolean"]),
         of(formula).when(FILLED_BY, &[BY_FORMULA]),
     ];
+    let related = related.into_iter().flatten();
+    all.extend(related.map(|one| {
+        match one.when.iter().any(|when| when.key == TYPE) {
+            true => one.when(FILLED_BY, &[BY_RELATED]),
+            false => one
+                .when(TYPE, &["number", "date"])
+                .when(FILLED_BY, &[BY_RELATED]),
+        }
+    }));
     if known.is_some_and(|known| known.used && !known.field.is_calculated()) {
         let known = Parameter::new(FORMULA_KNOWN, REPLACE_VALUES, GENERAL, ParameterKind::Check);
-        all.push(of(known).when(FILLED_BY, &[BY_FORMULA]));
+        all.push(of(known).when(FILLED_BY, &[BY_FORMULA, BY_RELATED]));
     }
     all
 }
@@ -1478,11 +1504,13 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     }
     all.insert(TYPE.to_owned(), json!(was));
     let formula = now.and_then(|field| field.formula.as_ref());
+    let related = gathered_building::start(now);
     let numbering = now.and_then(|field| field.numbering.as_ref());
-    let filled_by = match (formula, numbering) {
-        (Some(_), _) => BY_FORMULA,
-        (None, Some(_)) => BY_NUMBER,
-        (None, None) => BY_HAND,
+    let filled_by = match (formula, &related, numbering) {
+        (Some(_), Some(_), _) => BY_RELATED,
+        (Some(_), None, _) => BY_FORMULA,
+        (None, _, Some(_)) => BY_NUMBER,
+        (None, _, None) => BY_HAND,
     };
     all.insert(DIGITS.to_owned(), json!(numbers::DIGITS));
     all.insert(START.to_owned(), json!(1));
@@ -1493,7 +1521,10 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
         all.insert(RULE.to_owned(), json!(numbering.rule));
     }
     all.insert(FILLED_BY.to_owned(), json!(filled_by));
-    if let Some(formula) = formula {
+    if let Some(related) = related {
+        let told = related.into_iter().filter(|(_, value)| !value.is_null());
+        all.extend(told.map(|(key, value)| (key.to_owned(), value)));
+    } else if let Some(formula) = formula {
         all.insert(FORMULA.to_owned(), json!(formula));
     }
     let before = place.before(now.map(|field| field.id));
@@ -1601,7 +1632,7 @@ pub async fn form(
     }
     let mut now = start.clone();
     now.extend(given.clone());
-    let mut parameters = parameters(tx, &place, of.as_ref(), given).await?;
+    let mut parameters = parameters(tx, known, &place, of.as_ref(), given).await?;
     parameters.retain(|one| one.applies(&now));
     start.retain(|key, _| parameters.iter().any(|one| one.key == *key));
     for one in &mut parameters {
@@ -1740,6 +1771,7 @@ pub async fn write(
 ) -> Result<(Uuid, Uuid)> {
     let formula = match text(values, FILLED_BY) {
         Some(BY_FORMULA) => pieces(values.get(FORMULA))?,
+        Some(BY_RELATED) => gathered_building::formula(values)?,
         _ => Vec::new(),
     };
     let is_numbered = text(values, FILLED_BY) == Some(BY_NUMBER);
@@ -1851,7 +1883,8 @@ pub async fn write(
                 .into_iter()
                 .any(is),
             };
-            store::update_field(tx, tables, field.schema_id, field.id, input).await?;
+            let done = store::update_field(tx, tables, field.schema_id, field.id, input).await;
+            done.map_err(gathered_building::refused)?;
             (field.schema_id, field.id)
         }
         None => {
@@ -1898,7 +1931,8 @@ pub async fn write(
                 always_one,
                 confirmed: is(CONFIRMED),
             };
-            let field = store::add_field(tx, tables, schema, input).await?;
+            let field = store::add_field(tx, tables, schema, input).await;
+            let field = field.map_err(gathered_building::refused)?;
             (schema, field.id)
         }
     })

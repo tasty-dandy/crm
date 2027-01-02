@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DATABASE_URL, EMPTY, PROGRAM } from "./environment.ts";
+import { DATABASE_URL, EMPTY, NO_ADDRESSES, PROGRAM } from "./environment.ts";
 
 /** An empty CRM of its own, for tests that change what all the others share. Gives what stops it. */
 export async function startEmpty(
@@ -17,6 +17,7 @@ export async function startEmpty(
     env: {
       ...process.env,
       CRM_FILES: join(tmpdir(), "crm-e2e-files"),
+      CRM_ADDRESS_URL: NO_ADDRESSES,
       CRM_BACKUPS: join(tmpdir(), "crm-e2e-backups"),
       ...settings,
       DATABASE_URL: url,

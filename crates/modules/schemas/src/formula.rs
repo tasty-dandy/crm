@@ -88,6 +88,39 @@ pub enum When {
     },
 }
 
+/// What the records that lead here are worth together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, rename = "FormulaGathering")]
+pub enum Gathering {
+    Count,
+    Sum,
+    Average,
+    Smallest,
+    Largest,
+    /// The first date.
+    First,
+    Last,
+}
+
+/// The records that lead here, and what to do with them. Alone in its formula.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, rename = "FormulaRelated")]
+pub struct Related {
+    /// Their table: `m_sales.order`, or `m_sales.order.lines`.
+    pub from: String,
+    /// Their link that leads here, or `record` for the rows of the record itself.
+    pub link: String,
+    /// Only those that meet it.
+    #[serde(default)]
+    pub guard: Option<String>,
+    pub gathering: Gathering,
+    /// What is read there. Nothing when they are counted.
+    #[serde(default)]
+    pub of: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[ts(export, rename = "FormulaPiece")]
@@ -130,6 +163,7 @@ pub enum Piece {
         name: Function,
         of: Vec<Vec<Self>>,
     },
+    Related(Related),
 }
 
 /// A field that a formula reads.
@@ -145,6 +179,16 @@ pub trait Around {
     fn field(&self, read: &Read) -> Option<(Kind, String)>;
     /// The condition of a guard, in SQL. Never NULL.
     fn guard(&self, key: &str) -> Option<String>;
+    /// The records that lead here. None when there is no such link.
+    fn related(&self, related: &Related) -> Option<Rows>;
+}
+
+/// Rows of somewhere else, in SQL.
+pub struct Rows {
+    /// What follows FROM, with what they have to be.
+    pub from: String,
+    /// What is read of each one, if it is there.
+    pub value: Option<(Kind, String)>,
 }
 
 /// The day it is where the company is.
@@ -206,7 +250,15 @@ pub fn never_missing(pieces: &[Piece], read: &Read) -> bool {
     all
 }
 
-/// The guards that it asks.
+/// The records that lead here, when this is what it is about.
+pub fn related(pieces: &[Piece]) -> Option<&Related> {
+    match pieces {
+        [Piece::Related(related)] => Some(related),
+        _ => None,
+    }
+}
+
+/// The guards that it asks of its own record.
 pub fn guards(pieces: &[Piece]) -> Vec<&str> {
     let mut all: Vec<&str> = Vec::new();
     walk(pieces, &mut |piece| {
@@ -246,7 +298,11 @@ pub fn compile(pieces: &[Piece], path: &str, around: &dyn Around) -> Result<(Kin
         Kind::Text => format!("NULLIF(btrim(left(v, {MAX_TEXT})), '')"),
         Kind::Date | Kind::YesNo => "v".to_owned(),
     };
-    Ok((kind, format!("(SELECT {kept} FROM (SELECT {sql} AS v) q)")))
+    // `OFFSET 0`: PostgreSQL would work it out again at each place that has `v`.
+    Ok((
+        kind,
+        format!("(SELECT {kept} FROM (SELECT {sql} AS v OFFSET 0) q)"),
+    ))
 }
 
 struct Value {
@@ -444,8 +500,41 @@ impl<'a> Reader<'a> {
                 otherwise,
             } => self.choice(at, when, then, otherwise)?,
             Piece::Function { name, of } => self.call(at, *name, of)?,
+            Piece::Related(related) => self.gathered(at, related)?,
             Piece::Close => return Err(refused(Reason::FormulaValueMissing)),
         })
+    }
+
+    fn gathered(&self, at: usize, related: &Related) -> Result<Value> {
+        let place = self.place(at);
+        if self.depth > 0 || self.pieces.len() > 1 {
+            return Err(Error::invalid(Reason::FormulaPieces).on(place));
+        }
+        let unknown = |name: &str| Error::invalid(Reason::UnknownProperty).on(name);
+        let rows = self.around.related(related);
+        let rows = rows.ok_or_else(|| unknown(&format!("{place}.from")))?;
+        let select = |what: &str| format!("(SELECT {what} FROM {})", rows.from);
+        let (expected, sql) = match related.gathering {
+            Gathering::Count => {
+                return Ok(Value::new(Kind::Number, select("count(*)::numeric")));
+            }
+            Gathering::Sum => (Kind::Number, "COALESCE(sum({}), 0)"),
+            Gathering::Average => (Kind::Number, "avg({})"),
+            Gathering::Smallest => (Kind::Number, "min({})"),
+            Gathering::Largest => (Kind::Number, "max({})"),
+            Gathering::First => (Kind::Date, "min({})"),
+            Gathering::Last => (Kind::Date, "max({})"),
+        };
+        let of = format!("{place}.of");
+        if related.of.is_none() {
+            return Err(Error::invalid(Common::Required).on(of));
+        }
+        let (found, value) = rows.value.as_ref().ok_or_else(|| unknown(&of))?;
+        if *found != expected {
+            let found = *found;
+            return Err(Error::invalid(Reason::FormulaKind { expected, found }).on(of));
+        }
+        Ok(Value::new(expected, select(&sql.replace("{}", value))))
     }
 
     fn choice(
@@ -650,6 +739,75 @@ mod tests {
 
         fn guard(&self, key: &str) -> Option<String> {
             (key == "big").then(|| "BIG".to_owned())
+        }
+
+        fn related(&self, related: &Related) -> Option<Rows> {
+            (related.from == "orders").then(|| Rows {
+                from: "orders g".to_owned(),
+                value: match related.of.as_deref() {
+                    Some("total") => Some((Kind::Number, "g.total".to_owned())),
+                    Some("day") => Some((Kind::Date, "g.day".to_owned())),
+                    _ => None,
+                },
+            })
+        }
+    }
+
+    fn gathering(gathering: &str, of: Option<&str>) -> Json {
+        json!({ "kind": "related", "from": "orders", "link": "account",
+                "gathering": gathering, "of": of })
+    }
+
+    #[test]
+    fn none_is_zero_for_a_sum_and_nothing_for_an_average() {
+        for (name, of, kind, expected) in [
+            ("count", None, Kind::Number, "count(*)::numeric"),
+            (
+                "sum",
+                Some("total"),
+                Kind::Number,
+                "COALESCE(sum(g.total), 0)",
+            ),
+            ("average", Some("total"), Kind::Number, "avg(g.total)"),
+            ("last", Some("day"), Kind::Date, "max(g.day)"),
+        ] {
+            let found = sql(json!([gathering(name, of)]));
+            assert_eq!(found, (kind, format!("(SELECT {expected} FROM orders g)")));
+        }
+    }
+
+    #[test]
+    fn what_is_gathered_is_alone_and_of_the_right_kind() {
+        let sum = gathering("sum", Some("total"));
+        let mut elsewhere = sum.clone();
+        elsewhere["from"] = json!("nowhere");
+        for (of, expected) in [
+            (
+                json!([sum, sign("plus"), number("1")]),
+                at("formula[0]", "formula_pieces"),
+            ),
+            (
+                json!([{ "kind": "function", "name": "round", "of": [[sum], [number("2")]] }]),
+                at("formula[0].of[0][0]", "formula_pieces"),
+            ),
+            (
+                json!([gathering("sum", None)]),
+                at("formula[0].of", "required"),
+            ),
+            (
+                json!([gathering("sum", Some("day"))]),
+                at("formula[0].of", "formula_kind"),
+            ),
+            (
+                json!([gathering("first", Some("nothing"))]),
+                at("formula[0].of", "unknown_property"),
+            ),
+            (
+                json!([elsewhere]),
+                at("formula[0].from", "unknown_property"),
+            ),
+        ] {
+            assert_eq!(refusal(of), expected);
         }
     }
 

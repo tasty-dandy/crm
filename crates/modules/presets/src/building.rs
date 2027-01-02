@@ -118,7 +118,7 @@ impl Board {
     ) -> Result<Option<Self>> {
         let properties = crm_schemas::fields_by_target(tx).await?;
         let records = tx.records().await?;
-        let Some(target) = fillable::find(&records, tables, target) else {
+        let Some(target) = fillable::find(&records, tables, target).map(Target::for_presets) else {
             return Ok(None);
         };
         let sources = source::all(&records, tables, &properties, &target);

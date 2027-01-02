@@ -7,7 +7,10 @@ import {
   changedFilling,
   choicePiece,
   fillingFor,
+  fillingOf,
+  formulaOf,
   functionPiece,
+  gatheringOf,
   isFormula,
   isNumbered,
   moved,
@@ -62,21 +65,53 @@ describe("a formula made with buttons", () => {
   });
 
   test("by hand, what the formula was does not count", () => {
-    const hand = { ...BY_HAND, formula: [field("price")] };
-    expect(sameFilling({ ...hand, formula: [] }, { ...hand, formula: [field("price")] })).toBe(true);
-    expect(sameFilling({ ...BY_HAND, filled_by: "formula" }, { ...BY_HAND, filled_by: "formula", formula: [times] })).toBe(false);
+    const hand = { ...BY_HAND, type: "number" } as const;
+    expect(sameFilling(hand, { ...hand, formula: [field("price")] })).toBe(true);
+    const formula = { ...hand, filled_by: "formula" } as const;
+    expect(sameFilling(formula, { ...formula, formula: [times] })).toBe(false);
     expect(isFormula({ type: "link", filled_by: "formula" })).toBe(false);
   });
 
   test("only a text is numbered, and what it counts from is kept as typed", () => {
-    const numbered = { ...BY_HAND, ...changedFilling(BY_HAND, "filled_by", "number") };
-    expect(isNumbered({ type: "text", ...numbered })).toBe(true);
-    expect(isNumbered({ type: "date", ...numbered })).toBe(false);
+    const numbered = { ...BY_HAND, ...changedFilling(BY_HAND, "filled_by", "number"), type: "text" } as const;
+    expect(isNumbered(numbered)).toBe(true);
+    expect(isNumbered({ ...numbered, type: "date" })).toBe(false);
     expect(fillingFor("date", numbered)).toEqual({ filled_by: "hand" });
     expect(fillingFor("text", numbered)).toEqual({});
     const from = { ...numbered, ...changedFilling(numbered, "numbering.start", 4000) };
     expect(from.numbering).toMatchObject({ start: 4000, counter: null });
     expect(sameFilling(numbered, from)).toBe(false);
     expect(changedFilling(numbered, "required", true)).toBeNull();
+  });
+});
+
+describe("what comes from the records that lead there", () => {
+  const related: FormulaPiece = {
+    kind: "related",
+    from: "m_sales.order",
+    link: "extended.account",
+    guard: "delivered",
+    gathering: "sum",
+    of: "extended.total",
+  };
+
+  test("the lines of the grid tell the same formula", () => {
+    const draft = { ...fillingOf({ formula: [related], numbering: null }), type: "number" } as const;
+    expect(draft.gathered_from).toBe("m_sales.order:extended.account");
+    expect(formulaOf(draft)).toEqual([related]);
+    expect(formulaOf({ ...draft, gathering: "count" })).toEqual([{ ...related, gathering: "count", of: null }]);
+  });
+
+  test("other records have other guards and other fields", () => {
+    expect(changedFilling(BY_HAND, "gathered_from", "contacts:extended.account")).toEqual({
+      gathered_from: "contacts:extended.account",
+      gathered_guard: "",
+      gathered_of: "",
+    });
+  });
+
+  test("a date is not added up, and a text comes from nowhere", () => {
+    expect(gatheringOf({ type: "date", gathering: "sum" })).toBe("first");
+    expect(isFormula({ type: "text", filled_by: "related" })).toBe(false);
   });
 });

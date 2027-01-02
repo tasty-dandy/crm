@@ -90,6 +90,8 @@ export default {
   nowhere: "Aucune fiche",
   unused: "Inutilisée",
   usedBy: "Utilisée par",
+  /** Under a family of the menu that has nothing. */
+  noneYet: "Rien pour l'instant",
   noUser: "Aucun champ",
   archivedUser: (user: string) => `${user} (archivé)`,
   tree: "Hiérarchie",

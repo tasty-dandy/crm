@@ -109,6 +109,7 @@ export default {
     `${what} Première fois : ${when.charAt(0).toLowerCase()}${when.slice(1)}.`,
 
   fill: "Remplir avec un service",
+  addressesLeave: "Ce qui est tapé dans une adresse est envoyé à un service public français (Géoplateforme, IGN), pour la France seulement. Le nom du client n'est jamais envoyé.",
   noService: "Aucun",
   receivesNothing: "Ne reçoit rien",
   plugOne: "Choisissez au moins un champ à remplir.",

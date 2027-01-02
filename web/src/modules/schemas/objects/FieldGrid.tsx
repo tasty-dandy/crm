@@ -66,7 +66,15 @@ import {
   sameApproval,
 } from "./approval.ts";
 import { leadsToPeople } from "../people.ts";
-import { BY_HAND, changedFilling, type Filling, fillingFor, fillingOf, sameFilling } from "../formula/pieces.ts";
+import {
+  BY_HAND,
+  changedFilling,
+  type Filling,
+  fillingFor,
+  fillingOf,
+  fillingValues,
+  sameFilling,
+} from "../formula/pieces.ts";
 import { asCalculated, replacedBy, Replacing, useFormula } from "./formula.tsx";
 import { Marking, numberedBy, useNumbering } from "./numbering.tsx";
 import { NO_PEOPLE, peopleToSend, samePeople } from "./people.ts";
@@ -458,7 +466,7 @@ function AddedField({ table, field, used, form }: AddedProps & { form: FieldForm
     ...approvalValues(draft),
     ...oneRowValues(draft),
     ...fileValues(draft),
-    filled_by: draft.filled_by,
+    ...fillingValues(draft),
     ...numbering.values,
     ...tried.values,
     ...(list && draft.type === "list" && { list: named(list.labels) }),
@@ -899,7 +907,7 @@ function NewField({ table, group, form }: NewProps & { form: FieldForm }) {
     ...approvalValues(draft),
     ...oneRowValues(draft),
     ...fileValues(draft),
-    filled_by: draft.filled_by,
+    ...fillingValues(draft),
     ...numbering.values,
     ...tried.values,
     ...kind.values,

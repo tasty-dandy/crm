@@ -591,6 +591,7 @@ impl Steps {
                 self.tie(table, &of, &column);
             }
             self.added.push(format!("ALTER TABLE {table} {add};"));
+            // What leads to a record is found from it.
             if field.field_type == FieldType::Link {
                 self.added
                     .push(format!("CREATE INDEX ON {table} (\"{column}\");"));

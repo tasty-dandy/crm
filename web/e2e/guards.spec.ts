@@ -29,7 +29,7 @@ test("an administrator names conditions, and sees who meets them", async ({ page
   // Among the objects.
   await claire.open(page, "objets");
   const guards = await opened(page, "Guards");
-  await expect(guards.getByText("Un guard est une condition qui a un nom.")).toBeVisible();
+  await expect(guards.getByText("Rien pour l'instant")).toBeVisible();
   await guards.getByRole("link", { name: "Nouveau guard" }).click();
   await nameIt(page, "Client restaurateur");
   await expect(page.getByText("Quand est-il rempli ?")).toBeVisible();

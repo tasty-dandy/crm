@@ -45,11 +45,17 @@ struct ListQuery {
     industry: Option<String>,
     /// Only those with a value that does not respect what this property asks.
     off_rule: Option<Uuid>,
+    /// Only those that a calculated field comes from: the field, then its record.
+    counted_by: Option<String>,
     /// Key of a guard that they meet.
     guard: Option<String>,
     /// `true` lists archived accounts instead of active ones.
     #[serde(default)]
     archived: bool,
+    /// A calculated field: `extended.revenue`.
+    sort: Option<String>,
+    #[serde(default)]
+    descending: bool,
     limit: Option<i64>,
     #[serde(default)]
     offset: i64,
@@ -82,6 +88,8 @@ async fn list(
         assigned_user_id: query.assigned_user_id,
         industry: query.industry,
         off_rule: query.off_rule,
+        counted_by: query.counted_by,
+        by: crm_schemas::by_field(query.sort.as_deref(), query.descending),
         narrowing: Narrowing::read(query.guard, &all),
         people: crm_schemas::people_asked(&all),
         archived: query.archived,

@@ -20,6 +20,7 @@ import { RecordLockNote } from "./lock.tsx";
 import { MeasuredCell, MeasuredFilter, useMeasures } from "./measured.tsx";
 import { useSchemas } from "../schemas/queries.ts";
 import { PeopleFilter } from "../schemas/People.tsx";
+import { COUNTED_BY } from "../schemas/countedBy.ts";
 import { OFF_RULE } from "../schemas/offRule.ts";
 import { useListing } from "./listing.ts";
 import { useRecords } from "./queries.ts";
@@ -120,6 +121,7 @@ export function RecordList<Item extends { id: string }>({
   const names = {
     recherche: "search",
     [OFF_RULE]: "off_rule",
+    [COUNTED_BY]: "counted_by",
     guard: "guard",
     ...Object.fromEntries(Object.entries(filters).map(([key, { name }]) => [name, key])),
     ...Object.fromEntries(offered.map(({ key, name }) => [name, key])),
@@ -267,6 +269,9 @@ export function RecordList<Item extends { id: string }>({
         {value(OFF_RULE) && (
           <OffRule field={value(OFF_RULE)} onClear={() => set(OFF_RULE, "")} />
         )}
+        {value(COUNTED_BY) && (
+          <CountedBy of={value(COUNTED_BY)} onClear={() => set(COUNTED_BY, "")} />
+        )}
         {value("guard") && (
           <GuardFilter guard={value("guard")} onClear={() => set("guard", "")} />
         )}
@@ -343,14 +348,25 @@ export function RecordList<Item extends { id: string }>({
   );
 }
 
-/** Only those that do not respect what this field asks are shown. */
-function OffRule({ field, onClear }: { field: string; onClear: () => void }) {
+function useFieldName(field: string): string {
   const fields = useSchemas().data?.flatMap((schema) => schema.fields);
   const name = fields?.find(({ id }) => id === field)?.labels;
-  return (
-    <span className="row">
-      <strong>{t.norms.listed(name ? named(name) : "…")}</strong>
-      <Button onClick={onClear}>{t.norms.seeAll}</Button>
-    </span>
-  );
+  return name ? named(name) : "…";
 }
+
+const Kept = ({ which, onClear }: { which: string; onClear: () => void }) => (
+  <span className="row">
+    <strong>{which}</strong>
+    <Button onClick={onClear}>{t.norms.seeAll}</Button>
+  </span>
+);
+
+/** Only those that do not respect what this field asks are shown. */
+const OffRule = ({ field, onClear }: { field: string; onClear: () => void }) => (
+  <Kept which={t.norms.listed(useFieldName(field))} onClear={onClear} />
+);
+
+/** Only those that a calculated field comes from. `of`: the field, then its record. */
+const CountedBy = ({ of, onClear }: { of: string; onClear: () => void }) => (
+  <Kept which={t.formulas.countedIn(useFieldName(of.split(":")[0]!))} onClear={onClear} />
+);

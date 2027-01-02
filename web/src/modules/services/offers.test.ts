@@ -7,6 +7,7 @@ const offer = (module: string | null, key: string): ServiceOffer => ({
   key,
   labels: { fr: key },
   module,
+  category: null,
   context: [],
   undoable: module === null,
   lasts: false,

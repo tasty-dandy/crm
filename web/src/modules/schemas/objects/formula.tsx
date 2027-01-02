@@ -9,7 +9,7 @@ import { named } from "../../../i18n/names.ts";
 import type { Property } from "../../../property-grid/index.ts";
 import { Button, Dialog } from "../../../ui/controls.tsx";
 import { Composer } from "../formula/Composer.tsx";
-import { type Filling, isFormula, isNumbered } from "../formula/pieces.ts";
+import { type Filling, formulaOf, isFormula, isGathered, isNumbered, sourceOf } from "../formula/pieces.ts";
 import { useFormulaChoices } from "../formula/queries.ts";
 import { formulaText } from "../formula/text.ts";
 import { NO_APPROVAL } from "./approval.ts";
@@ -19,6 +19,14 @@ import { NO_ONE_ROW } from "./oneRow.ts";
 
 /** In the words of the server. */
 const FORMULA = "formula";
+
+/** The lines that tell what is gathered, by the part of the formula that the server refuses. */
+const PARTS: Record<string, string> = {
+  "formula[0].from": "gathered_from",
+  "formula[0].link": "gathered_from",
+  "formula[0].guard": "gathered_guard",
+  "formula[0].of": "gathered_of",
+};
 
 interface Draft extends Filling {
   type: FieldType;
@@ -45,6 +53,7 @@ export function useFormula({
   const calculated = isFormula(draft);
   const choices = useFormulaChoices(target, field, calculated).data;
   const { formula } = draft;
+  const source = sourceOf(choices, draft);
   const asked = {
     [FORMULA]: ({ key, label, group }: Property): Property[] => [
       {
@@ -66,6 +75,9 @@ export function useFormula({
     ],
     // Asked when it is saved, with how many there are.
     "formula.known": (): Property[] => [],
+    // Only those of the records that were chosen.
+    gathered_guard: (asked: Property) => [among(asked, source?.guards)],
+    gathered_of: (asked: Property) => [among(asked, source?.fields)],
   };
   return {
     asked,
@@ -73,7 +85,9 @@ export function useFormula({
     about: (error: unknown) =>
       calculated && error instanceof ApiError && error.field?.startsWith(FORMULA) === true,
     errorsOf(error: unknown, properties: Property[]): Record<string, string> {
-      return this.about(error) ? { [FORMULA]: messageOf(error) } : errorsOf(error, properties);
+      if (!this.about(error)) return errorsOf(error, properties);
+      const part = isGathered(draft) ? (PARTS[(error as ApiError).field!] ?? "filled_by") : FORMULA;
+      return { [part]: messageOf(error) };
     },
     composer: composing && (
       <Composer
@@ -92,11 +106,18 @@ export function useFormula({
   };
 }
 
+/** The choices that are still there. */
+function among(asked: Property, those: { key: string }[] = []): Property {
+  if (asked.type !== "choice") return asked;
+  const keys = new Set(those.map(({ key }) => key));
+  return { ...asked, choices: asked.choices.filter(({ value }) => keys.has(value)) };
+}
+
 /** What to send of it: nobody types the value, so nothing is asked of whoever would. */
 export const asCalculated = (draft: Draft) =>
   isFormula(draft) || isNumbered(draft)
     ? {
-        formula: isFormula(draft) ? draft.formula : [],
+        formula: formulaOf(draft),
         ...numberingToSend(draft),
         multiple: false,
         required: false,

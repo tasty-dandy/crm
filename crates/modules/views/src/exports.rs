@@ -155,6 +155,7 @@ impl From {
                     columns.map(|all| all.split(',').map(str::to_owned).collect());
                 let guard = taken(&mut parameters, "guard");
                 let off_rule = taken(&mut parameters, "off_rule");
+                let counted_by = taken(&mut parameters, "counted_by");
                 let off_rule = off_rule.map(|id| id.parse()).transpose();
                 let record = views::record(tx, object).await?;
                 ctx.require(record.table.read)?;
@@ -164,6 +165,7 @@ impl From {
                 let asked = views::Asked {
                     page,
                     guard,
+                    counted_by,
                     off_rule: off_rule.map_err(|_| Error::NotFound)?,
                     ..asked
                 };

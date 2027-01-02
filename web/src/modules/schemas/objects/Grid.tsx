@@ -90,7 +90,7 @@ export function Grid({ making, lock, warning, done, onSubmit, errors, ...props }
           text: <span className="notices">{notices}</span>,
         },
       })}
-      texts={{ yes: t.common.yes, no: t.common.no, choose: t.objects.choose }}
+      texts={{ yes: t.common.yes, no: t.common.no, choose: t.objects.choose, required: t.common.required }}
       locale={culture}
     />
   );

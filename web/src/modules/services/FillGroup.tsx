@@ -2,7 +2,6 @@
 import { useId, useState } from "react";
 import type { FilledField } from "../../api/types/FilledField.ts";
 import type { FillView } from "../../api/types/FillView.ts";
-import type { Service } from "../../api/types/Service.ts";
 import type { StructureTable } from "../../api/types/StructureTable.ts";
 import { ApiError } from "../../api/error.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -21,8 +20,18 @@ import { useModuleLock } from "../schemas/objects/ModuleGrid.tsx";
 import { reachOf } from "../schemas/objects/needs.ts";
 import { useObject } from "../schemas/objects/scope.ts";
 import { takesOneText } from "./draft.ts";
-import { fillAddress, fullName, useFills, useServiceChange, useServices } from "./queries.ts";
+import { fillAddress, fullName, useFills, useNativeFillers, useServiceChange, useServices } from "./queries.ts";
 import "./services.css";
+
+/** What can fill the table: a service of a module, or of the CRM. */
+interface Filler {
+  /** Full name. */
+  name: string;
+  label: string;
+  gives: string[];
+  /** What it is for, when the CRM proposes it. */
+  category?: string;
+}
 
 /** A field that can receive something. */
 interface Target {
@@ -46,23 +55,42 @@ export function useFillGroup(table: StructureTable): { groups: Group[]; properti
   const reads = can("schemas.write");
   const locked = useModuleLock() !== null;
   const services = useServices(reads).data;
+  const fillers = useNativeFillers(reads).data;
   const fills = useFills().data;
   const objects = usePresetObjects().data;
   const modules = useOwnModules().data;
   const native = objects?.find(({ target }) => target === table.target);
-  if (!reads || !services || !fills || !modules || !native || isElsewhere(scope, table)) {
+  if (!reads || !services || !fillers || !fills || !modules || !native || isElsewhere(scope, table)) {
     return { groups: [], properties: [] };
   }
   const fill = fills.find(({ target }) => target === native.target) ?? null;
   // A table of the CRM takes the services of any module, that goes with its own.
   const own = modules.some(({ key }) => key === table.block);
   const reach = reachOf(modules, table.block);
-  const suited = services.filter(
-    (service) =>
-      fullName(service) === fill?.service ||
-      (service.definition.effect === "reads" &&
-        takesOneText(service.definition) &&
-        (!own || reach.includes(service.module))),
+  const suited: Filler[] = services
+    .filter(
+      (service) =>
+        fullName(service) === fill?.service ||
+        (service.definition.effect === "reads" &&
+          takesOneText(service.definition) &&
+          (!own || reach.includes(service.module))),
+    )
+    .map((service) => ({
+      name: fullName(service),
+      label: named(service.labels),
+      gives: service.definition.gives,
+    }));
+  // That of the CRM finds addresses: it is for the table that keeps what it says of them.
+  const isForIt = native.fields.some(({ found }) => found);
+  suited.unshift(
+    ...fillers
+      .filter(({ name }) => isForIt || name === fill?.service)
+      .map(({ name, labels, category, gives }) => ({
+        name,
+        label: named(labels),
+        category: named(category),
+        gives,
+      })),
   );
   if (!fill && (locked || suited.length === 0)) return { groups: [], properties: [] };
   const targets = [
@@ -108,7 +136,7 @@ function Fill({
 }: {
   target: string;
   fill: FillView | null;
-  services: Service[];
+  services: Filler[];
   targets: Target[];
   locked: boolean;
   saved: boolean;
@@ -123,8 +151,8 @@ function Fill({
     plugs: plugsOf(fill?.fields ?? []),
   });
   const { chosen, plugs } = draft;
-  const service = services.find((one) => fullName(one) === chosen);
-  const outputs = service?.definition.gives ?? [];
+  const service = services.find((one) => one.name === chosen);
+  const outputs = service?.gives ?? [];
   const fields: FilledField[] = targets.flatMap(({ key }) => {
     const output = plugs[key];
     return output && outputs.includes(output) ? [{ output, field: key }] : [];
@@ -146,7 +174,7 @@ function Fill({
   if (locked) {
     return (
       <div className="stack tight">
-        <span id={control.id}>{service ? named(service.labels) : chosen}</span>
+        <span id={control.id}>{service?.label ?? chosen}</span>
         <ul>
           {fields.map(({ field, output }) => (
             <li key={field}>
@@ -164,17 +192,29 @@ function Fill({
         className="pg-input"
         value={chosen}
         onChange={({ target: { value } }) => {
-          setTyped({ ...draft, chosen: value });
+          const next = services.find((one) => one.name === value);
+          // What the CRM proposes knows the fields: nobody has to plug them.
+          const known = next?.category !== undefined && next.name !== chosen;
+          const usual = targets.filter(({ key }) => next?.gives.includes(key));
+          setTyped({
+            chosen: value,
+            plugs: known ? Object.fromEntries(usual.map(({ key }) => [key, key])) : plugs,
+          });
           if (error) save.reset();
         }}
       >
         <option value="">{t.services.noService}</option>
         {services.map((one) => (
-          <option key={one.id} value={fullName(one)}>
-            {named(one.labels)}
+          <option key={one.name} value={one.name}>
+            {one.label}
           </option>
         ))}
       </select>
+      {service?.category && (
+        <p className="muted">
+          <span className="chip module">{service.category}</span> {t.services.addressesLeave}
+        </p>
+      )}
       {service &&
         targets.map(({ key, name }) => (
           <div key={key} className="fill-line">
