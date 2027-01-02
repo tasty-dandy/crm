@@ -77,7 +77,8 @@ async fn an_object_has_the_menu_of_the_screen(pool: PgPool) {
     }
     let sales = opened(&claude, &found(&claude, "", "Ventes").await).await;
     assert_eq!(menu(&sales)[0], "update_module");
-    assert_eq!(menu(&sales).len(), 9);
+    assert!(menu(&sales).contains(&"add_workflow".to_owned()));
+    assert_eq!(menu(&sales).len(), 10);
 
     // Its records are read, even before anything leads to them in the menu.
     let views = read(&claude, "").await;
