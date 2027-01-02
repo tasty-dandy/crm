@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useSyncExternalStore } from "react";
 import { useTenant } from "../../core/tenant.ts";
+import type { Action } from "../../api/types/Action.ts";
 import type { ChangesToApprove } from "../../api/types/ChangesToApprove.ts";
 import type { DuplicateRule } from "../../api/types/DuplicateRule.ts";
 import type { FieldType } from "../../api/types/FieldType.ts";

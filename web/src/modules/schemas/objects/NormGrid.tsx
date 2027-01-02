@@ -111,7 +111,7 @@ const groupsWith = (translated: Group[], tried: Group[]): Group[] => [
 
 /** A norm that the tenant made: it can go once no field has it. */
 export function NormGrid({ norm, actions }: { norm: Norm; actions: Action<NormDeed>[] }) {
-  const deletion = deedOf(actions, "delete");
+  const [changing, deletion] = [deedOf(actions, "change"), deedOf(actions, "delete")];
   const { tenant, production, path, perform } = useTenant();
   const { scope, arrival } = useObject();
   const navigate = useNavigate();
@@ -131,7 +131,7 @@ export function NormGrid({ norm, actions }: { norm: Norm; actions: Action<NormDe
   const tried = useTry(locked ? null : { pattern: draft.pattern });
   const url = `/schemas/norms/${norm.key}`;
   const save = useSchemaChange(
-    (input: NormUpdate) => perform(deedOf(actions, "change"), "PUT", url, input),
+    (input: NormUpdate) => perform(changing, "PUT", url, input),
     () => {
       setTyped(null);
       setDone(t.objects.saved);
