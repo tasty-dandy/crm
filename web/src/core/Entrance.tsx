@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Skyline } from "../ui/art.tsx";
+import { LegalLinks } from "./legal.tsx";
 
 /** Frame of the pages seen before entering a tenant. */
 export function Entrance({
@@ -21,7 +22,10 @@ export function Entrance({
           <p>{intro}</p>
         </div>
       </header>
-      <main>{children}</main>
+      <main>
+        {children}
+        <LegalLinks />
+      </main>
     </div>
   );
 }

@@ -24,6 +24,7 @@ import { EventCatalogue } from "./core/EventCatalogue.tsx";
 import { FORGOTTEN_PAGE, ForgottenPassword } from "./core/ForgottenPassword.tsx";
 import { Home } from "./core/Home.tsx";
 import { Invitation } from "./core/Invitation.tsx";
+import { LEGAL_PAGE, LegalText, NOTICE_PAGE, TERMS_PAGE } from "./core/legal.tsx";
 import { Journal, JournalEntry } from "./core/Journal.tsx";
 import { Members } from "./core/Members.tsx";
 import { ProviderReturn } from "./core/oidc.tsx";
@@ -39,6 +40,7 @@ import { Settings } from "./core/Settings.tsx";
 import { SignUp } from "./core/SignUp.tsx";
 import { usePlace } from "./core/site.ts";
 import { TenantSettings } from "./core/TenantSettings.tsx";
+import { WithTerms } from "./core/TermsToAccept.tsx";
 import { FirstPage, TenantShell, UnknownPage } from "./core/TenantShell.tsx";
 import { WithCulture } from "./core/WithCulture.tsx";
 import { FeedPage } from "./modules/feed/FeedPage.tsx";
@@ -119,7 +121,18 @@ const everywhere = [
   { path: "/invitation", element: <Invitation /> },
   { path: FORGOTTEN_PAGE, element: <ForgottenPassword /> },
   { path: "/relais", element: <Relay /> },
+  { path: TERMS_PAGE, element: <LegalText document="terms" /> },
+  { path: NOTICE_PAGE, element: <LegalText document="notice" /> },
 ];
+/** Nothing there as long as the person has new terms of use to accept. */
+const afterTerms = (children: RouteObject[]): RouteObject => ({
+  element: (
+    <WithTerms>
+      <Outlet />
+    </WithTerms>
+  ),
+  children,
+});
 /** Outside a tenant, in the language of the browser. */
 const inBrowserCulture = (children: RouteObject[]): RouteObject => ({
   element: (
@@ -133,25 +146,32 @@ const inBrowserCulture = (children: RouteObject[]): RouteObject => ({
 const generalAddress = () => [
   inBrowserCulture([
     ...everywhere,
-    { path: "/", element: <Home /> },
-    { path: "/connexion", element: <Home /> },
-    { path: "/compte/:id", element: <Home /> },
-    { path: "/compte/:id/administrateurs", element: <CustomerAdmins /> },
-    { path: MY_SIGN_IN_PAGE, element: <MySignIn /> },
     { path: "/inscription", element: <SignUp /> },
-    { path: AUTHORIZE_PAGE, element: <AuthorizeAgent modules={modules} /> },
-    { path: "/administration", element: <Administration page="site" /> },
-    { path: "/administration/pays", element: <Administration page="countries" /> },
-    { path: "/administration/comptes-clients", element: <Administration page="customers" /> },
-    { path: "/administration/comptes-clients/:id", element: <Administration page="customer" /> },
-    { path: "/administration/traduction", element: <Administration page="translation" /> },
-    { path: "/administration/e-mails", element: <Administration page="mailer" /> },
-    { path: "/administration/sauvegardes", element: <Administration page="backups" /> },
-    { path: "/administration/codes-perdus", element: <Administration page="lostCodes" /> },
-    { path: "/administration/serveurs", element: <Administration page="servers" /> },
-    { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
-    { path: "/administration/serveurs/:id", element: <Administration page="server" /> },
-    { path: "/administration/serveurs/:id/modifier", element: <Administration page="editServer" /> },
+    // Whoever administers the CRM can still correct them.
+    { path: LEGAL_PAGE, element: <Administration page="legal" /> },
+    { path: `${LEGAL_PAGE}/editeur`, element: <Administration page="legalPublisher" /> },
+    { path: `${LEGAL_PAGE}/:document/versions`, element: <Administration page="legalVersions" /> },
+    { path: `${LEGAL_PAGE}/:document/:language`, element: <Administration page="legalDraft" /> },
+    afterTerms([
+      { path: "/", element: <Home /> },
+      { path: "/connexion", element: <Home /> },
+      { path: "/compte/:id", element: <Home /> },
+      { path: "/compte/:id/administrateurs", element: <CustomerAdmins /> },
+      { path: MY_SIGN_IN_PAGE, element: <MySignIn /> },
+      { path: AUTHORIZE_PAGE, element: <AuthorizeAgent modules={modules} /> },
+      { path: "/administration", element: <Administration page="site" /> },
+      { path: "/administration/pays", element: <Administration page="countries" /> },
+      { path: "/administration/comptes-clients", element: <Administration page="customers" /> },
+      { path: "/administration/comptes-clients/:id", element: <Administration page="customer" /> },
+      { path: "/administration/traduction", element: <Administration page="translation" /> },
+      { path: "/administration/e-mails", element: <Administration page="mailer" /> },
+      { path: "/administration/sauvegardes", element: <Administration page="backups" /> },
+      { path: "/administration/codes-perdus", element: <Administration page="lostCodes" /> },
+      { path: "/administration/serveurs", element: <Administration page="servers" /> },
+      { path: "/administration/serveurs/nouveau", element: <Administration page="newServer" /> },
+      { path: "/administration/serveurs/:id", element: <Administration page="server" /> },
+      { path: "/administration/serveurs/:id/modifier", element: <Administration page="editServer" /> },
+    ]),
   ]),
   { path: "/:slug", ...tenantPages },
 ];

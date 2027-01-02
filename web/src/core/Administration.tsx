@@ -29,6 +29,9 @@ import { CustomerPage } from "./CustomerPage.tsx";
 import { Customers } from "./Customers.tsx";
 import { CUSTOMERS_PAGE } from "./customers.ts";
 import { Entrance } from "./Entrance.tsx";
+import { LEGAL_PAGE } from "./legal.tsx";
+import { LegalDraftPage } from "./LegalDraft.tsx";
+import { LegalPublisherPage, LegalTexts, LegalVersions } from "./LegalTexts.tsx";
 import { LostCodes } from "./LostCodes.tsx";
 import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
 import { profileQuery } from "./queries.ts";
@@ -54,6 +57,10 @@ const PAGES = {
   mailer: <Mailer />,
   backups: <NightlyBackups />,
   lostCodes: <LostCodes />,
+  legal: <LegalTexts />,
+  legalPublisher: <LegalPublisherPage />,
+  legalDraft: <LegalDraftPage />,
+  legalVersions: <LegalVersions />,
   servers: <Servers />,
   newServer: <NewServer />,
   server: <ServerPage />,
@@ -147,6 +154,13 @@ function Shell({ profile: { user }, page }: { profile: Profile; page: Page }) {
           <Link to="/administration/codes-perdus" aria-current={here("lostCodes")}>
             <IconTile icon="key" color="orange" />
             {t.entrance.lostCodes}
+          </Link>
+          <Link
+            to={LEGAL_PAGE}
+            aria-current={here("legal", "legalPublisher", "legalDraft", "legalVersions")}
+          >
+            <IconTile icon="page" color="blue" />
+            {t.legal.title}
           </Link>
         </div>
         <Link className="back" to="/?choix">

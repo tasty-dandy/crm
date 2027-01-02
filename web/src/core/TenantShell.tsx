@@ -17,6 +17,7 @@ import { type MenuItem, Modules, type ScreenModule, useModules } from "./module.
 import { GeneralLink, Moved, ToOwnAddress } from "./moves.tsx";
 import { BackupCodeUsed, MySignInLink } from "./MySignIn.tsx";
 import { accessQuery, profileQuery, signInPageQuery, useRefresh } from "./queries.ts";
+import { WithTerms } from "./TermsToAccept.tsx";
 import { TenantSignIn } from "./SignIn.tsx";
 import { basePath, usePlace } from "./site.ts";
 import { CopyBand } from "./SettingsLock.tsx";
@@ -43,7 +44,13 @@ export function TenantShell({ modules }: { modules: ScreenModule[] }) {
   const token = useToken();
   const slug = place.slug ?? params["slug"]!.toLowerCase();
   if (!place.slug && place.site.host) return <ToOwnAddress slug={slug} />;
-  if (token) return <SignedIn slug={slug} modules={modules} />;
+  if (token) {
+    return (
+      <WithTerms>
+        <SignedIn slug={slug} modules={modules} />
+      </WithTerms>
+    );
+  }
   return (
     <WithCulture culture={browserCulture()}>
       <TenantSignIn slug={slug} />
