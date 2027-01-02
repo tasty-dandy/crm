@@ -53,6 +53,11 @@ pub fn usual(max: Option<i32>) -> Keeping {
     }
 }
 
+/// For how many days other modules keep what they received, as the messages are.
+pub async fn usual_days(tx: &mut TenantTx) -> Result<i32> {
+    Ok(usual(store::max_days(tx).await?).days)
+}
+
 /// A duration that someone typed.
 fn checked_days(field: &'static str, days: Option<i32>) -> Result<i32> {
     let days = days.ok_or_else(|| Error::invalid(crm_kernel::Reason::Required).on(field))?;

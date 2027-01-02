@@ -3,6 +3,7 @@
 
 use axum::routing::get;
 use axum::{Json, Router};
+use crm_imports::published::{Followed, MOST, Refusals};
 use crm_kernel::Db;
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
@@ -13,7 +14,7 @@ use crate::listing::MAX_LINES;
 
 /// Of the contract. The first number is the one of the address: it changes the day when
 /// something has to go away, and the old address stays.
-const VERSION: &str = "1.12.0";
+const VERSION: &str = "1.13.0";
 
 pub fn routes() -> Router<Db> {
     Router::new().route("/openapi.json", get(async || Json(contract())))
@@ -40,6 +41,11 @@ Some fields only change once someone else accepts it. Saving a record then succe
 keeps the former value until that is done. The actions `accept_change`, `refuse_change` and \
 `withdraw_change` of the record tell the changes that the owner of the key can answer. Nobody \
 accepts their own, whether they asked for it here or on the screen.
+
+An **import** was set up in the CRM: it says where each column of a spreadsheet goes. Send a \
+file to its address, or ask for a trial first. The answer comes at once, with the `id` of the \
+run: ask for it until its `state` is no longer `running`, then read the rows that were \
+refused.
 
 The key of the API sees what its owner sees, within its access profile. What they do not see \
 is not there, as if it did not exist.
@@ -174,6 +180,7 @@ fn contract() -> Value {
         done["responses"]["409"] = json!({ "$ref": "#/components/responses/Conflict" });
         paths[path] = json!({ "get": described, "post": done });
     }
+    imports(&mut schemas, &mut paths);
     let problem = schemas.subschema_for::<Problem>();
     let refused = |description: &str| {
         json!({
@@ -185,7 +192,7 @@ fn contract() -> Value {
         "BadRequest": refused("The address cannot be read."),
         "Unauthorized": refused("The key is missing, or does not work any more."),
         "Forbidden": refused("The key is not allowed to do this."),
-        "NotFound": refused("There is no such view, record or section for this key."),
+        "NotFound": refused("There is no such view, record, section, import or run for this key."),
         "Invalid": refused("A parameter is refused: `field` says which one, `known` what it can be."),
         "Conflict": refused(
             "Not possible for now: `reason` says why, such as `changed_since` when someone \
@@ -206,7 +213,8 @@ fn contract() -> Value {
         "info": { "title": "CRM", "version": VERSION, "description": ABOUT },
         "servers": [{ "url": "/api/v1", "description": "At the address of the CRM" }],
         "security": [{ "key": [] }],
-        "tags": [{ "name": "views", "description": "What is in the menu of the CRM" }],
+        "tags": [{ "name": "views", "description": "What is in the menu of the CRM" },
+                 { "name": "imports", "description": "Files that fill the CRM" }],
         "paths": paths,
         "components": {
             "securitySchemes": { "key": {
@@ -217,6 +225,105 @@ fn contract() -> Value {
             "schemas": schemas.take_definitions(true),
         },
     })
+}
+
+/// What [`crm_imports`] answers to programs.
+fn imports(schemas: &mut SchemaGenerator, paths: &mut Value) {
+    let text = |name: &str, of: &str| {
+        json!({
+            "name": name, "in": "path", "required": true, "description": of,
+            "schema": { "type": "string" },
+        })
+    };
+    let option = |name: &str, of: &str, schema: Value| json!({ "name": name, "in": "query", "description": of, "schema": schema });
+    let import = text(
+        "import",
+        "The `name` of an import: the end of the address that its page shows.",
+    );
+    let run = text("run", "The `id` of a run.");
+    let binary = json!({ "schema": { "type": "string", "format": "binary" } });
+    let mut sent = call::<Followed>(
+        schemas,
+        "sendFile",
+        "Send a file to import",
+        "An `.xlsx` or a `.csv` file, of 50 MB and 100,000 rows at most. The good rows enter, and \
+            the others are refused. One file at a time for an import: `import_running` says \
+            that it is not done with the one before.",
+        &[
+            &import,
+            &option(
+                "trial",
+                "Nothing is saved: the run says what would happen.",
+                json!({ "type": "boolean", "default": false }),
+            ),
+            &option(
+                "file",
+                "The name of the file, for people.",
+                json!({ "type": "string" }),
+            ),
+        ],
+    );
+    sent["requestBody"] = json!({
+        "required": true, "content": { "application/octet-stream": binary },
+    });
+    let mut accepted = sent["responses"]["200"].take();
+    accepted["description"] = json!("Received: it goes on by itself.");
+    if let Some(responses) = sent["responses"].as_object_mut() {
+        responses.remove("200");
+        responses.insert("202".to_owned(), accepted);
+    }
+    sent["responses"]["409"] = json!({ "$ref": "#/components/responses/Conflict" });
+    let followed = call::<Followed>(
+        schemas,
+        "followRun",
+        "Follow a run",
+        "How far it is, then what it did.",
+        &[&import, &run],
+    );
+    let refused = call::<Refusals>(
+        schemas,
+        "listRefusedRows",
+        "Read the refused rows",
+        "In the order of the file, with all that is wrong with each of them.",
+        &[
+            &import,
+            &run,
+            &option(
+                "limit",
+                "How many rows to read at most.",
+                json!({ "type": "integer", "minimum": 1, "maximum": MOST, "default": 50 }),
+            ),
+            &option(
+                "offset",
+                "How many rows to leave out first: those that were already read.",
+                json!({ "type": "integer", "minimum": 0, "default": 0 }),
+            ),
+        ],
+    );
+    let mut file = call::<Refusals>(
+        schemas,
+        "downloadRefusedRows",
+        "Download the refused rows",
+        "An `.xlsx` file with the same columns, and what is wrong in one more. Once it is \
+            corrected, it can be sent as it is.",
+        &[&import, &run],
+    );
+    let xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    let mut content = json!({});
+    content[xlsx] = binary;
+    file["responses"]["200"]["content"] = content;
+    file["responses"]["409"] = json!({ "$ref": "#/components/responses/Conflict" });
+    for (path, method, mut call) in [
+        ("/imports/{import}", "post", sent),
+        ("/imports/{import}/runs/{run}", "get", followed),
+        ("/imports/{import}/runs/{run}/refusals", "get", refused),
+        ("/imports/{import}/runs/{run}/refusals/file", "get", file),
+    ] {
+        call["tags"] = json!(["imports"]);
+        let mut one = json!({});
+        one[method] = call;
+        paths[path] = one;
+    }
 }
 
 fn call<T: JsonSchema>(
@@ -307,6 +414,9 @@ mod tests {
             "programs rely on this, which needs an address of its own (/api/v2): {gone:#?}"
         );
         if std::env::var_os("PUBLISH_CONTRACT").is_some() {
+            // The order of the keys depends on how the program is built: always the same here.
+            let mut now = now;
+            now.sort_all_objects();
             let text = serde_json::to_string_pretty(&now).unwrap();
             std::fs::write(FILE, text + "\n").unwrap();
             return;

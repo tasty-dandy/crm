@@ -50,6 +50,7 @@ mod reason;
 mod routes;
 mod sending;
 mod sources;
+mod starting;
 mod store;
 mod timing;
 mod versions;
@@ -77,6 +78,7 @@ use crm_kernel::{
 use uuid::Uuid;
 
 pub use reason::Reason;
+pub use starting::{Starting, starting};
 
 /// Kind of a workflow among the settings that others use.
 pub const WORKFLOW: &str = "workflow";

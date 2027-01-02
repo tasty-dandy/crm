@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+crm-imports.workspace = true
 crm-kernel.workspace = true
 crm-presets.workspace = true
 crm-schemas.workspace = true

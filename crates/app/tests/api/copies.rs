@@ -18,7 +18,7 @@ const OFFER: &str = "/environments/copies";
 pub struct Company {
     pub client: Client,
     pub id: Uuid,
-    customer: Value,
+    pub customer: Value,
     pub git: std::sync::Arc<GitService>,
     pub main: Value,
 }

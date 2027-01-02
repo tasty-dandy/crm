@@ -11,6 +11,7 @@ export const PERMISSIONS = [
   "presets.write",
   "workflows.force",
   "relations.write",
+  "imports.run",
   "accounts.read",
   "accounts.write",
   "accounts.archive",

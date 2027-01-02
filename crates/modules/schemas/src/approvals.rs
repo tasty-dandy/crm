@@ -582,6 +582,33 @@ pub async fn cancel_record(tx: &mut TenantTx, object: &str, record: Uuid) -> Res
     cancel(tx, &waiting).await
 }
 
+/// What an event led to ask for this record, and that still waits, is asked no more.
+pub async fn cancel_asked_by(tx: &mut TenantTx, record: Uuid, root: Uuid) -> Result<()> {
+    lock(tx, record).await?;
+    let waiting: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT r.id FROM schemas.change_requests r
+         WHERE r.record_id = $1 AND r.state = 'waiting' AND EXISTS (
+             SELECT FROM kernel.events e
+             WHERE e.entity_id = r.id AND e.root_id = $2)",
+    )
+    .bind(record)
+    .bind(root)
+    .fetch_all(tx.conn())
+    .await?;
+    cancel(tx, &waiting).await
+}
+
+/// Whether this transaction asked for a change of this record that waits.
+pub async fn just_asked(tx: &mut TenantTx, record: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM schemas.change_requests
+                        WHERE record_id = $1 AND state = 'waiting' AND created_at = now())",
+    )
+    .bind(record)
+    .fetch_one(tx.conn())
+    .await?)
+}
+
 /// The same for rows that were just removed from a linked table.
 pub async fn rows_removed(tx: &mut TenantTx, rows: &[Uuid]) -> Result<()> {
     let waiting: Vec<Uuid> = sqlx::query_scalar(

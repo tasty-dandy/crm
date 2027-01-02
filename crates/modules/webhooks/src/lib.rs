@@ -53,6 +53,7 @@ pub use crm_openapi::{Contract, Field, Kind, Method, Model, Shape, Wrap};
 pub use proof::Proof;
 pub use reason::{Reason, Refusal};
 pub use receiving::{MAX_BODY as MAX_MESSAGE, Rehearsal, Rehearsed};
+pub use retention::usual_days;
 pub use store::{
     Exposed, Marks, Methods, Successive, exposed, methods, methods_in, successive, version_within,
 };

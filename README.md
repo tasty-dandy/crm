@@ -21,6 +21,7 @@ L'analyse des solutions existantes et les prochaines étapes sont dans la [feuil
 | `crates/modules/linked` | Les lignes des tables que chaque entreprise lie à un objet, le sien ou un du CRM |
 | `crates/modules/services` | Les services, avec une seule base : ceux du CRM sur les fiches, et ceux que chaque entreprise règle dans ses modules d'après un contrat OpenAPI, avec les tables qu'ils remplissent |
 | `crates/modules/webhooks` | Les services webhook : ce que d'autres logiciels envoient à l'entreprise, d'après leur contrat OpenAPI, et ce qui y est personnel |
+| `crates/modules/imports` | Les imports : un fichier Excel ou CSV remplit un objet, sans script |
 | `crates/modules/transactions` | Les transactions : ce que les modules font des messages reçus, rangés dans leurs tables en tout ou rien |
 | `crates/modules/agenda` | Les dates des fiches qui déclenchent un évènement, réglées par chaque entreprise, et leurs prochains départs |
 | `crates/modules/workflows` | Les workflows que chaque entreprise règle dans ses modules, sans code, et les fiches qui les suivent étape par étape. Moteur : `urban-workflow` |
@@ -770,6 +771,7 @@ Un champ comme un IBAN peut ne changer qu'une fois accepté par une autre person
 - **Plusieurs champs d'une même demande** vont ensemble : il faut pouvoir valider chacun.
 - **Seul dans l'entreprise**, l'auteur valide après confirmation, et l'historique le dit. L'exception cesse dès qu'une deuxième personne est active.
 - **Ne plus faire valider** un champ demande quoi faire de ce qui attend (`changes_wait`, puis `waiting_changes` : `accept` ou `cancel`). Archiver la fiche ou le champ, supprimer la ligne ou anonymiser la personne annule les demandes.
+- **Un import** compte une telle ligne comme mise à jour. L'annuler annule aussi ses demandes encore en attente.
 - **Les valeurs proposées** sont dans `schemas.proposed_values`, hors historique et hors copies, et disparaissent une fois la réponse donnée.
 - **Ne sont pas concernés** : les champs du CRM, les groupes de champs, les évènements, et les fiches livrées avec un module.
 
@@ -810,6 +812,36 @@ Le bouton « Exporter », à droite du titre d'une liste ou d'un widget « Liste
 | `GET /views/{objet}/export` | L'action `export` (grisée si la liste est vide), les colonnes RGPD, et s'il y a trop de lignes. Mêmes paramètres que la liste |
 | `POST /views/{objet}/export` | Le fichier. `keep` : les colonnes RGPD à garder |
 | `GET`, `POST /views/screens/{écran}/widgets/{clé}/export?record=` | Les mêmes, pour un widget |
+
+### Importer un fichier Excel ou CSV
+
+`crates/modules/imports`. Un **import** dit une fois où va chaque colonne, puis se relance avec chaque nouveau fichier. Il remplit les objets créés dans « Modules », pas encore les comptes et les contacts.
+
+- **Un droit à part**, « Importer un fichier Excel ou CSV » (`imports.run`), seul aux administrateurs au départ. Il n'ajoute rien aux autres : sans le droit de modifier l'objet, la personne ne voit pas ses imports. Un profil d'accès peut le donner à une connexion API.
+- **Ni réglage, ni version, ni copie** : un import se règle directement en production, et chaque environnement a les siens.
+- **Pas un second moteur** : une ligne est écrite par `crm_transactions::put`, comme un message reçu. Normes, listes, liens, évènements et historique sont donc ceux des écrans. Une transaction de base par ligne : elle entre en entier, ou pas du tout.
+- **Les doublons** sont ceux des règles de l'objet. L'import choisit seulement entre mettre à jour la fiche trouvée et ne pas y toucher.
+- **Le fichier** (`file.rs`) est lu hors de toute transaction : 50 Mio, 100 000 lignes, et une taille décompressée bornée. Une formule n'est jamais calculée, sa dernière valeur est lue.
+- **Le travail** (`work.rs`) se fait par petites parts, dans une file à lui (`Module::go_on`) : ni les autres entreprises ni les messages reçus ne l'attendent. Chaque ligne faite est marquée dans sa propre transaction : après un arrêt, il reprend sans rien doubler.
+- **Annuler** (`Module::bringing`, l'origine écrite sur chaque évènement) archive ce que le dernier passage a créé et remet les anciennes valeurs, sauf si quelqu'un a modifié la fiche depuis.
+- **Conservation** : le contenu d'une ligne acceptée est effacé aussitôt, celui d'un essai après 7 jours, celui d'une ligne refusée comme celui des messages reçus (`crm_webhooks::usual_days` : 90 jours, moins si l'entreprise l'a décidé), dans `keep_until`. Le numéro et la raison restent.
+- **Une ligne refusée attend quelqu'un** (`refusals.rs` pour les lire, `settling.rs` pour les régler). Ce n'est pas une règle « Refuser une action » (`crates/modules/refusals`) : une telle règle est une raison de refus parmi d'autres, `refused_by_rules`, et un import ne passe jamais outre. Trois façons de la régler, et elle entre alors dans le même passage, qui s'annule avec elle :
+  - la corriger seule : la réponse est immédiate et l'import ne retient rien ;
+  - dire une fois à quoi correspond un mot : l'import le retient, et les lignes qui l'ont sont reprises ;
+  - tout réessayer, après un réglage changé ailleurs, comme une valeur ajoutée à une liste.
+- **Réessayer** relit les lignes avec le réglage actuel de l'import, au nom de la personne qui le demande. Le travail passe par la même file (`runs.retrying`), et l'état du passage ne change pas : un programme qui l'a suivi jusqu'au bout n'est pas dérangé. Un passage plus récent ne retire rien aux anciens refus, mais une fiche changée depuis leur fichier demande une confirmation (`confirm_changed`, ou `changed_since_file` sur chaque ligne).
+- **Abandonner** une ligne est définitif. Elle reste visible. Annuler un passage abandonne aussi ses refus.
+- **Ce que la personne n'a pas le droit de voir** est masqué dans les refus, leur recherche et leur fichier : une colonne qui mène à un objet qu'elle ne lit pas, et toutes les colonnes si l'objet n'existe plus.
+- **Un champ masqué** se remplit comme un autre, et seul le CRM compare la valeur entière. L'annulation la remet sans la montrer. Dans les refus et dans les exemples du réglage, qui ne peut pas la voir en entier n'a que « •••• 0189 » : corriger la ligne sans y toucher garde la valeur du fichier. Son fichier des refus a le masque aussi : renvoyé tel quel, la ligne est refusée (`mask_typed`) au lieu de perdre la valeur sans le dire. Si la colonne va ensuite vers un champ qui n'est pas masqué, seule une personne qui voit ces valeurs peut régler les anciens refus (`masked_column_moved`).
+
+| Adresse | Rôle |
+|---|---|
+| `POST /api/v1/imports/{clé}?trial=true&file=nom` | Envoie le fichier, tel quel dans le corps. Rend son numéro de suivi. `trial=true` : rien n'est enregistré. Les écrans envoient leurs fichiers ici aussi |
+| `GET /api/v1/imports/{clé}/runs/{numéro}` | Où il en est, puis le compte |
+| `GET …/refusals`, `GET …/refusals/file` | Les lignes refusées, par pages ou en fichier, avec leur raison et les fiches en cause |
+| `GET /api/imports/runs/{passage}/refusals?group=&search=&abandoned=` | Pour l'écran : les mêmes, par raison, par mot cherché, ou celles abandonnées. `…/refusals/groups` : les raisons, avec leur compte |
+| `GET`, `PUT …/refusals/rows/{ligne}` | Toute la ligne, telle que dans le fichier. La corriger et l'importer : `cells` par titre, `confirmed` si la fiche a changé depuis |
+| `POST …/refusals/rows/{ligne}/abandon`, `POST …/refusals/words`, `POST …/refusals/retry` | L'abandonner, dire à quoi un mot correspond, tout réessayer |
 
 ### Widgets et rangement des écrans
 

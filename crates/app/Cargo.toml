@@ -26,6 +26,7 @@ crm-refusals.workspace = true
 crm-relations.workspace = true
 crm-workflows.workspace = true
 crm-presets.workspace = true
+crm-imports.workspace = true
 crm-linked.workspace = true
 crm-feed.workspace = true
 crm-records.workspace = true
@@ -44,6 +45,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 calamine.workspace = true
+rust_xlsxwriter.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true

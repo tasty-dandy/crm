@@ -1,0 +1,122 @@
+//! Files of spreadsheets that fill the objects of the tenant, without any script.
+//!
+//! - An **import** says once where each column goes. It is then run again with each new file.
+//!   It is settled right in the production: neither a setting, nor in a version, nor in a copy.
+//! - A **run** is a file that was sent, by the screen or by a program, at the same address. It
+//!   is read at once ([`file`]), and its rows then wait in the database.
+//! - Each row is what a message is for a transaction: it enters whole, or not at all, and it
+//!   is written by the same [`crm_transactions::put`], with the same norms, lists, links,
+//!   events and history as on the screens. Only what it gives was worked out from its cells
+//!   ([`plan`]) instead of a script. The messages that programs send are done one after the
+//!   other, and never wait for a file: rows have their own table, and their own turn ([`work`]).
+//! - The record that a row is already is told by the duplicate rules of the object, and by
+//!   nothing else.
+//! - A **trial** does all of it, and takes each row back.
+//! - A row that is refused stays so until someone settles it ([`settling`]): it is corrected,
+//!   tried again with the import as it is now, or given up. What enters then belongs to the
+//!   same run.
+//! - The last run of an import can be undone, but for what someone changed since.
+
+mod cell;
+mod convert;
+mod file;
+mod model;
+mod objects;
+mod plan;
+mod problem;
+pub mod published;
+mod reading;
+mod reason;
+mod receive;
+mod refusals;
+mod routes;
+mod runs;
+mod settling;
+mod store;
+mod work;
+
+use axum::Router;
+use crm_kernel::events::{BoxFuture, CalledOut, ObjectType};
+use crm_kernel::people::Person;
+use crm_kernel::{Context, Db, Migration, Module, Permission, Result, TenantTx};
+use crm_schemas::Table;
+
+pub use reason::Reason;
+
+/// To settle imports and to run them. What they write still needs the rights on the object.
+pub const RUN: Permission = Permission::new("imports.run");
+
+const IMPORT: &str = "import";
+const IMPORTS: &str = "imports.imports";
+
+pub struct Imports {
+    /// Those of the program, that links can lead to.
+    pub tables: &'static [Table],
+}
+
+impl Module for Imports {
+    fn name(&self) -> &'static str {
+        "imports"
+    }
+
+    fn dependencies(&self) -> &'static [&'static str] {
+        &[
+            "schemas",
+            "workflows",
+            "records",
+            "transactions",
+            "webhooks",
+        ]
+    }
+
+    fn migrations(&self) -> &'static [Migration] {
+        &[
+            Migration {
+                version: 1,
+                sql: include_str!("../migrations/0001_imports.sql"),
+            },
+            Migration {
+                version: 2,
+                sql: include_str!("../migrations/0002_settling.sql"),
+            },
+        ]
+    }
+
+    fn permissions(&self) -> &'static [Permission] {
+        &[RUN]
+    }
+
+    fn objects(&self) -> &'static [ObjectType] {
+        &objects::OBJECTS
+    }
+
+    /// Settled in the production, whatever is locked.
+    fn unlocked(&self) -> &'static [&'static str] {
+        &[IMPORTS]
+    }
+
+    /// Nothing but the files that wait, and what became of their rows.
+    fn derived(&self) -> &'static [&'static str] {
+        &["imports.runs", "imports.rows", "imports.keys"]
+    }
+
+    fn bringing(&self) -> &'static [&'static str] {
+        objects::BRINGING
+    }
+
+    fn go_on<'a>(&'a self, db: &'a Db, ctx: &'a Context) -> BoxFuture<'a, Result<CalledOut>> {
+        Box::pin(work::go_on(db, self.tables, ctx))
+    }
+
+    fn forget<'a>(&'a self, tx: &'a mut TenantTx, person: &'a Person) -> BoxFuture<'a, Result<()>> {
+        Box::pin(work::forget_person(tx, person))
+    }
+
+    fn routes(&self) -> Router<Db> {
+        routes::routes(self.tables)
+    }
+
+    fn published(&self) -> Option<Router<Db>> {
+        Some(published::routes(self.tables))
+    }
+}

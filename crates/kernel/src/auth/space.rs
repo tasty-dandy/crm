@@ -202,6 +202,17 @@ pub async fn check_change(db: &Db, ctx: &Context) -> Result<()> {
     check_entry(db, ctx.tenant_id, &Method::POST).await
 }
 
+/// What is left of the space that a tenant shares, from the last measures. `None` without
+/// any limit.
+pub async fn space_left(db: &Db, ctx: &Context) -> Result<Option<i64>> {
+    let around = use_around(db, ctx.tenant_id).await?;
+    let Some((_, Use { used, space_gb })) = around else {
+        return Ok(None);
+    };
+    let left = space_gb.map(|space| i128::from(space) * GIGABYTE - i128::from(used));
+    Ok(left.map(|left| i64::try_from(left.max(0)).unwrap_or(i64::MAX)))
+}
+
 /// What someone is told of it in a tenant.
 #[derive(Serialize, TS)]
 #[ts(export)]

@@ -47,6 +47,7 @@ use crm_schemas::Table;
 use crm_webhooks::{Adopting, Copied, Offering, VersionUses};
 use uuid::Uuid;
 
+pub use playing::{Unwritten, put, take_turn};
 pub use reason::Reason;
 
 /// Kind of a transaction among the settings that rely on others.

@@ -49,7 +49,8 @@ export function History({ kind, id, at, describe }: Props) {
                   {line.records?.map((record) => (
                     <Made key={record.id} {...record} />
                   ))}
-                  {origin && <span>{t.records.following(origin)}</span>}
+                  {origin && !event.brought && <span>{t.records.following(origin)}</span>}
+                  {event.brought?.name && <span>{t.records.broughtBy(event.brought.name)}</span>}
                   <small>
                     <time dateTime={event.occurred_at}>{moment(event.occurred_at)}</time>
                   </small>

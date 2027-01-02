@@ -55,6 +55,7 @@ function event(kind: string, changes: Partial<Event["changes"][number]>[]): Even
     connection: null,
     origin: null,
     origin_name: null,
+    brought: null,
     labels: null,
     kind,
     changes: changes.map((change) => ({

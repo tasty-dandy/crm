@@ -455,6 +455,46 @@ pub async fn refuse(tx: &mut TenantTx, object: &str, target: Option<&str>, id: U
     })
 }
 
+/// What a rule of an object finds for a record that is about to be written.
+pub struct Same {
+    /// Of all that the rule compares: two records that have it are the same one.
+    pub hash: Vec<u8>,
+    /// The records that already have it, with whether each one is active.
+    pub records: Vec<(Uuid, bool)>,
+}
+
+/// Looks for the records of this object that are the same one as these values, by the key of
+/// each field as [`DuplicateRule::fields`] tells it. `None` if the rule cannot compare them:
+/// one of its fields is empty. Each value is as the records have it once it is saved.
+pub async fn same_as(
+    tx: &mut TenantTx,
+    rule: &DuplicateRule,
+    values: &Map<String, Value>,
+) -> Result<Option<Same>> {
+    type Found = (Option<Vec<u8>>, Option<Uuid>, Option<bool>);
+    let rows: Vec<Found> = sqlx::query_as(
+        "SELECT h.hash, c.owner, c.active
+         FROM (SELECT schemas.compared_hash($1, $2, $3) AS hash) h
+              LEFT JOIN schemas.compared c ON c.rule = $4 AND c.hash = h.hash
+         ORDER BY c.owner",
+    )
+    .bind(Jsonb(values))
+    .bind(rule.loose)
+    .bind(&rule.fields)
+    .bind(rule.id)
+    .fetch_all(tx.conn())
+    .await?;
+    let Some(hash) = rows.first().and_then(|(hash, ..)| hash.clone()) else {
+        return Ok(None);
+    };
+    let records = rows.into_iter();
+    let records = records.filter_map(|(_, record, active)| record.zip(active));
+    Ok(Some(Same {
+        hash,
+        records: records.collect(),
+    }))
+}
+
 /// An archived record with the same values as another one.
 #[derive(Clone, Debug, Serialize, TS)]
 #[ts(export, rename = "ArchivedTwin")]

@@ -1,0 +1,231 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import type { ImportRunAction } from "../../api/types/ImportRunAction.ts";
+import type { ImportRunPage } from "../../api/types/ImportRunPage.ts";
+import { useAction } from "../../api/useAction.ts";
+import { useTenant } from "../../core/tenant.ts";
+import { t } from "../../i18n/index.ts";
+import { textOf } from "../../i18n/messages.ts";
+import { named, ownName } from "../../i18n/names.ts";
+import type { Reason } from "../../i18n/words.ts";
+import {
+  BackLink,
+  Button,
+  ErrorNote,
+  LoadFailure,
+  Loading,
+  usePageTitle,
+  useUnsavedChanges,
+} from "../../ui/controls.tsx";
+import { moment } from "../../ui/format.ts";
+import { importPath, settingsPath } from "./address.ts";
+import "./imports.css";
+import { IMPORTS, isUnderway, useRefreshImports, useRun } from "./queries.ts";
+import { Download, NOTHING_KEPT, Refusals } from "./Refusals.tsx";
+import { doneOf, senderOf, toDoOf } from "./told.ts";
+import { Undo } from "./Undo.tsx";
+
+/** A file that was sent: what it would do, then what it did. */
+export function RunPage() {
+  const { id } = useParams();
+  const run = useRun(id!);
+  usePageTitle(run.data?.import_name ?? t.imports.title);
+  if (!run.data) {
+    if (!run.error) return <Loading />;
+    return <LoadFailure error={run.error} retry={() => void run.refetch()} />;
+  }
+  return <Run key={run.data.id} run={run.data} />;
+}
+
+function Run({ run }: { run: ImportRunPage }) {
+  const texts = t.imports;
+  const { path } = useTenant();
+  const underway = isUnderway(run);
+  const [kept, setKept] = useState(NOTHING_KEPT);
+  const leaving = useUnsavedChanges(Object.keys(kept.drafts).length > 0, null);
+  return (
+    <div className="stack">
+      <BackLink to={path(importPath(run.import_id))}>{run.import_name}</BackLink>
+      <div>
+        <h1>{run.trial ? texts.trying : run.state === "undone" ? texts.wasUndone : texts.did}</h1>
+        <p className="muted">
+          {run.trial ? texts.nothingSaved : texts.sentBy(moment(run.at), senderOf(run))}
+        </p>
+      </div>
+      <section className="card stack tight">
+        <h2>{texts.fileOf(run.file || texts.unnamed, run.total)}</h2>
+        <div aria-live="polite" className="stack tight">
+          {underway ? <Progress run={run} /> : <Counts run={run} />}
+        </div>
+        {run.stopped && (
+          <p className="banner alert">
+            {texts.whyStopped} {textOf(run.stopped as Reason)}
+          </p>
+        )}
+        {run.ignored.length > 0 && <p className="banner plain">{texts.ignored(run.ignored)}</p>}
+        {!underway && <Starts run={run} />}
+        {!underway && run.retried > 0 && <Retried run={run} />}
+        {!underway && <Actions run={run} />}
+      </section>
+      <output className={kept.told ? "banner good" : "visually-hidden"}>{kept.told}</output>
+      {!underway && run.refused + run.abandoned > 0 && (
+        <Refusals run={run} kept={kept} onKeep={setKept} />
+      )}
+      {leaving.dialog}
+      {run.left.length > 0 && <Left run={run} />}
+    </div>
+  );
+}
+
+function Progress({ run }: { run: ImportRunPage }) {
+  const texts = t.imports;
+  const [done, all] = [doneOf(run), toDoOf(run)];
+  return (
+    <>
+      <progress className="import-progress" max={all} value={done} aria-label={texts.underway} />
+      <p>{texts.progress(done, all)}</p>
+      <p className="muted">{texts.canLeave}</p>
+    </>
+  );
+}
+
+function Counts({ run }: { run: ImportRunPage }) {
+  const { trial: toDo, counts, undoneCounts } = t.imports;
+  const said = run.trial ? toDo : counts;
+  const chips =
+    run.state === "undone"
+      ? [
+          { count: run.archived, look: "prospect", text: undoneCounts.archived(run.archived) },
+          { count: run.restored, look: "primary", text: undoneCounts.restored(run.restored) },
+          { count: run.kept, look: "inactive", text: undoneCounts.kept(run.kept) },
+          { count: run.abandoned, look: "to-change", text: counts.abandoned(run.abandoned) },
+        ]
+      : [
+          { count: run.created, look: "customer", text: said.created(run.created) },
+          { count: run.updated, look: "primary", text: said.updated(run.updated) },
+          { count: run.unchanged, look: "inactive", text: said.unchanged(run.unchanged) },
+          { count: run.refused, look: "grave", text: said.refused(run.refused) },
+          { count: run.abandoned, look: "to-change", text: counts.abandoned(run.abandoned) },
+        ];
+  const shown = chips.filter(({ count }) => count > 0);
+  return (
+    <ul className="chips">
+      {shown.map(({ look, text }) => (
+        <li key={look} className={`chip ${look}`}>
+          {text}
+        </li>
+      ))}
+      {shown.length === 0 && <li className="muted">{t.imports.nothingDone}</li>}
+    </ul>
+  );
+}
+
+/** What came of the last time that refused rows were tried again, all together. */
+function Retried({ run }: { run: ImportRunPage }) {
+  const texts = t.imports.refusals;
+  const { retried_entered: entered, retried_refused: refused, retry_stopped: stopped } = run;
+  const when = run.retried_at ? moment(run.retried_at) : "";
+  return (
+    <p className={`banner ${stopped ? "alert" : "plain"}`}>
+      <span>
+        {texts.retried(when, run.retried_by ?? t.imports.someone)}
+        {t.common.colon}
+        <strong>{texts.entered(entered)}</strong>
+        {refused > 0 && `, ${texts.stillRefused(refused)}`}.
+        {stopped && ` ${t.imports.whyStopped} ${textOf(stopped as Reason)}`}
+      </span>
+    </p>
+  );
+}
+
+/** What is going to start by itself, if its rows are imported. */
+function Starts({ run }: { run: ImportRunPage }) {
+  const texts = t.imports.starts;
+  if (!run.trial || run.created + run.updated === 0) return null;
+  if (run.starts.length === 0) return <p className="muted">{texts.none}</p>;
+  return (
+    <div className="banner warm">
+      <div>
+        <strong>{texts.title}</strong>
+        <ul>
+          {run.starts.map(({ labels, automation, count, at_most: atMost }, index) => (
+            <li key={index}>
+              {(automation ? texts.automation : texts.workflow)(named(labels), count, atMost)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function Actions({ run }: { run: ImportRunPage }) {
+  const texts = t.imports;
+  const { path, perform } = useTenant();
+  const refresh = useRefreshImports();
+  const [undoing, setUndoing] = useState(false);
+  const actionOf = (key: ImportRunAction) => run.actions.find((one) => one.key === key);
+  // Once it is imported, that of its refused rows is beside them.
+  const download = run.trial ? actionOf("download") : undefined;
+  const [start, undo] = [actionOf("import"), actionOf("undo")];
+  const importing = useAction({
+    mutationFn: () => perform<ImportRunPage>(start!, "POST", `${IMPORTS}/runs/${run.id}/import`),
+    onSuccess: refresh,
+  });
+  const offText = (off: object | null | undefined) => off && textOf(off as Reason);
+  const why = offText(start?.off) ?? offText(download?.off);
+  return (
+    <>
+      <ErrorNote error={importing.error} />
+      {why && <p className="muted">{why}</p>}
+      <div className="row end">
+        {run.trial && (
+          <Link className="button" to={path(settingsPath(run.import_id))}>
+            {texts.backToSettings}
+          </Link>
+        )}
+        {download && <Download run={run} action={download} />}
+        {undo && !undo.off && (
+          <Button danger writes onClick={() => setUndoing(true)}>
+            {ownName(undo.names)}
+          </Button>
+        )}
+        {start && (
+          <Button
+            primary
+            writes
+            idle={Boolean(start.off)}
+            busy={importing.isPending}
+            onClick={() => importing.mutate()}
+          >
+            {ownName(start.names)}
+          </Button>
+        )}
+      </div>
+      {download && !download.off && <p className="muted">{texts.correct(run.refused)}</p>}
+      {undoing && <Undo run={run} onClose={() => setUndoing(false)} />}
+    </>
+  );
+}
+
+/** What undoing it did not touch. */
+function Left({ run }: { run: ImportRunPage }) {
+  const texts = t.imports;
+  return (
+    <section className="card stack tight">
+      <h2>{texts.leftAlone}</h2>
+      <ul className="import-names">
+        {run.left.map(({ record, why }, index) => (
+          <li key={index}>
+            <strong>{record?.name ?? texts.hiddenRecord}</strong>
+            {t.common.colon}
+            {why}
+          </li>
+        ))}
+      </ul>
+      {run.kept > run.left.length && (
+        <p className="muted">{texts.undoing.others(run.kept - run.left.length)}</p>
+      )}
+    </section>
+  );
+}

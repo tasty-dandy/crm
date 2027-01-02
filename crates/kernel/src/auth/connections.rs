@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
-use super::access::{Rights, Standing, begin_reading, has_access, role_of};
+use super::access::{Rights, Standing, begin_reading, has_access, no_access, role_of};
 use super::access_profiles::{self, CONNECT_AGENT, CREATE_KEY, MANAGE_CONNECTIONS};
 use super::calls;
 use super::sight::Scopes;
@@ -608,6 +608,21 @@ pub async fn authenticate(
     drop(system);
 
     let mut tx = begin_reading(db, tenant_id).await?;
+    let (ctx, limit) = standing_of(&mut tx, id, owner).await?;
+    calls::count(db, tenant_id, id, limit)?;
+    if requested.is_some_and(|requested| requested != tenant_id) {
+        return Err(Error::forbidden(Reason::OtherTenantToken));
+    }
+    if let Err(error) = note_use(tx, id).await {
+        // Not worth refusing what it asks for.
+        tracing::warn!(%error, %tenant_id, "the use of a connection was not noted");
+    }
+    Ok(ctx)
+}
+
+/// What a connection may do now for its owner, and how many calls it may make in a minute if
+/// it has a limit of its own.
+async fn standing_of(tx: &mut TenantTx, id: Uuid, owner: Uuid) -> Result<(Context, Option<i32>)> {
     let query = format!(
         "SELECT c.kind, a.permissions, {} FROM kernel.connections c
               JOIN kernel.access_profiles a ON a.id = c.access_profile_id
@@ -622,7 +637,7 @@ pub async fn authenticate(
             .fetch_optional(tx.conn())
             .await?
             .ok_or(Error::Unauthorized)?;
-    let standing = Standing::read(&mut tx, owner).await?;
+    let standing = Standing::read(tx, owner).await?;
     let standing = standing.ok_or(Error::Unauthorized)?;
     if !standing.rights.allows(kind.permission()) {
         return Err(match kind {
@@ -632,21 +647,51 @@ pub async fn authenticate(
             }),
         });
     }
-    calls::count(db, tenant_id, id, limit)?;
-    if requested.is_some_and(|requested| requested != tenant_id) {
-        return Err(Error::forbidden(Reason::OtherTenantToken));
-    }
-    if let Err(error) = note_use(tx, id).await {
-        // Not worth refusing what it asks for.
-        tracing::warn!(%error, %tenant_id, "the use of a connection was not noted");
-    }
-    Ok(Context {
-        tenant_id,
+    let ctx = Context {
+        tenant_id: tx.tenant_id(),
         actor: format!("user:{owner}"),
         connection: Some(id),
         is_warned: false,
         overrides: None,
         rights: rights(permissions, &standing.rights),
+        role: standing.role,
+        sight: standing.sight,
+    };
+    Ok((ctx, limit))
+}
+
+/// Who asked for a long work, as they are now, to go on with it once their request is over:
+/// what they may do since applies at once. Refused when they no longer have access, or their
+/// connection no longer works.
+pub async fn come_back_as(db: &Db, tenant: Uuid, actor: &str, by: Option<Uuid>) -> Result<Context> {
+    if let Some(label) = actor.strip_prefix("token:") {
+        let system = Context::unrestricted(tenant, actor);
+        let mut tx = db.begin_system(&system, Permission::Member).await?;
+        let works: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM system.api_tokens
+                            WHERE tenant_id = system.current_tenant() AND label = $1
+                                AND revoked_at IS NULL)",
+        )
+        .bind(label)
+        .fetch_one(tx.conn())
+        .await?;
+        return works.then_some(system).ok_or(Error::Unauthorized);
+    }
+    let person = Context::unrestricted(tenant, actor).user_id();
+    let person = person.ok_or(Error::Unauthorized)?;
+    let mut tx = begin_reading(db, tenant).await?;
+    if let Some(connection) = by {
+        return Ok(standing_of(&mut tx, connection, person).await?.0);
+    }
+    let standing = Standing::read(&mut tx, person).await?;
+    let standing = standing.ok_or_else(no_access)?;
+    Ok(Context {
+        tenant_id: tenant,
+        actor: actor.to_owned(),
+        connection: None,
+        is_warned: false,
+        overrides: None,
+        rights: standing.rights,
         role: standing.role,
         sight: standing.sight,
     })

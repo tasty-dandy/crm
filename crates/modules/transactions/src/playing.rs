@@ -11,6 +11,9 @@
 //!
 //! A step that deletes changes what the next ones find: both know it.
 //!
+//! What an import reads in a file is already worked out: [`put`] writes it the same way,
+//! without any script.
+//!
 //! [`play`] gives the transaction back before it is saved: whoever asks saves it, or lets
 //! it go to only see what it does.
 
@@ -739,9 +742,7 @@ async fn write(
     // Always in the same order: two of them never wait for each other.
     let names: BTreeSet<&str> = planned.iter().map(|one| one.step.table.as_str()).collect();
     for name in names {
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('transactions:' || $1, 0))")
-            .bind(name)
-            .execute(tx.conn())
+        take_turn(tx, name)
             .await
             .map_err(|error| at(0, None, error))?;
     }
@@ -777,13 +778,7 @@ async fn write(
             }
         }
         // What the database only checks at the end is told with this step.
-        for command in [
-            "SET CONSTRAINTS ALL IMMEDIATE",
-            "SET CONSTRAINTS ALL DEFERRED",
-        ] {
-            let run = sqlx::query(command).execute(tx.conn()).await;
-            run.map_err(|error| at(rank, None, error))?;
-        }
+        check_now(tx).await.map_err(|error| at(rank, None, error))?;
     }
     Ok(())
 }
@@ -871,6 +866,84 @@ async fn write_row(
             }
         }
     }
+}
+
+/// Why a record worked out without a script was not written: see [`put`].
+#[derive(Debug)]
+pub enum Unwritten {
+    /// Writing it again changes nothing.
+    Failed(StepFailure),
+    /// What was found is no longer the same: it is to be looked for again.
+    Moved,
+    /// The CRM could not do it now.
+    Later,
+}
+
+impl From<Halt> for Unwritten {
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Failed(failure) => Self::Failed(failure),
+            Halt::Moved => Self::Moved,
+            Halt::Later => Self::Later,
+        }
+    }
+}
+
+impl From<Error> for Unwritten {
+    fn from(error: Error) -> Self {
+        Halt::from(error).into()
+    }
+}
+
+/// Whoever writes in this table of the tenant with what it finds there comes after this
+/// transaction: messages and files never make the same record twice.
+pub async fn take_turn(tx: &mut TenantTx, table: &str) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('transactions:' || $1, 0))")
+        .bind(table)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+/// Writes a record of an object whose values are already worked out, as a step does with what
+/// its script gives: the same checks, the same events and the same history. `id`: the one
+/// that is changed, or none to add one. `values` has the name and the person in charge beside
+/// the properties. Nothing is left in the transaction to fail later, which is to be let go, or
+/// taken back to a savepoint, when it is not written.
+pub async fn put(
+    tx: &mut TenantTx,
+    own: &'static Own,
+    id: Option<Uuid>,
+    values: Map<String, Value>,
+) -> std::result::Result<Uuid, Unwritten> {
+    check_own(&values)?;
+    let does = match id {
+        Some(_) => Does::Change,
+        None => Does::Add,
+    };
+    let id = id.unwrap_or_else(Uuid::now_v7);
+    let row = Row {
+        id: Some(id),
+        does,
+        values,
+        key: Key::new(),
+    };
+    write_row(tx, &Target::Own(own), None, None, &row).await?;
+    // Told better than what the database would say.
+    crm_schemas::refuse_duplicates(tx, own.table.name, None, id).await?;
+    check_now(tx).await.map_err(Halt::from)?;
+    Ok(id)
+}
+
+/// Has the database check at once what it only does at the end.
+async fn check_now(tx: &mut TenantTx) -> sqlx::Result<()> {
+    for command in [
+        "SET CONSTRAINTS ALL IMMEDIATE",
+        "SET CONSTRAINTS ALL DEFERRED",
+    ] {
+        sqlx::query(command).execute(tx.conn()).await?;
+    }
+    Ok(())
 }
 
 /// The name and the member in charge are beside the properties, as the screens send them.

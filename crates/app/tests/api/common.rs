@@ -49,25 +49,33 @@ impl Client {
     /// Asks for a file.
     pub async fn file(&self, path: &str, body: Value) -> (StatusCode, Vec<u8>) {
         let request = Request::builder().method("POST").uri(format!("/api{path}"));
-        self.bytes(request, body).await
+        self.bytes(request, body.to_string()).await
+    }
+
+    /// Sends a file.
+    pub async fn upload(&self, path: &str, file: Vec<u8>) -> (StatusCode, Value) {
+        let request = Request::builder().method("POST").uri(format!("/api{path}"));
+        let (status, bytes) = self.bytes(request, file).await;
+        let answer = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, answer)
     }
 
     async fn finish(&self, request: Builder, body: Value) -> (StatusCode, Value) {
-        let (status, bytes) = self.bytes(request, body).await;
+        let (status, bytes) = self.bytes(request, body.to_string()).await;
         (
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
     }
 
-    async fn bytes(&self, mut request: Builder, body: Value) -> (StatusCode, Vec<u8>) {
+    async fn bytes(&self, mut request: Builder, body: impl Into<Body>) -> (StatusCode, Vec<u8>) {
         if let Some(tenant) = &self.tenant {
             request = request.header("x-tenant", tenant);
         }
         let request = request
             .header("authorization", format!("Bearer {}", self.token))
             .header("content-type", "application/json")
-            .body(Body::from(body.to_string()))
+            .body(body.into())
             .unwrap();
         let response = self.app.clone().oneshot(request).await.unwrap();
         let status = response.status();
