@@ -923,7 +923,11 @@ async fn same_as(
     if let Some(definition) = definition {
         let mut own = values.clone();
         // A wrong field is told when the record is written.
-        own.retain(|key, _| definition.active_fields().any(|field| field.key == *key));
+        let can_have = |key: &str| {
+            let mut fields = definition.active_fields();
+            fields.any(|field| field.key == key && !field.is_calculated())
+        };
+        own.retain(|key, _| can_have(key));
         for (key, value) in definition.validate_some(&own, &Map::new())? {
             kept.insert(format!("{EXTENDED}.{key}"), value);
         }

@@ -21,6 +21,7 @@ mod approvals;
 mod asked;
 mod building;
 mod business;
+mod calculated;
 mod copying;
 mod definition;
 mod duplicate_routes;
@@ -31,6 +32,8 @@ mod field_building;
 mod field_lines;
 pub mod formats;
 mod forms;
+mod formula;
+mod formulas;
 mod held;
 mod keys;
 mod layouts;
@@ -363,6 +366,10 @@ impl Module for Schemas {
                 version: 32,
                 sql: include_str!("../migrations/0032_own_rights.sql"),
             },
+            Migration {
+                version: 33,
+                sql: include_str!("../migrations/0033_calculated.sql"),
+            },
         ]
     }
 
@@ -414,6 +421,11 @@ impl Module for Schemas {
                     approvals::TABLE,
                     linked::OWNER,
                     "it tells what was asked for it",
+                ),
+                Holding::stays(
+                    "schemas.to_compute",
+                    "record_id",
+                    "the rows that lead elsewhere from now on are worked out on their own",
                 ),
                 Holding::stays(
                     reference::REFERENCE,
@@ -505,7 +517,16 @@ impl Module for Schemas {
     }
 
     fn work<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<bool>> {
-        Box::pin(approvals::tidy(tx))
+        Box::pin(async {
+            match approvals::tidy(tx).await? {
+                true => Ok(true),
+                false => calculated::work(tx).await,
+            }
+        })
+    }
+
+    fn settle<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<()>> {
+        Box::pin(calculated::after(tx))
     }
 
     fn settings(&self) -> &'static [SettingsTable] {
@@ -572,13 +593,17 @@ impl Module for Schemas {
     }
 
     fn derived(&self) -> &'static [&'static str] {
-        // The first ones are made again from the records: see `Watch`. The last one has what waits
-        // for someone to accept it, that no history and no copy tells.
+        // The first ones are made again from the records: see `Watch`. Then what waits for
+        // someone to accept it, that no history and no copy tells. The last ones only say how
+        // far the calculated fields are.
         &[
             "schemas.compared",
             "schemas.alike_rules",
             "schemas.alike",
             "schemas.proposed_values",
+            "schemas.computed",
+            "schemas.calculation",
+            "schemas.to_compute",
         ]
     }
 
@@ -619,6 +644,7 @@ impl Module for Schemas {
             let mut uses = links::relying_on(tx, setting).await?;
             uses.extend(duplicates::relying_on(tx, setting).await?);
             uses.extend(store::relying_on(tx, setting).await?);
+            uses.extend(calculated::relying_on(tx, setting).await?);
             Ok(uses)
         })
     }
@@ -628,7 +654,11 @@ impl Module for Schemas {
     }
 
     fn unsound<'a>(&'a self, tx: &'a mut TenantTx) -> BoxFuture<'a, Result<Vec<Usage>>> {
-        Box::pin(links::unsound(tx))
+        Box::pin(async {
+            let mut all = links::unsound(tx).await?;
+            all.extend(calculated::unsound(tx).await?);
+            Ok(all)
+        })
     }
 
     fn take_away(&self, state: &mut SettingsState, whole: &Whole) {

@@ -709,6 +709,24 @@ impl TenantTx {
         self.ctx.tenant_id
     }
 
+    /// Whether a setting was changed since the operation started.
+    pub async fn changes_settings(&mut self) -> Result<bool> {
+        let settings = self.settings();
+        let tables: Vec<&str> = settings.tables().map(|table| table.name()).collect();
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM kernel.tracking
+                 WHERE operation_id = kernel.current_operation() AND table_name = ANY ($1))",
+        )
+        .bind(tables)
+        .fetch_one(self.conn())
+        .await?)
+    }
+
+    /// Whoever calls this puts back the one that it gives.
+    pub(crate) fn change_context(&mut self, ctx: Context) -> Context {
+        std::mem::replace(&mut self.ctx, ctx)
+    }
+
     /// Gives up after this long, rather than keep the database busy.
     pub async fn limit_time(&mut self, longest: Duration) -> Result<()> {
         sqlx::query("SELECT set_config('statement_timeout', $1, true)")
@@ -841,6 +859,9 @@ impl TenantTx {
     pub async fn commit(mut self) -> Result<()> {
         if self.trial {
             return Err(Error::Internal("a trial is never saved".to_owned()));
+        }
+        for module in self.settings().modules() {
+            module.settle(&mut self).await?;
         }
         // What was made up for someone who is anonymised looks like the others.
         if self.ctx.is_asked && self.anonymised.is_empty() {

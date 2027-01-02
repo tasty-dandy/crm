@@ -24,6 +24,8 @@ pub enum ParameterKind {
     Number,
     /// `YYYY-MM-DD`
     Date,
+    /// What a field is worked out from: a sequence of pieces, as the API has them.
+    Formula,
     /// A file of code, as it was written. Only for programs, in lines.
     #[serde(skip)]
     Code,

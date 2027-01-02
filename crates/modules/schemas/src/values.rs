@@ -12,7 +12,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::structure::{Holder, Storage, type_of};
-use crate::{Definition, Field, Reason, Table, duplicates, held, links, one, store};
+use crate::{Definition, Field, Reason, Table, calculated, duplicates, held, links, one, store};
 
 async fn hold(tx: &mut TenantTx, table: &'static str) -> Result<()> {
     sqlx::query(AssertSqlSafe(format!(
@@ -270,6 +270,9 @@ impl Table {
                 one::settle(tx, self, definition, record).await?;
             }
             held::save(tx, self, id, definition, extended, current).await?;
+            if definition.every_field().any(Field::is_calculated) {
+                calculated::settle(tx, self.target, &[id]).await?;
+            }
         }
         // Its own columns are written first, and count too.
         duplicates::refuse(tx, self.object, Some(self.target), id).await
@@ -337,7 +340,8 @@ impl Table {
 }
 
 /// The values of the row of this table with this name, as [`Table::read`] gives
-/// them, in SQL. The masked ones are left out: what comes with a module has none.
+/// them, in SQL. The masked ones are left out: what comes with a module has none. So are those that
+/// are worked out.
 pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str) -> String {
     let columns: Vec<String> = open(definition)
         .map(|(field, name)| match Storage::of(field) {
@@ -360,7 +364,8 @@ pub(crate) fn current(table: &Table, definition: Option<&Definition>, row: &str)
 /// The statement that gives many records their name and all their values at
 /// once: those of the rows of `from`, by the columns `id`, `name` and
 /// `extended`. It has `is_new` for those that were just made. The rows of a linked table
-/// only have values: `from` tells their record. The masked ones stay as they are.
+/// only have values: `from` tells their record. The masked ones stay as they are, and so do
+/// those that are worked out.
 pub(crate) fn write_all(table: &Table, definition: Option<&Definition>, from: &str) -> String {
     let mut inner = Writing::default();
     let mut columns = match &table.owner {
@@ -409,9 +414,9 @@ pub(crate) fn named(definition: Option<&Definition>) -> impl Iterator<Item = (&F
         .filter_map(|field| Some((field, field.column_name.as_deref()?)))
 }
 
-/// Those that are told whole.
+/// Those that are told whole, and that someone typed.
 fn open(definition: Option<&Definition>) -> impl Iterator<Item = (&Field, &str)> {
-    named(definition).filter(|(field, _)| !field.masked)
+    named(definition).filter(|(field, _)| !field.masked && !field.is_calculated())
 }
 
 /// Takes the value of a property from the JSON object `from`, NULL without one.

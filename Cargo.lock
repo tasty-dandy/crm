@@ -1008,6 +1008,7 @@ dependencies = [
  "sha2 0.11.3",
  "sqlx",
  "tokio",
+ "tracing",
  "ts-rs",
  "unicode-normalization",
  "uuid",
