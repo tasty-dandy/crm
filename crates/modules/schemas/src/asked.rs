@@ -82,6 +82,8 @@ const RULES: &str = "conditions";
 pub const NEEDS: &str = "needs";
 /// What can be typed in a field.
 pub const ENTRY: &str = "entry";
+/// What it asks of the rows of a record.
+pub const ROWS: &str = "rules";
 /// Who can see what a field has.
 pub const PRIVACY: &str = "privacy";
 /// Who accepts what changes in a field.
@@ -380,6 +382,11 @@ pub fn groups(parameters: &[Parameter]) -> Vec<ParameterGroup> {
         ParameterGroup {
             key: ENTRY,
             names: Names::new("Saisie", "Entry", "Entrada", "Eingabe", "Inserimento"),
+            help: None,
+        },
+        ParameterGroup {
+            key: ROWS,
+            names: Names::new("Règles", "Rules", "Reglas", "Regeln", "Regole"),
             help: None,
         },
         ParameterGroup {

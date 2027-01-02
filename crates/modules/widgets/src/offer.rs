@@ -30,6 +30,8 @@ pub struct Offer {
     pub archived: bool,
     /// Of the tenant.
     pub property: Option<Property>,
+    /// The yes or no that tells which row it is about: the billing address.
+    pub ticked: Option<Property>,
     /// Full name of the table of the records.
     table: &'static str,
     source: Source,
@@ -50,6 +52,13 @@ enum Source {
         /// tell something. Nothing until the path is known.
         through: Option<String>,
     },
+    /// The same of the only row that has a yes in the column `ticked`.
+    Row {
+        table: String,
+        owner: &'static str,
+        column: String,
+        ticked: String,
+    },
 }
 
 impl Offer {
@@ -61,7 +70,9 @@ impl Offer {
             Source::Column(column) => vec![own(column)],
             Source::Name(columns) => columns.iter().map(|column| own(column)).collect(),
             Source::Day(column) => vec![own(column)],
-            Source::Rows { table, column, .. } => vec![(table.clone(), column.clone())],
+            Source::Rows { table, column, .. } | Source::Row { table, column, .. } => {
+                vec![(table.clone(), column.clone())]
+            }
         }
     }
 
@@ -82,6 +93,17 @@ impl Offer {
                 ))
             }
             Source::Day(column) => Some(format!("({row}.\"{column}\" AT TIME ZONE 'UTC')::date")),
+            // Several can have it once the field no longer asks for a single one.
+            Source::Row {
+                table,
+                owner,
+                column,
+                ticked,
+            } => Some(format!(
+                "(SELECT {} FROM {table} i WHERE i.\"{owner}\" = {row}.id AND i.\"{ticked}\"
+                  ORDER BY i.id LIMIT 1)",
+                self.told(format!("i.\"{column}\""))
+            )),
             Source::Rows { .. } => None,
         }
     }
@@ -179,6 +201,7 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         choices: &[],
         archived: false,
         property: None,
+        ticked: None,
         table: record.object.table,
         source,
     };
@@ -215,6 +238,13 @@ pub fn of(catalogue: &Catalogue, object: &str) -> Vec<Offer> {
         let information = link.information.iter().filter(|one| one.of_link == links);
         offers
             .extend(information.filter_map(|one| offered(one, record.object.table, Some(&within))));
+        if !links {
+            offers.extend(of_the_ticked(
+                &link.information,
+                record.object.table,
+                &within,
+            ));
+        }
     }
     let names = Names::new(
         "Ajouté le",
@@ -234,6 +264,45 @@ struct Within<'a> {
     table: &'a str,
     owner: &'static str,
     links: bool,
+}
+
+/// What the only row with a yes says, for each field that asks for a single one: the city of
+/// the billing address. Put away for the others: the field may have asked it before.
+fn of_the_ticked(all: &[Information], record: &'static str, within: &Within) -> Vec<Offer> {
+    let mut offers = Vec::new();
+    for tick in all.iter().filter(|one| one.kind == Kind::Boolean) {
+        let (Some(property), Place::Column(ticked)) = (&tick.property, &tick.place) else {
+            continue;
+        };
+        for one in all.iter().filter(|one| one.key != tick.key) {
+            let Place::Column(column) = &one.place else {
+                continue;
+            };
+            let labels = one.labels.iter().map(|(language, name)| {
+                let tick = tick.labels.get(language);
+                let whole = tick.map(|tick| format!("{tick} – {name}"));
+                (language, whole.unwrap_or_else(|| name.to_owned()))
+            });
+            offers.push(Offer {
+                key: format!("{}.{}.{}", within.key, tick.key, one.key),
+                labels: labels.collect(),
+                kind: one.kind,
+                list: one.list.clone(),
+                choices: one.choices,
+                archived: one.archived || tick.archived || !property.only_one,
+                property: one.property.clone(),
+                ticked: Some(property.clone()),
+                table: record,
+                source: Source::Row {
+                    table: within.table.to_owned(),
+                    owner: within.owner,
+                    column: column.clone(),
+                    ticked: ticked.clone(),
+                },
+            });
+        }
+    }
+    offers
 }
 
 fn offered(
@@ -296,6 +365,7 @@ fn offered(
         choices: information.choices,
         archived: information.archived,
         property: information.property.clone(),
+        ticked: None,
         table: record,
         source,
     })

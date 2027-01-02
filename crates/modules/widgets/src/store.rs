@@ -396,10 +396,11 @@ pub async fn relying_on(tx: &mut TenantTx, setting: &Setting<'_>) -> Result<Vec<
         }
         information(definition).any(|key| {
             let offer = offer::find(&offers[widget.object.as_str()], key).ok();
-            let property = offer.and_then(|offer| offer.property.as_ref());
-            property.is_some_and(|property| {
-                property.target == setting.within && property.key == setting.key
-            })
+            let properties = offer.map(|offer| offer.property.iter().chain(&offer.ticked));
+            properties
+                .into_iter()
+                .flatten()
+                .any(|property| property.target == setting.within && property.key == setting.key)
         })
     };
     let usage = |widget: &Widget| Usage {

@@ -8,12 +8,15 @@ import { Button, Dialog, ErrorNote, Opener } from "../../ui/controls.tsx";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { type Color, IconTile } from "../../ui/tiles.tsx";
 import type { RowActions } from "./actions.tsx";
+import type { useReplacements } from "./OnlyOne.tsx";
 
 /** What is shown of a row. `name` opens it. */
 export interface RowLook {
   above?: ReactNode;
   name: string;
   below?: ReactNode;
+  /** Before the others, what can be done with it at once. */
+  actions?: ReactNode;
   /** One of its values was withdrawn from its list since. */
   toChange?: boolean;
 }
@@ -78,7 +81,7 @@ export function RowsCard<Row extends { id: string }>({
       ) : (
         <ul className="stack tight">
           {rows.map((row) => {
-            const { above, name, below, toChange } = look(row);
+            const { above, name, below, actions, toChange } = look(row);
             return (
               <li key={row.id} className="row apart opens">
                 <span className="identity">
@@ -103,6 +106,7 @@ export function RowsCard<Row extends { id: string }>({
                 </span>
                 {!frozen && (
                   <span className="actions">
+                    {actions}
                     {toChange && edit && !edit.off && (
                       <Button
                         writes
@@ -142,6 +146,7 @@ export function RemoveRow({
   confirm,
   remove,
   warning,
+  replacements,
   onClose,
   children,
 }: {
@@ -150,6 +155,8 @@ export function RemoveRow({
   remove: { mutate: () => void; isPending: boolean; error: unknown };
   /** What else goes with it. */
   warning?: string;
+  /** What takes over what it has. */
+  replacements?: ReturnType<typeof useReplacements>;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -159,7 +166,8 @@ export function RemoveRow({
         {children}. {t.records.staysInHistory}
       </p>
       {warning && <p className="banner warm">{warning}</p>}
-      <ErrorNote error={remove.error} />
+      {replacements?.inputs(remove.error)}
+      {!replacements?.tells(remove.error) && <ErrorNote error={remove.error} />}
       <div className="row">
         <Button primary busy={remove.isPending} onClick={() => remove.mutate()}>
           {confirm}

@@ -12,7 +12,7 @@ use crm_kernel::records::{self, EXTENDED, Values};
 use crm_kernel::text::normalized_email;
 use crm_kernel::{Error, Reason as Common, Result, TenantTx};
 use crm_schemas::formats::{Kind, Written};
-use crm_schemas::{Definition, Reason as Schemas, Table};
+use crm_schemas::{Definition, Heirs, Reason as Schemas, Table};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
@@ -499,17 +499,19 @@ impl Base {
         Ok(true)
     }
 
+    /// Nobody is there to say which row takes what this one alone had: the oldest does.
     pub async fn remove(self, tx: &mut TenantTx, (parent, id): (Uuid, Uuid)) -> Result<()> {
         match self {
-            Self::Address => crm_accounts::remove_address(tx, parent, id).await,
-            Self::Email => EMAILS.remove(tx, (parent, id)).await,
-            Self::Phone => PHONES.remove(tx, (parent, id)).await,
+            Self::Address => crm_accounts::remove_address(tx, parent, id, &Heirs::Oldest).await,
+            Self::Email => EMAILS.remove(tx, (parent, id), &Heirs::Oldest).await,
+            Self::Phone => PHONES.remove(tx, (parent, id), &Heirs::Oldest).await,
             Self::Link => {
                 let mut there = self.read(tx, None, &[id]).await?;
                 let account = there.remove(&id).ok_or(Error::NotFound)?;
                 let account = account.values.get("account_id").and_then(Value::as_str);
                 let account = account.and_then(|id| id.parse().ok());
-                crm_contacts::unlink(tx, parent, account.ok_or(Error::NotFound)?).await
+                crm_contacts::unlink(tx, parent, account.ok_or(Error::NotFound)?, &Heirs::Oldest)
+                    .await
             }
             _ => Err(not_a_row(self)),
         }

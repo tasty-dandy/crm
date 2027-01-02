@@ -639,6 +639,14 @@ const SCHEMA: ObjectType = ObjectType {
                 names: crate::named::OPENS,
             },
             Column {
+                key: "only_one",
+                names: crate::one::ONLY,
+            },
+            Column {
+                key: "always_one",
+                names: crate::one::ALWAYS,
+            },
+            Column {
                 key: "accepts",
                 names: crate::held::ACCEPTED,
             },

@@ -11,6 +11,7 @@ import { typeOptions, useTypeNames, useTypes, useWithdrawnTypes } from "../schem
 import { ToChange } from "../schemas/Withdrawn.tsx";
 import { AddedInputs, AddedLines, hasWithdrawn, isAboutAdded } from "../records/Added.tsx";
 import { useRowActions } from "../records/actions.tsx";
+import { Badges, type NamedRow, UseFor, useReplacements } from "../records/OnlyOne.tsx";
 import { RemoveRow, RowsCard } from "../records/Rows.tsx";
 import { RowSpecializationParts, SpecializedLines, useRowSpecializations } from "../records/specializations.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
@@ -33,7 +34,7 @@ export function Addresses({ account, frozen, schemas }: Props) {
   const typeName = useTypeNames(ADDRESS_TYPES);
   const withdrawn = useWithdrawnTypes(ADDRESS_TYPES);
   const countryName = useCountryName();
-  const { tenant } = useTenant();
+  const { tenant, perform } = useTenant();
   const actions = useRowActions(ACCOUNTS, account.id, "address");
   return (
     <RowsCard<ExtendedAddress>
@@ -57,10 +58,26 @@ export function Addresses({ account, frozen, schemas }: Props) {
                 {" "}
                 <span className="chip primary">{t.accounts.isPrimary}</span>
               </>
-            )}
+            )}{" "}
+            <Badges target={ADDRESSES} schemas={schemas} row={address} />
           </>
         ),
         name: address.line1,
+        actions: (
+          <UseFor
+            target={ADDRESSES}
+            schemas={schemas}
+            row={address}
+            name={address.line1}
+            kind={ACCOUNTS}
+            edit={actions.edit}
+            save={(action, values) => {
+              const { id, off_format: _, ...same } = address;
+              const body: AddressInput = { ...same, ...values };
+              return perform(action, "PUT", `/accounts/${account.id}/addresses/${id}`, body);
+            }}
+          />
+        ),
         toChange: withdrawn(address.kind) || hasWithdrawn(ADDRESSES, address.extended, schemas),
         below: (
           <>
@@ -90,7 +107,14 @@ export function Addresses({ account, frozen, schemas }: Props) {
         </WithPresets>
       )}
       removal={(action, address, close) => (
-        <RemoveAddress action={action} accountId={account.id} address={address} onClose={close} />
+        <RemoveAddress
+          action={action}
+          accountId={account.id}
+          address={address}
+          others={account.addresses.filter(({ id }) => id !== address.id)}
+          schemas={schemas}
+          onClose={close}
+        />
       )}
     />
   );
@@ -221,6 +245,7 @@ function AddressForm({
           onChange={start.setExtended}
           schemas={schemas}
           error={save.error}
+          saved={address?.extended}
         />
         <RowSpecializationParts of={specialized} refused={save.error} />
         {!isAboutAdded(save.error) && <ErrorNote error={save.error} />}
@@ -239,16 +264,27 @@ function RemoveAddress({
   action,
   accountId,
   address,
+  others,
+  schemas,
   onClose,
 }: {
   action: ScreenAction;
   accountId: string;
   address: ExtendedAddress;
+  others: ExtendedAddress[];
+  schemas: ExtendedSchema[];
   onClose: () => void;
 }) {
   const { perform } = useTenant();
+  const replacements = useReplacements({
+    target: ADDRESSES,
+    schemas,
+    row: address,
+    others: others.map((one): NamedRow => ({ ...one, name: `${one.line1}, ${one.city}` })),
+  });
+  const url = `/accounts/${accountId}/addresses/${address.id}`;
   const remove = useAccountChange(
-    () => perform(action, "DELETE", `/accounts/${accountId}/addresses/${address.id}`),
+    () => perform(action, "DELETE", url + replacements.query),
     onClose,
   );
   return (
@@ -256,6 +292,7 @@ function RemoveAddress({
       title={t.accounts.removingAddress}
       confirm={named(action.names)}
       remove={{ ...remove, mutate: () => remove.mutate(undefined) }}
+      replacements={replacements}
       onClose={onClose}
     >
       {address.line1}, {address.city}

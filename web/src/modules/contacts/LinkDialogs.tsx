@@ -4,6 +4,7 @@ import type { Account } from "../../api/types/Account.ts";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
 import type { AvailablePreset } from "../../api/types/AvailablePreset.ts";
 import type { Specialization } from "../../api/types/Specialization.ts";
+import type { ContactAccount } from "../../api/types/ContactAccount.ts";
 import type { ContactSummary } from "../../api/types/ContactSummary.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { Button, Dialog, ErrorNote, TextInput } from "../../ui/controls.tsx";
@@ -11,6 +12,7 @@ import { useIndustryNames } from "../accounts/industries.ts";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { AddedInputs, isAboutAdded, useAdded } from "../records/Added.tsx";
 import { type Choice, Picker } from "../records/Picker.tsx";
+import { type NamedRow, useReplacements } from "../records/OnlyOne.tsx";
 import { RowSpecializationParts, useRowSpecializations } from "../records/specializations.tsx";
 import { useStart, WithPresets } from "../presets/useStart.tsx";
 import { useSchemas } from "../schemas/queries.ts";
@@ -147,7 +149,15 @@ export interface LinkShown {
   jobTitle: string | null;
   extended: Values;
   specializations: Specialization[];
+  /** To the other accounts of this contact. */
+  others: NamedRow[];
 }
+
+/** Those of a contact, without this one. */
+export const otherLinks = (accounts: ContactAccount[], accountId: string): NamedRow[] =>
+  accounts
+    .filter(({ account_id }) => account_id !== accountId)
+    .map(({ link_id, ...link }) => ({ ...link, id: link_id }));
 
 interface LinkProps {
   action: ScreenAction;
@@ -200,12 +210,16 @@ export function EditLink({ action, link, onClose }: LinkProps) {
 
 export function RemoveLink({ action, link, onClose }: LinkProps) {
   const { remove } = useLinks(action, onClose);
+  // Already read by the page of the record.
+  const schemas = useSchemas().data ?? [];
+  const replacements = useReplacements({ target: LINKS, schemas, row: link, others: link.others });
   return (
     <Dialog title={t.contacts.removingLink} onClose={onClose}>
       <p>{t.contacts.removingLinkHelp(link.contactName, link.accountName)}</p>
-      <ErrorNote error={remove.error} />
+      {replacements.inputs(remove.error)}
+      {!replacements.tells(remove.error) && <ErrorNote error={remove.error} />}
       <div className="row">
-        <Button primary busy={remove.isPending} onClick={() => remove.mutate(link)}>
+        <Button primary busy={remove.isPending} onClick={() => remove.mutate({ ...link, query: replacements.query })}>
           {named(action.names)}
         </Button>
         <Button onClick={onClose}>{t.common.cancel}</Button>

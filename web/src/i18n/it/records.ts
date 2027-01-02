@@ -68,6 +68,13 @@ const records: Texts["records"] = {
   mergeFirst: "Accetti prima le modifiche indicate in cima alla pagina.",
 
   items: (count) => plural(count, "elemento", "elementi"),
+  /** What a single row of each record has: the billing address. */
+  useFor: (field) => `Usa per: ${field}`,
+  useThisFor: (row, field) => `${row}: usa per ${field}`,
+  goesTo: (field) => `«${field}» passa a`,
+  onlyOne: "Una sola riga per scheda: se un'altra ce l'ha, la perde.",
+  alwaysOne: "Per toglierlo, spunti un'altra riga.",
+
   staysInHistory: "Resterà visibile nella cronologia.",
 
   toChange: "Da cambiare",

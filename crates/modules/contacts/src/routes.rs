@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use crm_kernel::events::{self, Change, Event};
 use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::{Context, Db, Error, Reason, Result, TenantTx};
-use crm_schemas::Creating;
+use crm_schemas::{Creating, Heirs};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -304,10 +304,11 @@ async fn unlink(
     State(db): State<Db>,
     ctx: Context,
     Path((id, account_id)): Path<(Uuid, Uuid)>,
+    Query(query): Query<BTreeMap<String, String>>,
 ) -> Result<StatusCode> {
     ctx.require(crm_accounts::READ)?;
     let mut tx = db.begin(&ctx, WRITE).await?;
-    store::unlink(&mut tx, id, account_id).await?;
+    store::unlink(&mut tx, id, account_id, &Heirs::asked(&query)?).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

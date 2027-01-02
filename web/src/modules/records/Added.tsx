@@ -5,7 +5,7 @@ import { ApiError } from "../../api/error.ts";
 import { useTenant } from "../../core/tenant.ts";
 import { t } from "../../i18n/index.ts";
 import { named } from "../../i18n/names.ts";
-import { ExtendedInput } from "../schemas/ExtendedInput.tsx";
+import { ExtendedInput, SavedRow } from "../schemas/ExtendedInput.tsx";
 import { MaskedRow } from "../schemas/Masked.tsx";
 import { Pending, usePendingIn } from "../schemas/Pending.tsx";
 import { useSchemas } from "../schemas/queries.ts";
@@ -13,6 +13,7 @@ import type { ExtendedSchema } from "../schemas/schema.ts";
 import { activeOnly, type DraftObject, draftsOf, type Values, valuesOf, valueText, withdrawnIn } from "../schemas/values.ts";
 import { MarkedText, WithMark } from "../schemas/Withdrawn.tsx";
 import { fieldsOf } from "./kind.ts";
+import { isSingle } from "./onlyOne.ts";
 
 /** What is typed for these fields, at the end of a form. `target`: their table. */
 export function useAdded(target: string, saved: Values = {}) {
@@ -30,17 +31,23 @@ export function useAdded(target: string, saved: Values = {}) {
         onChange={setDrafts}
         schemas={schemas}
         error={error}
+        saved={saved}
       />
     ),
   };
 }
 
+const NONE: Values = {};
+
 export function AddedInputs({
   bare = false,
+  saved = NONE,
   ...props
 }: {
   /** Alone in the form: nothing to tell them from. */
   bare?: boolean;
+  /** What the row has now. */
+  saved?: Values | undefined;
   fields: Field[];
   drafts: DraftObject;
   onChange: (drafts: DraftObject) => void;
@@ -51,7 +58,9 @@ export function AddedInputs({
   // What waits for another row is not about this one.
   const inputs = (
     <MaskedRow value={null}>
-      <ExtendedInput {...props} path="extended" />
+      <SavedRow value={saved}>
+        <ExtendedInput {...props} path="extended" />
+      </SavedRow>
     </MaskedRow>
   );
   if (bare) return inputs;
@@ -93,7 +102,10 @@ export function AddedLines({
   row?: string | null;
 }) {
   const pendingFor = usePendingIn(row);
-  const filled = fields.filter((field) => values[field.key] !== undefined || pendingFor(field));
+  // What a single row has is a badge: see `Badges`.
+  const filled = fields.filter(
+    (field) => (values[field.key] !== undefined && !isSingle(field)) || pendingFor(field),
+  );
   return (
     <MaskedRow value={row}>
       {filled.map((field) => (

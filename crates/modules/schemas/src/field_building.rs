@@ -19,7 +19,7 @@ use ts_rs::TS;
 use uuid::Uuid;
 
 use crate::agreeing::CONFIRMED;
-use crate::asked::{self, ActionForm, CHANGES, ENTRY, GENERAL, PRIVACY};
+use crate::asked::{self, ActionForm, CHANGES, ENTRY, GENERAL, PRIVACY, ROWS};
 use crate::building::{LABELS, labels_told, texts};
 use crate::menus::{AddedField, Locks, ModuleAction, Told};
 use crate::model::{
@@ -32,7 +32,7 @@ use crate::rules::Norm;
 use crate::structure::FIELDS;
 use crate::{
     Reason, Table, approvals, business, elements as own_elements, event_building, held, keys,
-    masked, modules, named, own, reach, store,
+    masked, modules, named, one, own, reach, store,
 };
 
 const ADD_FIELD: &str = "add_field";
@@ -62,6 +62,10 @@ const MAX_SIZE: &str = "max_size";
 const OPENS_RECORD: &str = "opens_record";
 /// Told by whoever opens records that already name people.
 const OPENS_KNOWN: &str = "opens_record.known";
+const ONLY_ONE: &str = "only_one";
+/// Told by whoever asks it while records have several.
+const ONLY_KNOWN: &str = "only_one.known";
+const ALWAYS_ONE: &str = "always_one";
 pub const AFTER: &str = "after";
 /// Before all the others. Not the key of a field.
 const FIRST: &str = "-first";
@@ -584,6 +588,27 @@ const OPENS_THESE: Names = Names::new(
     "Einträge, die für die genannten Personen sichtbar werden: {count}",
     "Schede che si aprono alle persone indicate: {count}",
 );
+const ONLY_HELP: Names = Names::new(
+    "Cocher une ligne décoche l'autre : l'adresse de facturation d'un compte, par exemple.",
+    "Ticking a line unticks the other one: the billing address of an account, for example.",
+    "Marcar una línea desmarca la otra: la dirección de facturación de una cuenta, por ejemplo.",
+    "Das Ankreuzen einer Zeile hebt die andere auf: etwa die Rechnungsadresse einer Firma.",
+    "Spuntare una riga toglie la spunta all'altra: l'indirizzo di fatturazione di un'azienda, per esempio.",
+);
+const ONLY_THESE: Names = Names::new(
+    "Fiches avec plusieurs lignes cochées : {count}. La plus récente reste cochée.",
+    "Records with several ticked lines: {count}. The most recent one stays ticked.",
+    "Fichas con varias líneas marcadas: {count}. La más reciente sigue marcada.",
+    "Einträge mit mehreren angekreuzten Zeilen: {count}. Die neueste bleibt angekreuzt.",
+    "Schede con più righe spuntate: {count}. La più recente resta spuntata.",
+);
+const ALWAYS_HELP: Names = Names::new(
+    "La première ligne est cochée d'office. Non : une fiche peut n'en avoir aucune.",
+    "The first line is ticked automatically. No: a record can have none.",
+    "La primera línea se marca automáticamente. No: una ficha puede no tener ninguna.",
+    "Die erste Zeile wird automatisch angekreuzt. Nein: Ein Eintrag kann keine haben.",
+    "La prima riga viene spuntata automaticamente. No: una scheda può non averne nessuna.",
+);
 const REPEATABLE: Names = Names::new(
     "Répétable dans une fiche",
     "Repeatable in a record",
@@ -962,6 +987,7 @@ pub async fn parameters_with(
         let day = Parameter::new(day, day_names, ENTRY, Date).required();
         all.push(day.when(TYPE, &["date"]).when(kind, &[FIXED]));
     }
+    all.extend(one_row(tx, place, known).await?);
     if place.table.is_some() && !place.is_event {
         let roles: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT id, name FROM kernel.roles WHERE NOT is_admin ORDER BY lower(name), id",
@@ -1009,6 +1035,34 @@ async fn people(tx: &mut TenantTx, place: &Place, known: Option<&Known>) -> Resu
             all.push(of(known).when(OPENS_RECORD, &["true"]));
         }
     }
+    Ok(all)
+}
+
+/// Whether a single row of each record has it, for a yes or no of a table with several.
+async fn one_row(
+    tx: &mut TenantTx,
+    place: &Place,
+    known: Option<&Known>,
+) -> Result<Vec<Parameter>> {
+    use ParameterKind::{Check, YesNo};
+    if !one::has_rows(tx, place.table).await? {
+        return Ok(Vec::new());
+    }
+    let of = |one: Parameter| one.when(TYPE, &["boolean"]).required();
+    let only = Parameter::new(ONLY_ONE, one::ONLY, ROWS, YesNo).help(ONLY_HELP);
+    let mut all = vec![of(only)];
+    if let Some(known) =
+        known.filter(|one| one.field.field_type == FieldType::Boolean && !one.field.only_one)
+    {
+        let count = one::several(tx, place.table, &known.field).await?;
+        if count > 0 {
+            let names = filled(ONLY_THESE, "{count}", &count.to_string());
+            let known = Parameter::new(ONLY_KNOWN, names, ROWS, Check);
+            all.push(of(known).when(ONLY_ONE, &["true"]));
+        }
+    }
+    let always = Parameter::new(ALWAYS_ONE, one::ALWAYS, ROWS, YesNo).help(ALWAYS_HELP);
+    all.push(of(always).when(ONLY_ONE, &["true"]));
     Ok(all)
 }
 
@@ -1203,6 +1257,11 @@ pub fn start(place: &Place, known: Option<&Known>, given: &Given) -> Given {
     if field_type == FieldType::Link {
         let opens = same.is_some_and(|field| field.opens_record);
         all.insert(OPENS_RECORD.to_owned(), json!(opens));
+    }
+    if field_type == FieldType::Boolean {
+        let (only, always) = same.map_or((false, false), |one| (one.only_one, one.always_one));
+        all.insert(ONLY_ONE.to_owned(), json!(only));
+        all.insert(ALWAYS_ONE.to_owned(), json!(always));
     }
     if field_type == FieldType::File {
         let (accepts, size) = same.map_or((None, None), |field| (field.accepts, field.max_size));
@@ -1404,6 +1463,8 @@ pub async fn write(
         Some(Err(_)) => return Err(Error::invalid(Common::UnknownTeam).on(AMONG_TEAM)),
     };
     let opens_record = Some(names.is_some() && is(OPENS_RECORD));
+    let only_one = Some(field_type == FieldType::Boolean && is(ONLY_ONE));
+    let always_one = Some(only_one == Some(true) && is(ALWAYS_ONE));
     Ok(match of {
         Some(Known {
             field,
@@ -1438,8 +1499,10 @@ pub async fn write(
                 approvers,
                 among_team,
                 opens_record,
+                only_one,
+                always_one,
                 waiting_changes: read(values.get(approvals::SETTLED)),
-                confirmed: is(OPENS_KNOWN) || is(CONFIRMED),
+                confirmed: is(OPENS_KNOWN) || is(ONLY_KNOWN) || is(CONFIRMED),
             };
             store::update_field(tx, tables, field.schema_id, field.id, input).await?;
             (field.schema_id, field.id)
@@ -1480,6 +1543,8 @@ pub async fn write(
                 approvers,
                 among_team,
                 opens_record,
+                only_one,
+                always_one,
                 confirmed: is(CONFIRMED),
             };
             let field = store::add_field(tx, tables, schema, input).await?;

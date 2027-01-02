@@ -204,6 +204,8 @@ mod tests {
             approvers: Vec::new(),
             among_team: None,
             opens_record: false,
+            only_one: false,
+            always_one: false,
             multiple: false,
             required: false,
             list: None,

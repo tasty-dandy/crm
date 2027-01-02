@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ScreenAction } from "../../api/types/ScreenAction.ts";
+import type { LinkUpdate } from "../../api/types/LinkUpdate.ts";
 import type { ContactDetail } from "../../api/types/ContactDetail.ts";
 import { useBlockTitle } from "../../core/block.ts";
 import { useTenant } from "../../core/tenant.ts";
@@ -11,10 +12,11 @@ import { colorOf, LetterTile } from "../../ui/tiles.tsx";
 import { ACCOUNTS } from "../accounts/kind.ts";
 import { type RowActions, useRowActions } from "../records/actions.tsx";
 import { AddedLines } from "../records/Added.tsx";
+import { Badges, UseFor } from "../records/OnlyOne.tsx";
 import { SpecializedLines } from "../records/specializations.tsx";
 import type { ExtendedSchema } from "../schemas/schema.ts";
 import { CONTACTS, fullName, LINKS } from "./kind.ts";
-import { AddLink, EditLink, type LinkShown, RemoveLink } from "./LinkDialogs.tsx";
+import { AddLink, EditLink, type LinkShown, otherLinks, RemoveLink } from "./LinkDialogs.tsx";
 
 /** What is being done with a link. */
 export interface OpenLink {
@@ -33,7 +35,7 @@ export function Accounts({
   frozen: boolean;
   schemas: ExtendedSchema[];
 }) {
-  const { path } = useTenant();
+  const { path, perform } = useTenant();
   const actions = useRowActions(CONTACTS, contact.id, "account");
   const [open, setOpen] = useState<"add" | OpenLink | null>(null);
   const close = () => setOpen(null);
@@ -58,12 +60,29 @@ export function Accounts({
                 <LetterTile name={account.name} color={colorOf(account.name)} />
                 <span className="lines">
                   <Opener to={path(`comptes/${account.account_id}`)}>{account.name}</Opener>
-                  <span className="muted">{account.job_title ?? t.contacts.noJobTitle}</span>
+                  <span className="muted">
+                    {account.job_title ?? t.contacts.noJobTitle}{" "}
+                    <Badges target={LINKS} schemas={schemas} row={account} />
+                  </span>
                   <AddedLines target={LINKS} values={account.extended} schemas={schemas} row={account.link_id} />
                   <SpecializedLines all={account.specializations} schemas={schemas} />
                 </span>
               </span>
               <span className="row">
+                {!frozen && (
+                  <UseFor
+                    target={LINKS}
+                    schemas={schemas}
+                    row={account}
+                    name={account.name}
+                    kind={CONTACTS}
+                    edit={actions.edit}
+                    save={(action, values) => {
+                      const body: LinkUpdate = { job_title: account.job_title, ...values };
+                      return perform(action, "PUT", `/contacts/${contact.id}/accounts/${account.account_id}`, body);
+                    }}
+                  />
+                )}
                 {!frozen && (
                   <LinkActions
                     of={account.name}
@@ -79,6 +98,7 @@ export function Accounts({
                           jobTitle: account.job_title,
                           extended: account.extended,
                           specializations: account.specializations,
+                          others: otherLinks(contact.accounts, account.account_id),
                         },
                         removing,
                       })

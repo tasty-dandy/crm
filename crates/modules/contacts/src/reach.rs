@@ -1,7 +1,7 @@
 //! The ways to reach someone: any number of e-mails and phones, each with a
 //! type that the tenant chooses.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -10,12 +10,12 @@ use axum::{Extension, Router};
 use chrono::{DateTime, Utc};
 use crm_kernel::culture::Names;
 use crm_kernel::events::EventType;
-use crm_kernel::http::{Json, Path};
+use crm_kernel::http::{Json, Path, Query};
 use crm_kernel::text::{normalized_email, required};
 use crm_kernel::{
     Context, Db, Error, Held, Removal, Result, SettingsState, TenantTx, acts, events,
 };
-use crm_schemas::{Specialization, Specializations, Table, ValueList, value_events};
+use crm_schemas::{Heirs, Specialization, Specializations, Table, ValueList, value_events};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sqlx::AssertSqlSafe;
@@ -310,7 +310,7 @@ impl Channel {
             .save(tx, reach.id, definition.as_ref(), &given, &Map::new())
             .await?;
         specializations.save(tx, reach.id).await?;
-        let extended = crm_schemas::told(definition.as_ref(), given.into_now());
+        let extended = self.table.read(tx, reach.id, definition.as_ref()).await?;
         self.told(tx, reach, extended).await
     }
 
@@ -411,10 +411,16 @@ impl Channel {
         self.told(tx, reach, extended).await
     }
 
-    pub async fn remove(&self, tx: &mut TenantTx, (contact_id, id): (Uuid, Uuid)) -> Result<()> {
+    pub async fn remove(
+        &self,
+        tx: &mut TenantTx,
+        (contact_id, id): (Uuid, Uuid),
+        heirs: &Heirs,
+    ) -> Result<()> {
         store::lock(tx, contact_id).await?;
         acts::check_rows(tx, CONTACT, contact_id, self.field).await?;
-        let rows = crm_schemas::with_specializations(tx, &self.table, &[id]).await?;
+        let rows = (contact_id, &[id][..]);
+        let leaving = crm_schemas::leaving(tx, &self.table, rows, heirs).await?;
         let removed = sqlx::query(AssertSqlSafe(format!(
             "DELETE FROM {} WHERE id = $1 AND contact_id = $2",
             self.table.name
@@ -427,7 +433,7 @@ impl Channel {
         if removed == 0 {
             return Err(Error::NotFound);
         }
-        crm_schemas::rows_removed(tx, &rows).await?;
+        leaving.gone(tx).await?;
         events::record(tx, self.removed, contact_id).await
     }
 
@@ -498,9 +504,10 @@ async fn remove(
     Extension(channel): Of,
     ctx: Context,
     Path(one): Path<(Uuid, Uuid)>,
+    Query(query): Query<BTreeMap<String, String>>,
 ) -> Result<StatusCode> {
     let mut tx = db.begin(&ctx, WRITE).await?;
-    channel.remove(&mut tx, one).await?;
+    channel.remove(&mut tx, one, &Heirs::asked(&query)?).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

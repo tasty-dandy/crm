@@ -20,7 +20,7 @@ use crate::linked::{self, Linked, OWNER};
 use crate::lists::VALUES;
 use crate::own::{self, OBJECTS, Object, Own};
 use crate::structure::Properties;
-use crate::{Definition, Field, FieldType, Table, store, values};
+use crate::{Definition, Field, FieldType, Table, one, store, values};
 
 /// Full name of the table.
 pub const REFERENCE: &str = "schemas.reference";
@@ -369,6 +369,9 @@ WHERE r.{OWNER} = d.id AND r.id NOT IN (SELECT id FROM {ROWS});"
                 "INSERT INTO {name} (id, {OWNER})
 SELECT id, {OWNER} FROM {ROWS} WHERE id NOT IN (SELECT id FROM {name});"
             ),
+        ]);
+        all.extend(one::before_delivery(table, definition.as_ref(), ROWS));
+        all.extend([
             values::write_all(table, definition.as_ref(), ROWS),
             format!("DROP TABLE {ROWS};"),
         ]);

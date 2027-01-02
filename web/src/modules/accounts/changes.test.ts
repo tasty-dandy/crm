@@ -37,7 +37,7 @@ const size: Field = {
   multiple: false,
   required: false,
   list: null,
-  nested_schema_id: null, target: null, format: null, masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, among_team: null, opens_record: false, personal: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
+  nested_schema_id: null, target: null, format: null, masked: false, visible_characters: 4, seen_by: [], needs_approval: false, approvers: [], accepts: null, max_size: null, among_team: null, opens_record: false, only_one: false, always_one: false, personal: false, norm: null, minimum: null, maximum: null, guard: null, search_guard: null,
   position: 0,
   archived_at: null,
   column_name: "x_size",
@@ -149,6 +149,30 @@ test("the properties of an address are told with it", () => {
   expect(describe(event("account.address_updated", changes), own, names).details).toEqual([
     "type billing, Brest",
     "Horaires : 8 h → 7 h",
+  ]);
+});
+
+test("both addresses are told when one takes what the other had", () => {
+  const billing = { ...size, id: "b", key: "billing", labels: { fr: "Facturation" }, type: "boolean" as const, column_name: "x_billing" };
+  const schema = { id: "s", target: "accounts.addresses", name: "", fields: [billing], lists: [], norms: [], created_at: "", archived_at: null };
+  const own = { ...words, schemas: [schema] };
+  const row = (row_id: string, city: string, was: object | null, is: object | null) => ({
+    table_name: "accounts.addresses",
+    row_id,
+    before: was && { kind: "other", city, ...was },
+    after: is && { kind: "other", city, ...is },
+  });
+  const told = (kind: string, ...changes: ReturnType<typeof row>[]) =>
+    describe(event(`account.address_${kind}`, changes as never), own, names).details;
+  const [yes, no] = [{ x_billing: true }, { x_billing: false }];
+  expect(told("updated", row("l", "Lyon", yes, no), row("n", "Nantes", no, yes))).toEqual([
+    "type other, Nantes",
+    "Facturation : Non → Oui",
+    "type other, Lyon · Facturation : Oui → Non",
+  ]);
+  expect(told("removed", row("n", "Nantes", yes, null), row("l", "Lyon", no, yes))).toEqual([
+    "type other, Nantes",
+    "type other, Lyon · Facturation : Non → Oui",
   ]);
 });
 

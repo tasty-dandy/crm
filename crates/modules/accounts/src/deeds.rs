@@ -6,7 +6,7 @@ use crm_kernel::culture::Names;
 use crm_kernel::deeds::{Asks, Deed, Done, Place};
 use crm_kernel::records::{self, Values};
 use crm_kernel::{Result, TenantTx};
-use crm_schemas::{Doing, Line, Rows, line_of, row_input};
+use crm_schemas::{Doing, Heirs, Line, Rows, line_of, row_input};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -127,7 +127,10 @@ pub async fn act(
         Some(Doing::Edit) => {
             store::update_address(tx, id, line_of(values)?, row_input(values)?).await?;
         }
-        Some(Doing::Remove) => store::remove_address(tx, id, line_of(values)?).await?,
+        Some(Doing::Remove) => {
+            let heirs = Heirs::given(values)?;
+            store::remove_address(tx, id, line_of(values)?, &heirs).await?;
+        }
         None if key == MAKE_CUSTOMER => {
             let customer = Values::from_iter([("status".to_owned(), json!(Status::Customer))]);
             records::change(tx, place.object(), id, &customer).await?;

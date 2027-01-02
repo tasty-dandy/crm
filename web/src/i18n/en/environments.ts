@@ -136,6 +136,10 @@ const environments: Texts["environments"] = {
   eraseProfile: "Delete the profile",
   eraseProfileHelp: (profile) => `These people get the ${profile} profile.`,
   cannotKeep: "A new setting took its place.",
+  severalTicked: (count) =>
+    `${plural(count, "record has", "records have")} several rows ticked: only the most recent one will stay ticked.`,
+  noneTicked: (count) =>
+    `${plural(count, "record has", "records have")} no row ticked: the oldest one will be ticked.`,
   keptVersion: "What you keep makes one more version, which the copy gets too.",
   putting: (number) => `Putting version ${number} into production`,
   puttingSteps: { waiting: "It starts in a moment.", backup: "The database is being backed up. Entry goes on.", apply: "The changes are being applied. Everything can still be read." },

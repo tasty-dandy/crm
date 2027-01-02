@@ -90,6 +90,7 @@ mod nightly;
 mod norms;
 mod objects;
 mod oidc;
+mod only_one;
 mod pages;
 mod people;
 mod personal_fields;
