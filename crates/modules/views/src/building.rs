@@ -124,9 +124,9 @@ pub async fn describe(
 
 /// What one try of an action ends with.
 enum Ended {
-    Done(Done),
+    Done(Box<Done>),
     /// Something comes before, with no transaction open. What it is given.
-    Ahead(Site, String, Map<String, Value>),
+    Ahead(Box<Site>, String, Map<String, Value>),
 }
 
 /// As the person would from the grid of the screen.
@@ -139,8 +139,8 @@ pub async fn act(
 ) -> Result<Done> {
     let first = attempt((db, ctx), headers, chosen, values, request.as_ref(), None).await?;
     let (site, key, kept) = match first {
-        Ended::Done(done) => return Ok(done),
-        Ended::Ahead(site, key, kept) => (site, key, kept),
+        Ended::Done(done) => return Ok(*done),
+        Ended::Ahead(site, key, kept) => (*site, key, kept),
     };
     let asked = Ahead {
         db,
@@ -158,7 +158,7 @@ pub async fn act(
     // Everything is checked again: someone may have changed it meanwhile.
     let came = Some(came);
     match attempt((db, ctx), headers, chosen, values, request.as_ref(), came).await? {
-        Ended::Done(done) => Ok(done),
+        Ended::Done(done) => Ok(*done),
         Ended::Ahead(..) => Err(Error::Internal(format!("{key} never ends"))),
     }
 }
@@ -186,7 +186,9 @@ async fn attempt(
     if let Some(request) = request {
         let asked = json!([VIEW, chosen.key, chosen.action, values]);
         if let Some(done) = requests::already_done(&mut tx, ctx, request.id, &asked).await? {
-            return done_at(&mut tx, ctx, done.id).await.map(Ended::Done);
+            return done_at(&mut tx, ctx, done.id)
+                .await
+                .map(|done| Ended::Done(Box::new(done)));
         }
     }
     // Nobody changes it between what was told and what is done.
@@ -202,10 +204,10 @@ async fn attempt(
             return Err(reason::unknown_parameter(&[]).on(name.clone()));
         }
         let view = menu::view_of(&mut tx, &teller, object).await?;
-        return Ok(Ended::Done(Done {
+        return Ok(Ended::Done(Box::new(Done {
             view: Some(view),
             ..done_at(&mut tx, ctx, teller::id(key)?).await?
-        }));
+        })));
     }
     if form.version.is_some() {
         let seen = request.and_then(|request| request.version.clone());
@@ -255,7 +257,7 @@ async fn attempt(
     );
     if wrong.is_empty() {
         let built = match came {
-            None if form.ahead => return Ok(Ended::Ahead(site, deed.key, kept)),
+            None if form.ahead => return Ok(Ended::Ahead(Box::new(site), deed.key, kept)),
             Some(Came::Over(built)) => Ok(Some(built)),
             Some(Came::Ready(more)) => {
                 kept.extend(more);
@@ -275,11 +277,11 @@ async fn attempt(
                     tried = Some(named.lines(&mut tx, &mut teller, table, None).await?);
                 }
                 // The transaction ends here with all that it changed.
-                return Ok(Ended::Done(Done {
+                return Ok(Ended::Done(Box::new(Done {
                     tried,
                     note: note.map(|note| teller.words.text(&note)),
                     ..done_at(&mut tx, ctx, id).await?
-                }));
+                })));
             }
             Ok(Some(Built::Done { id, parts, note })) => {
                 if let Some(request) = request {
@@ -298,7 +300,7 @@ async fn attempt(
                 };
                 tx.commit().await?;
                 building::after(db, ctx, &site, &deed.key).await;
-                return Ok(Ended::Done(done));
+                return Ok(Ended::Done(Box::new(done)));
             }
             Ok(None) => return Err(Error::Internal(format!("nobody does {}", deed.key))),
             Err(error) => wrong.push(on_field(error)?),
