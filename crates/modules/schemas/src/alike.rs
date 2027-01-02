@@ -288,6 +288,19 @@ async fn archived(tx: &mut TenantTx, object: &str, ids: &[Uuid]) -> Result<HashS
     Ok(found.into_iter().collect())
 }
 
+/// The first records written in this transaction whose values are looked at for a rule like
+/// these, in no order.
+pub async fn written_alike(tx: &mut TenantTx) -> Result<HashSet<Uuid>> {
+    let written: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT owner FROM schemas.alike
+         WHERE written = now() AND rank = 1 ORDER BY owner LIMIT $1",
+    )
+    .bind(WRITTEN)
+    .fetch_all(tx.conn())
+    .await?;
+    Ok(written.into_iter().collect())
+}
+
 /// The records that whoever asks sees and that look like this one, once it was written in this
 /// transaction. For programs: the record is saved all the same.
 pub async fn similar_of(

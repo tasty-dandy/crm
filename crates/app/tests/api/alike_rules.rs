@@ -4,8 +4,11 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use crate::backups::join_as;
+use crate::batches::{CLOSE, open};
 use crate::common::{Client, app, db, inside};
 use crate::objects::{close, field, id, schema_of};
+use crate::removal::ended_batch;
+use crate::transactions::{self, ORDER, Sales};
 use crate::users::tenant;
 use crate::views::program;
 use crate::workflow_actions::{self as actions, SUPPORT, button, constant, create as making, step};
@@ -363,4 +366,43 @@ async fn programs_and_workflows_are_told_afterwards(pool: PgPool) {
         json!([{ "view": "accounts", "key": first["key"], "name": "Brasserie du Quai",
                  "archived": false }])
     );
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_message_tells_what_its_records_look_like(pool: PgPool) {
+    let steps = json!([transactions::step(
+        ORDER,
+        "add",
+        &[],
+        r#"{ "name": $.event.numero, "number": $.event.numero }"#
+    )]);
+    let sales = Sales::ready(&pool).await;
+    let path = format!("/schemas/tables/{ORDER}/duplicate_rules");
+    let near = json!({ "key": "near", "labels": { "fr": "Noms proches" }, "fields": ["name"],
+                       "loose": true, "alike": { "name": { "level": "normal" } } });
+    sales.recette.ok("POST", &path, near).await;
+    sales.saved(&steps).await;
+    ended_batch(&sales.recette).await;
+    let first = sales
+        .done(&transactions::order("Chaises du Quai", &[]))
+        .await;
+    assert_eq!(first["warnings"], Value::Null, "{first}");
+    let of_first = sales.orders().await[0]["id"].clone();
+    let similar = json!([{ "step": 1, "table": ORDER, "row": null,
+                           "object": "m_sales:order", "records": [of_first] }]);
+    let second = transactions::order("Chaises du Quay", &[]);
+    // The trial tells it, and keeps nothing.
+    open(&sales.recette).await;
+    let trial = transactions::trial(&sales.made, &steps, &second);
+    let tried = sales
+        .recette
+        .ok("POST", "/transactions/sales/trial", trial)
+        .await;
+    assert_eq!(tried["warnings"]["similar"], similar, "{tried}");
+    // It is made all the same.
+    let closed = json!({ "name": "Rien" });
+    sales.recette.ok("POST", CLOSE, closed).await;
+    let second = sales.done(&second).await;
+    assert_eq!(second["warnings"]["similar"], similar, "{second}");
+    assert_eq!(sales.orders().await.len(), 2);
 }

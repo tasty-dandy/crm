@@ -201,12 +201,12 @@ pub async fn play(
             warnings,
         }) => {
             if before.is_empty() {
-                return Ok(failed(error, warnings));
+                return Ok(failed(error, *warnings));
             }
             let (tx, count) = playing::replay(&opens, tables, &before).await?;
             let mut before = before;
             before.truncate(count);
-            (tx, before, Some(error), warnings)
+            (tx, before, Some(error), *warnings)
         }
     };
     let mut all = touched(&planned);

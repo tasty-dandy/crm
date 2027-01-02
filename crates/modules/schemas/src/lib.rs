@@ -88,7 +88,7 @@ use crm_kernel::{
 use uuid::Uuid;
 
 pub use agreeing::{check_confirmed, confirmed, naming, together};
-pub use alike::similar_of;
+pub use alike::{similar_of, written_alike};
 pub use approvals::{Given, cancel_asked_by, coming, just_asked, rows_removed};
 pub use asked::{
     ActionForm, GENERAL, groups as asked_groups, key as asked_key, names as asked_names,
